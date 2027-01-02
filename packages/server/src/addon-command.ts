@@ -2,9 +2,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type FoundAddon } from './addon-files.ts';
+import { commandName } from './build.ts';
 
-// The installer's `pilot` command runs without pnpm.
-const usage = `Usage: ${process.env.npm_lifecycle_event ? 'pnpm' : 'pilot'} addon <command>
+const usage = `Usage: ${commandName} addon <command>
 
   add <folder or Git address>   Add an add-on, or update it. End an address with #tag to choose a tag or a branch.
   add goal                      Add the one that comes with Pilot. It keeps working until a goal is met.

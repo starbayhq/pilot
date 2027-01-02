@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { approvalOrIdle, lastMessage, settled, waitForChat } from '../../../tests/faux.ts';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
@@ -17,6 +17,7 @@ import { loadConfig } from '../src/config.ts';
 import { loadExtensionModules } from '../src/extensions.ts';
 import { mcpExtension } from '../src/mcp-tools.ts';
 import * as pdf from '../src/pdf.ts';
+import { signInCode } from '../src/auth.ts';
 import { createUploads } from '../src/uploads.ts';
 import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
 
@@ -286,7 +287,7 @@ it('scopes the API and session cookie to the mount path while checking the HTTPS
   expect((await host.request(origin + '/ai/healthz')).status).toBe(200);
   expect((await host.request(origin + '/healthz')).status).toBe(404);
   expect((await host.request(prefix + '/access')).status).toBe(404);
-  expect(await (await host.request(api + '/access')).json()).toEqual({ mode: 'token' });
+  expect(await (await host.request(api + '/access')).json()).toEqual({ mode: 'token', command: 'pnpm sign-in' });
   expect((await host.request(api + '/models')).status).toBe(401);
   const login = (from: string) => host.request(api + '/session', {
     method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
@@ -730,6 +731,25 @@ it('returns event stream headers without subscribing on HEAD', async () => {
   expect(response.headers.get('Cache-Control')).toBe('no-store, no-transform');
   expect(response.body).toBeNull();
   expect(watch).not.toHaveBeenCalled();
+});
+
+it('signs in once with a link that is less than ten minutes old', async () => {
+  const open = async (code: string, host = app) => (await host.request(prefix + '/session', {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+  })).status;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  const first = signInCode(token);
+  vi.advanceTimersByTime(10 * 60 * 1000 - 1);
+  const second = signInCode(token);
+  expect([await open(first), await open(first), await open(second), await open(second)]).toEqual([200, 401, 200, 401]);
+  const late = signInCode(token), [made, signature] = late.split('.');
+  for (const code of [signInCode('another-key'), token, made!, `${(Date.now() + 1).toString(36)}.${signature}`, '.' + signature]) expect(await open(code)).toBe(401);
+  // A start forgets which links were used.
+  vi.advanceTimersByTime(1);
+  expect(await open(late, createApp({ dataDir: dir, runtime, origin, token }))).toBe(401);
+  vi.advanceTimersByTime(10 * 60 * 1000);
+  expect(await open(late)).toBe(401);
 });
 
 it('closes an open SSE subscription when its session signs out', async () => {

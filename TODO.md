@@ -24,7 +24,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 ## The first five minutes
 
-- [ ] **Sign in with a link from the terminal.** Today a new user has to find a token file in a file picker. A link that works once and only for a few minutes is enough on the same machine.
+- [x] **Sign in with a link from the terminal.** It works once and for ten minutes. `pilot sign-in` prints a new one. [Guide](docs/server.md)
 
 - [ ] **Keep running after the terminal closes.** One command sets up the background service on Linux and macOS, and one removes it.
 

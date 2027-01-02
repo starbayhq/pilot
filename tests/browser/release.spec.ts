@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { installer, pack, sha256 } from '../../scripts/release.ts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openWorkspace } from './actions.ts';
 import { launchServer, serverAddress } from './server.ts';
 
 const run = promisify(execFile);
@@ -68,8 +67,11 @@ test('installs Pilot with one command, and the installed copy works @desktop', a
     expect((await pilot.shell(`'${command}' addon add ./hello --yes`)).stdout).toContain('Added Hello.');
     await expect(pilot.shell(`'${command}' addon`)).rejects.toThrow('Usage: pilot addon <command>');
 
-    await openWorkspace(page, { url, token: (await readFile(join(folder, 'data/access-token'), 'utf8')).trim() });
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    const [link] = (await pilot.shell(`'${command}' sign-in`)).stdout.split('\n');
+    expect(link).toContain(url + '/#sign-in=');
+    await page.goto(link!);
+    await expect(message).toBeVisible();
     await message.fill('/hello');
     // The page loads add-ons after it opens. Until then the command is an ordinary message.
     await expect(page.getByText('Say hello')).toBeVisible();

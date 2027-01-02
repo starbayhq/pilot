@@ -78,7 +78,7 @@
       {#if access.mode === 'token'}
         <form onsubmit={event => { event.preventDefault(); void unlock(); }}>
           {#if local}
-            <p>Choose your token file or paste its contents below. The default file is <code>data/access-token</code>.</p>
+            <p>Run <code>{access.command}</code> in a terminal and open the link it prints. Or choose your token file, usually <code>data/access-token</code>, or paste its contents below.</p>
             <input type="file" hidden bind:this={picker} onchange={event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
@@ -86,7 +86,7 @@
             }} />
             <button type="button" disabled={busy} onclick={() => picker?.click()}>Choose token file <Icon name="folder" /></button>
           {:else}
-            <p>Enter the access token from your Pilot server.</p>
+            <p>Run <code>{access.command}</code> on your Pilot server and open the link it prints. Or enter the access token from there.</p>
           {/if}
           <label for="token">Access token</label>
           <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false"

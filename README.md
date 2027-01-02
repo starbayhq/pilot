@@ -52,13 +52,12 @@ git clone https://github.com/starbayhq/pilot.git
 node pilot/scripts/first-start.mjs
 ```
 
-1. Leave the terminal running. Open the address it prints, usually **http://127.0.0.1:1969/**. ([Why 1969?](docs/server.md#why-port-1969))
-2. Click **Choose token file** and select `pilot/data/access-token`. Keep this file private.
-3. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
-4. Ask “How does a passkey work?”
-5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
+1. Leave the terminal running and open the link it prints. It signs you in. ([Why port 1969?](docs/server.md#why-port-1969))
+2. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
+3. Ask “How does a passkey work?”
+4. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
 
-No model account at hand? Skip step 3. **Local echo** repeats your
+No model account at hand? Skip step 2. **Local echo** repeats your
 message for testing. After you connect a model, choose it in **Runtime** to
 continue that chat.
 

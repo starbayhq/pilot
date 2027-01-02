@@ -2,9 +2,11 @@
 
 The [first start](../README.md#try-it) installs dependencies, builds Pilot and starts the server. If you’re already inside the cloned `pilot` folder, run `node scripts/first-start.mjs` there. Press **Ctrl+C** to stop Pilot. From then on, run `pnpm start` in that folder. For development, use `pnpm dev` to watch for changes. Stop one before starting the other.
 
-Open the address printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
+Open the link printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
 
-In the default token mode, Pilot creates a 256-bit token in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
+The link in the terminal signs you in once, in the ten minutes after it was made. For a new one while Pilot runs, such as after twelve hours, when a sign-in ends, run `pnpm sign-in` in Pilot’s folder. It needs the same access to the token file as the other ways below. A service log never gets such a link.
+
+To sign in without a link, use the 256-bit token that Pilot creates in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
 
 The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML assets of at least 1 KiB. Vite uses Brotli quality 4 in watch mode for faster rebuilds and quality 11 for one-off builds. The server negotiates precompressed files when available. Hashed assets are cached as immutable, and other static files use `no-cache`. The model catalog, chat list, activity, search results, chat snapshots and history pages support gzip or deflate for responses of at least 1 KiB. API responses use `no-store`. Event streams compress only their first frame, the chat snapshot, for clients that accept deflate.
 
@@ -14,7 +16,7 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 
 | In `~/pilot` | What it is |
 | --- | --- |
-| `pilot` | Starts Pilot. `pilot addon` [adds and removes add-ons](add-ons.md). |
+| `pilot` | Starts Pilot. `pilot sign-in` prints a link that signs you in. `pilot addon` [adds and removes add-ons](add-ons.md). |
 | `app/`, `node/` | Pilot, and the Node.js it runs on. Updates replace them. |
 | `data/` | Your chats, files and settings. [Back it up](backup.md) |
 | `config.toml` | Your [configuration](#configuration), if you make one. Start from [the example](../config.example.toml). |
@@ -709,7 +711,7 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | Method | Route | Request or response |
 | --- | --- | --- |
 | GET | `/access` | Public sign-in mode and passkey setup or recovery availability |
-| POST | `/session` | Exchange `{token}` for a session cookie in token mode |
+| POST | `/session` | Exchange `{token}`, or the one-time `{code}` of a sign-in link, for a session cookie in token mode |
 | POST | `/session/passkey/options`, `/session/passkey/verify` | Begin sign-in with `{}` and verify a WebAuthn assertion in passkey mode |
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
 | DELETE | `/session` | End the current session |

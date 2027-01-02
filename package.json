@@ -10,6 +10,7 @@
     "dev": "pnpm --filter @starbayhq/pilot-web build && pnpm --parallel --filter @starbayhq/pilot-server --filter @starbayhq/pilot-web run dev",
     "build": "pnpm --parallel --filter @starbayhq/pilot-server --filter @starbayhq/pilot-web run build",
     "addon": "node packages/server/dist/server.mjs addon",
+    "sign-in": "node packages/server/dist/server.mjs sign-in",
     "brand": "node branding/generate.mjs",
     "ui-extension": "node scripts/ui-extension.mjs",
     "check": "pnpm -r --if-present check && tsc -p tsconfig.tests.json",

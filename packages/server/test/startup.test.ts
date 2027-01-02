@@ -24,7 +24,7 @@ vi.mock('node:fs/promises', async importOriginal => ({
 }));
 vi.mock('@starbayhq/pilot-core', async importOriginal => ({ ...await importOriginal<typeof import('@starbayhq/pilot-core')>(), createRuntime }));
 vi.mock('../src/config.ts', () => ({ loadConfig }));
-vi.mock('../src/auth.ts', () => ({ loadAccessToken: async () => 'test-token' }));
+vi.mock('../src/auth.ts', async importOriginal => ({ ...await importOriginal<typeof import('../src/auth.ts')>(), loadAccessToken: async () => 'test-token' }));
 vi.mock('../src/clock.ts', () => { throw new Error('Imported the disabled built-in clock.'); });
 vi.mock('../src/codemode.ts', () => ({ openCodemode: () => ({ extension: { name: 'codemode' }, close: closeSandbox }) }));
 vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async () => ({
@@ -62,14 +62,18 @@ it.each([
   const starting = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
   const server = Object.assign(new EventEmitter(), { listen: () => starting.resolve() });
-  createServer.mockReturnValue(server);
+  const probe = Object.assign(new EventEmitter(), { listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {} });
+  createServer.mockReturnValueOnce(probe).mockReturnValue(server);
   loadConfig.mockResolvedValue({
-    ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], modelProviders: [], authMode: 'token'
+    ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], extensionModules: [], mcpServers: [], modelProviders: [], authMode: 'token'
   });
-  createRuntime.mockResolvedValue({
-    chatgpt: { status: () => ({ connected: connected === 'ChatGPT' }) },
-    grok: { status: () => ({ connected: connected === 'Grok' }) },
-    closed: new Promise(() => {}), close: () => closed.resolve()
+  createRuntime.mockImplementation(async (_options, load) => {
+    await load();
+    return {
+      chatgpt: { status: () => ({ connected: connected === 'ChatGPT' }) },
+      grok: { status: () => ({ connected: connected === 'Grok' }) },
+      closed: new Promise(() => {}), close: () => closed.resolve()
+    };
   });
 
   const { start } = await import('../src/host.ts');
@@ -81,8 +85,8 @@ it.each([
     await ready.promise;
     if (terminal) {
       expect(log.mock.calls).toEqual([
-        [expect.stringMatching(/^Access token file: .*pilot-startup-store.*access-token"$/)],
-        [`Open Pilot ${pilot.version} at http://127.0.0.1:1969/`]
+        [expect.stringMatching(/^Open Pilot [\d.]+ at http:\/\/127\.0\.0\.1:1969\/#sign-in=[\w.-]+$/)],
+        [expect.stringMatching(/^The link signs you in once.* pnpm sign-in, .*pilot-startup-store.*access-token"$/)]
       ]);
     } else expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'ready', version: pilot.version });
     await vi.dynamicImportSettled();

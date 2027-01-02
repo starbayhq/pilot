@@ -62,11 +62,13 @@ try {
   if (!globalThis.Temporal) throw new Error(`Pilot needs Node.js 26. This is ${process.version}.`);
   const config = import.meta.env?.SSR ? await import('./config-file.ts') : undefined;
   const file = await config?.readConfigFile();
-  if (process.argv[2] === 'addon') {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === 'addon' || command === 'sign-in') {
     process.umask(0o077);
     const { loadConfig } = await import('./config.ts');
-    const { runAddonCommand } = await import('./addon-command.ts');
-    console.info(await runAddonCommand(process.argv.slice(3), (await loadConfig(file)).dataDir));
+    const settings = await loadConfig(file);
+    console.info(command === 'addon' ? await (await import('./addon-command.ts')).runAddonCommand(args, settings.dataDir)
+      : await (await import('./sign-in.ts')).runSignInCommand(settings));
     process.exit();
   }
   // Host modules import installed Pi. Their signal tokens must share the host's registry.

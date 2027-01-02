@@ -454,6 +454,20 @@
       else { stage = 'unavailable'; error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
     } finally { retryBoot = undefined; }
   }
+  /** A link from the terminal carries a code that signs in once. */
+  const linkCode = () => /^#sign-in=(.+)/.exec(location.hash)?.[1];
+  async function openLink() {
+    const code = linkCode();
+    if (!code) return bootstrap();
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (stage === 'ready') return;
+    let problem = '';
+    try { await api('session', 'POST', { code }); }
+    catch (e) { problem = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
+    // A browser that is signed in can open an old link.
+    await unlocked(!problem);
+    if (problem && stage === 'locked') error = problem;
+  }
   async function login(token: string) {
     try { await api('session', 'POST', { token: token.trim() }); await unlocked(); }
     catch (e) { error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
@@ -479,7 +493,7 @@
     }
   }
   onMount(() => {
-    void bootstrap();
+    void openLink();
     return () => {
       runtime.invalidate();
       active.close();
@@ -718,7 +732,7 @@
 
 <svelte:window onfocus={() => { if (!active.watch?.refreshPending()) revisit(); }}
   onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
-  onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
+  onpopstate={restoreHistory} onhashchange={() => { if (linkCode()) void openLink(); }} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !narrow.current) drawer = false;
 }} />
 <svelte:document bind:activeElement={focusedElement} bind:visibilityState={visibility} onvisibilitychange={() => {

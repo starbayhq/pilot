@@ -10,6 +10,7 @@ import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
+import { commandName } from './build.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import { mountAddons } from './addon-routes.ts';
@@ -24,7 +25,7 @@ import { mountTelegram, type Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
 import { conversationEvents } from './conversation-events.ts';
 
-const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
+const loginToken = compileRequest(obj({ token: opt(boundedText(0, 256)), code: opt(boundedText(1, 256)) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
 const branch = compileRequest(obj({ messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }), requestId: uuid, expectedModel, offline, workspaceRevision }));
 const undoChanges = compileRequest(obj({ undo: boundedText(1, 200), workspaceRevision }));
@@ -159,11 +160,11 @@ export function createApp(options: {
   const api = routes.basePath('/api/v1');
   const confirm = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
   if (!passkeys) {
-    api.get('/access', c => c.json({ mode: 'token' }));
+    api.get('/access', c => c.json({ mode: 'token', command: commandName + ' sign-in' }));
     api.post('/session', async c => {
-      const { token } = await body(c, loginToken);
-      const id = auth.login(token);
-      if (!id) return c.json({ error: 'Invalid access token.' }, 401);
+      const { token = '', code } = await body(c, loginToken);
+      const id = code === undefined ? auth.login(token) : auth.redeem(code);
+      if (!id) return c.json({ error: code === undefined ? 'Invalid access token.' : 'This link was used already or is more than ten minutes old.' }, 401);
       setCookie(c, cookieName, id, { ...cookieOptions, maxAge: sessionSeconds });
       return c.json({ ok: true });
     });

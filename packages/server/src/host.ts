@@ -1,9 +1,8 @@
 import { once } from 'node:events';
-import { access, constants, mkdir, readFile, realpath } from 'node:fs/promises';
+import { access, constants, mkdir, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { flushCompileCache } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
@@ -11,7 +10,7 @@ import { contains } from '@starbayhq/pilot-core/workspace';
 import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
 import { loadAccessToken } from './auth.ts';
-import { sourceBuild } from './build.ts';
+import { commandName, sourceBuild } from './build.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
@@ -20,6 +19,7 @@ import { loadMcpExtensions, type McpServers } from './mcp.ts';
 import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
+import { readWebBuild, signInLink } from './sign-in.ts';
 import { createTelegram } from './telegram-connection.ts';
 import { telegramRoutineNotifier } from './telegram.ts';
 
@@ -37,14 +37,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
   delete process.env.PILOT_TELEGRAM_BOT_TOKEN;
   const recovery = process.env.PILOT_PASSKEY_RECOVERY === '1';
   if (recovery && config.authMode !== 'passkey') throw new Error('Passkey recovery requires server.auth = "passkey".');
-  const webRoot = fileURLToPath(new URL('../../web/build/', import.meta.url));
-  const web = await realpath(webRoot).catch(() => { throw new Error('Run pnpm build before starting the server.'); });
-  const baseFile = await readFile(join(web, 'pilot-base-path.txt'), 'utf8').catch(error => {
-    if (error.code === 'ENOENT') throw new Error('Rebuild the web client with pnpm build before starting the server.');
-    throw error;
-  });
-  const base = baseFile.trim();
-  if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw new Error('Invalid web build base path. Rebuild with pnpm build.');
+  const { web, base } = await readWebBuild();
   const basePath = base.slice(0, -1);
   await mkdir(config.dataDir, { mode: 0o700, recursive: true }).catch(error => {
     if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
@@ -120,9 +113,10 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     const accessTokenFile = passkeys ? undefined : join(data, 'access-token');
     const passkeyCodeFile = passkeys?.grant?.path;
     if (process.stdout.isTTY) {
-      if (accessTokenFile) console.info(`Access token file: ${JSON.stringify(accessTokenFile)}`);
       if (passkeyCodeFile) console.info(`Passkey code file: ${JSON.stringify(passkeyCodeFile)}`);
-      console.info(`Open Pilot ${build.version} at ${url}`);
+      // A service log keeps what it gets. A terminal shows it to the owner.
+      console.info(`Open Pilot ${build.version} at ${token ? signInLink(url, token) : url}`);
+      if (accessTokenFile) console.info(`The link signs you in once, in the next ten minutes. Later, get a new one with ${commandName} sign-in, or open ${url} and choose the token file: ${JSON.stringify(accessTokenFile)}`);
     } else console.info(JSON.stringify({ event: 'ready', version: build.version, origin: config.origin, url, accessTokenFile, passkeyCodeFile }));
     const closed = once(server, 'close');
     const stop = () => {

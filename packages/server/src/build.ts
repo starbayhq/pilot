@@ -16,3 +16,6 @@ export function sourceBuild() {
   }
   return { version: pilot.version, commit: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) ? commit : undefined };
 }
+
+/** What people type in a terminal. The installer's `pilot` runs without pnpm, and its copy of Pilot has no source. */
+export const commandName = existsSync(new URL('../src/host.ts', import.meta.url)) ? 'pnpm' : 'pilot';

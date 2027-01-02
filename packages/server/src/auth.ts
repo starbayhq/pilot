@@ -1,4 +1,4 @@
-import { hash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, hash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readPrivateFile } from './private-file.ts';
@@ -10,10 +10,18 @@ export async function loadAccessToken(dataDir: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  const token = (await readPrivateFile(path, 256)).trim();
+  return readAccessToken(dataDir);
+}
+export async function readAccessToken(dataDir: string) {
+  const token = (await readPrivateFile(join(dataDir, 'access-token'), 256)).trim();
   if (!/^[\w-]{43}$/.test(token)) throw new Error('Invalid access-token file. Move it aside while Pilot is stopped to generate a new token.');
   return token;
 }
+
+const linkMs = 10 * 60 * 1000;
+const sign = (token: string, made: string) => made + '.' + createHmac('sha256', token).update('sign-in link ' + made).digest('base64url');
+/** A code that signs in once, for the next ten minutes. Anyone who can read the access token can make one. */
+export const signInCode = (token: string) => sign(token, Date.now().toString(36));
 
 export const sessionSeconds = 12 * 60 * 60;
 export const cookieName = 'pilot_session';
@@ -24,6 +32,9 @@ export function sessions(accessToken?: string) {
     controller: AbortController; expires: number; timer: NodeJS.Timeout; credential?: string
   }>();
   const key = accessToken === undefined ? undefined : tokenDigest(accessToken);
+  const same = (a: Buffer, value: string) => timingSafeEqual(a, tokenDigest(value));
+  // Codes from before this start could have been used already. Nothing remembers that.
+  const started = Date.now(), used = new Map<string, number>();
 
   function end(id?: string) {
     if (!id) return;
@@ -51,7 +62,16 @@ export function sessions(accessToken?: string) {
 
   return {
     login(token: string) {
-      if (key && timingSafeEqual(key, tokenDigest(token))) return issue();
+      if (key && same(key, token)) return issue();
+    },
+    /** Sign in with the code of a link. */
+    redeem(code: string) {
+      const [made = ''] = code.split('.', 1), at = parseInt(made, 36), now = Date.now();
+      if (accessToken === undefined || !same(tokenDigest(sign(accessToken, made)), code)) return;
+      for (const [code, end] of used) if (end <= now) used.delete(code);
+      if (!(at >= started && now < at + linkMs) || used.has(code)) return;
+      used.set(code, at + linkMs);
+      return issue();
     },
     revoke(credential?: string) {
       for (const [id, value] of valid) {

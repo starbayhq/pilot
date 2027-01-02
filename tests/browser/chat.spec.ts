@@ -4,6 +4,7 @@ import {
 } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { formatMessageText, messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { signInCode } from '../../packages/server/src/auth.ts';
 import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
 import pilot from '../../package.json' with { type: 'json' };
 import { test, type Harness } from './harness.ts';
@@ -12,6 +13,28 @@ test.use({ inProcess: true });
 
 // Both activations arrive before Svelte can disable or replace the button.
 const activateTwice = (button: Locator) => button.evaluate((el: HTMLButtonElement) => { el.click(); el.click(); });
+
+test('signs in with the link from the terminal, once', async ({ page, harness, message, browser }) => {
+  const link = () => harness.url + '/#sign-in=' + signInCode(harness.token);
+  const first = link();
+  await page.goto(first);
+  await expect(message).toBeVisible();
+  await expect(page).toHaveURL(harness.url + '/chats/new');
+  // The browser is signed in, so an old link still opens Pilot.
+  await page.goto('about:blank');
+  await page.goto(first);
+  await expect(message).toBeVisible();
+
+  await using other = await browser.newContext();
+  const tab = await other.newPage();
+  await tab.goto(first);
+  await expect(tab.getByRole('alert')).toHaveText('This link was used already or is more than ten minutes old.');
+  await expect(tab.getByText('pnpm sign-in')).toBeVisible();
+  await expect(tab).toHaveURL(harness.url + '/');
+  // A new link in the same tab changes only the part after #, so the page doesn't load again.
+  await tab.evaluate(link => { location.href = link; }, link());
+  await expect(tab.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+});
 
 test('loads sign-in options once and retries a failed lookup', async ({page,harness}) => {
   let lookups = 0;

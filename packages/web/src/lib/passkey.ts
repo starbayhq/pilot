@@ -3,7 +3,7 @@ import {
 } from '@simplewebauthn/browser';
 import { api, ApiError, Unreachable } from './api';
 
-export type AccessMode = { mode: 'token' } | { mode: 'passkey'; setup: boolean; recovery: boolean };
+export type AccessMode = { mode: 'token'; command: string } | { mode: 'passkey'; setup: boolean; recovery: boolean };
 
 export async function confirmPasskey(change: { name: string } | { remove: string } | { telegram: true } | { mcp: true } | { workspace: true } | { providers: true } | { addons: true }, current: () => boolean) {
   const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>('passkeys/change/options', 'POST', change);
