@@ -282,6 +282,8 @@ it('scopes folders to the Logbook address, keeps them across key changes and ign
   await restarted.change('logbook', { entry: { url: url + '/notes2' } });
   expect(restarted.list()[0].newNotes?.folders).toEqual([]);
   await expect(restarted.change('logbook', { logbookFolder })).rejects.toMatchObject({ status: 409 });
+  // Tools that arrive while the runtime opens, before start(), would not reach it.
+  await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'));
   const runtime = await createRuntime({ dataDir: dir.path, extensions: restarted.extensions(),
     mockResponse: () => fauxAssistantMessage(fauxToolCall('mcp__logbook__write', { path: 'Daily/news.md', text: 'News' }), { stopReason: 'toolUse' }) });
   try {
