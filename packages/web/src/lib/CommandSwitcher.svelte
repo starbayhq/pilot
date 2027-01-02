@@ -1,14 +1,14 @@
 <script module lang="ts">
   export interface SwitcherItem {
     id: string;
-    group: 'Chats' | 'Actions' | 'Extensions' | 'Search';
+    group: 'Chats' | 'Actions' | 'Add-ons' | 'Search';
     label: string;
     detail?: string;
     createdAt?: number;
     run: () => void | Promise<void>;
   }
 
-  const icons = { Chats: 'chats', Actions: 'action', Extensions: 'action', Search: 'search' } as const;
+  const icons = { Chats: 'chats', Actions: 'action', 'Add-ons': 'action', Search: 'search' } as const;
 </script>
 
 <script lang="ts">

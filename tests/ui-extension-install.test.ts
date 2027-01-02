@@ -98,7 +98,7 @@ it('bundles only explicitly enabled Git revisions, and the shipped client withou
     const second = await commit(checkout);
     const { stdout } = await exec(process.execPath, [cli, 'disable', 'eclipse'], { cwd: fixture });
     expect(stdout).toContain('bundled version');
-    await expect(exec(process.execPath, [cli, 'disable', 'eclipse'])).rejects.toThrow('Settings → Extensions');
+    await expect(exec(process.execPath, [cli, 'disable', 'eclipse'])).rejects.toThrow('Settings → Add-ons');
     await symlink('index.js', join(checkout, 'alias.js'));
     const unsupported = await commit(checkout);
     await expect(enable(unsupported)).rejects.toThrow();

@@ -6,7 +6,7 @@ Publish your extension as a Git repository. The operator clones it on the machin
 
 ## Learn from the bundled extensions
 
-Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Extensions** and reloading.
+Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Add-ons** and reloading.
 
 [Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) and [Logbook](../packages/web/src/lib/McpAdd.svelte) are off by default. Their switches show or hide setup buttons in **Settings → MCP** immediately. Pilot loads the forum form on demand. Logbook uses the standard add-server form with a fixed name. These buttons are specific to Settings and add no public component slot.
 
@@ -26,7 +26,7 @@ pilot-checklist/
 
 Provide one UI entry point, either `index.ts` or `index.js`, at the root of the extension repository. Start with the [checklist command below](#write-your-first-ui-command). Commit the files it imports, including any Svelte components and styles. The approval pins files in that Git commit. Keep extension imports within the repository or use dependencies provided by the Pilot build. Repositories containing symlinks or submodules are unsupported. Keep host imports out of the UI entry point. Pilot loads the host module separately in Node.js when the operator enables it.
 
-To describe the extension in **Settings → Extensions**, add `displayName` and `description` strings to the root `package.json`. For example, use `"displayName": "Checklist"` and `"description": "Turn a draft into a checklist with /checklist."`. Pilot includes these fields in the public web build so people can read them even when the extension is off.
+To describe the extension in **Settings → Add-ons**, add `displayName` and `description` strings to the root `package.json`. For example, use `"displayName": "Checklist"` and `"description": "Turn a draft into a checklist with /checklist."`. Pilot includes these fields in the public web build so people can read them even when the extension is off.
 
 ## What installing an extension authorizes
 
@@ -58,7 +58,7 @@ UI extension modules may evaluate before sign-in because their chunks are public
 
 ### Update, roll back or disable
 
-To turn an installed UI extension off in your browser, uncheck it under **Settings → Extensions** and choose **Reload to apply** if prompted. You can enable it again in the same list. This preference covers the extension’s commands, components, search and palettes. Host tools are configured separately in TOML.
+To turn an installed UI extension off in your browser, uncheck it under **Settings → Add-ons** and choose **Reload to apply** if prompted. You can enable it again in the same list. This preference covers the extension’s commands, components, search and palettes. Host tools are configured separately in TOML.
 
 Fetch the next release, review its diff against the active commit and run `enable` with the new full commit ID. To roll back, enable the previous commit. To remove the UI extension, run `pnpm ui-extension disable checklist`. Rebuild and reload after each change. Disabling removes the active record but keeps approved snapshots for rollback. A browser that turned off this ID remembers that choice on reinstall.
 
@@ -169,7 +169,7 @@ In `index.ts`, add `import ChecklistButton from './ChecklistButton.svelte';` and
 
 Use a unique extension ID starting with a lowercase letter, followed by lowercase letters, digits, dots, underscores or hyphens. Command names start with a slash and a lowercase letter and may continue with lowercase letters, digits, underscores or hyphens. Pilot reserves its built-in commands and registers enabled modules in extension ID order. An ID mismatch or command conflict prevents the whole module from registering.
 
-For compile errors, check the build output. For import or registration failures, open **Settings → Extensions → Browser extension errors**. If `available` or `search` throws, Pilot omits that command or those results and logs the error in the browser console.
+For compile errors, check the build output. For import or registration failures, open **Settings → Add-ons → Errors in this page**. If `available` or `search` throws, Pilot omits that command or those results and logs the error in the browser console.
 
 ## Add a theme
 

@@ -1,7 +1,7 @@
 import { bool, obj, opt, str } from '@earendil-works/pi-schema';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import type { Context, Hono } from 'hono';
-import { addonDir, changeAddon, fetchAddon, installAddon, packAddon, readAddonFolder, readAddons, readOwnAddon, readOwnAddons, unpackAddon, type FoundAddon } from './addon-files.ts';
+import { changeAddon, currentAddons, fetchAddon, installAddon, ownSource, packAddon, readAddonFolder, unpackAddon, type FoundAddon } from './addon-files.ts';
 import type { Addons } from './addons.ts';
 import { body, boundedText, compileRequest } from './request.ts';
 
@@ -18,28 +18,21 @@ function explain(error: unknown): never {
 /** Settings adds an add-on in two steps, so that the owner sees what it contains before anything runs. */
 export function mountAddons(api: Hono, addons: Addons, dataDir: string, session: (c: Context) => AbortSignal, confirm?: (c: Context, purpose: 'addons') => void) {
   let found: FoundAddon | undefined;
-  async function list() {
-    const added = await addons.list();
-    const more = (await readOwnAddons()).filter(({ id }) => !added.some(addon => addon.id === id));
-    return [...added, ...more.map(({ id, name, description, source }) => ({ id, name, description, source, on: false, available: true as const }))];
-  }
   async function find({ source, update }: { source?: string; update?: string }, signal: AbortSignal) {
-    const current = update === undefined ? undefined : (await readAddons(dataDir))[update];
-    if (current) return current.source === 'Pilot' ? await readOwnAddon(update!) : fetchAddon(current.source, '/', signal);
+    const current = update === undefined ? undefined : (await currentAddons(dataDir))[update];
+    if (current && current.source !== ownSource) return fetchAddon(current.source, '/', signal);
     if (source === undefined) return;
-    const own = await readOwnAddon(source);
-    if (own) return own;
     // A folder or an SSH address uses what only the owner of this machine has. The command takes those.
     if (!/^https:\/\//i.test(source)) throw new Error('Enter the web address of a Git repository, starting with https://.');
     return fetchAddon(source, '/', signal);
   }
 
-  api.get('/addons', async c => c.json(await list()));
+  api.get('/addons', async c => c.json(await addons.list()));
   /** Keep it for the question, and say what it contains. */
   async function show(c: Context, addon: FoundAddon) {
     found = addon;
     const { id, name, description, version, source, commit, parts, files } = addon;
-    const current = (await readAddons(dataDir))[id];
+    const current = (await currentAddons(dataDir))[id];
     return c.json({ id, name, description, version, source, commit, parts, files: files.size,
       ...current && { replaces: current.source, ...current.version === version && !current.off && { same: true } } });
   }
@@ -51,9 +44,9 @@ export function mountAddons(api: Hono, addons: Addons, dataDir: string, session:
   });
   api.post('/addons/file', async c => show(c, await unpackAddon(Buffer.from(await c.req.arrayBuffer())).catch(explain)));
   api.get('/addons/:id/file', async c => {
-    const id = c.req.param('id'), addon = (await readAddons(dataDir))[id];
+    const id = c.req.param('id'), addon = (await currentAddons(dataDir))[id];
     if (!addon) throw new RuntimeError(404, 'There is no such add-on.');
-    const file = await packAddon(await readAddonFolder(addonDir(dataDir, id, addon.version)).catch(explain));
+    const file = await packAddon(await readAddonFolder(addon.dir).catch(explain));
     return c.body(file, 200, { 'Content-Type': 'application/gzip', 'Content-Length': String(file.length), 'Content-Disposition': `attachment; filename="${id}.tar.gz"` });
   });
   api.post('/addons', async c => {
@@ -62,16 +55,17 @@ export function mountAddons(api: Hono, addons: Addons, dataDir: string, session:
     if (found?.id !== id || found.version !== version) throw new RuntimeError(409, 'Look at this add-on again before you add it.');
     confirm?.(c, 'addons');
     await installAddon(dataDir, found);
-    return c.json(await list(), 201);
+    return c.json(await addons.list(), 201);
   });
   api.patch('/addons/:id', async c => {
-    const { on } = await body(c, turn);
-    if (on) confirm?.(c, 'addons');
-    await changeAddon(dataDir, c.req.param('id'), on).catch(explain);
-    return c.json(await list());
+    const { on } = await body(c, turn), id = c.req.param('id');
+    // The code of one that comes with Pilot is as trusted as Pilot itself.
+    if (on && (await currentAddons(dataDir))[id]?.source !== ownSource) confirm?.(c, 'addons');
+    await changeAddon(dataDir, id, on).catch(explain);
+    return c.json(await addons.list());
   });
   api.delete('/addons/:id', async c => {
     await changeAddon(dataDir, c.req.param('id'), undefined).catch(explain);
-    return c.json(await list());
+    return c.json(await addons.list());
   });
 }

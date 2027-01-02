@@ -20,7 +20,8 @@ const reserved = ['mcp', 'pilot'];
 const manifest = compile(obj({
   id: str({ pattern: idPattern, maxLength: 24 }),
   name: str({ minLength: 1, maxLength: 60 }),
-  description: str({ minLength: 1, maxLength: 300 })
+  description: str({ minLength: 1, maxLength: 300 }),
+  on: opt(bool())
 }, { open: true }));
 const saved = compile(map(obj({
   version: str({ pattern: versionPattern }), source: str(), commit: opt(str()), off: opt(bool())
@@ -28,7 +29,9 @@ const saved = compile(map(obj({
 
 export type SavedAddon = { version: string; source: string; commit?: string; off?: boolean };
 export type AddonParts = { server: boolean; web: boolean; skills: string[] };
-export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; files: Map<string, Buffer> };
+export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; files: Map<string, Buffer>;
+  /** Only for one of Pilot’s own: it is on until the owner turns it off. */
+  on?: boolean };
 export type FoundAddon = AddonFiles & { source: string; commit?: string };
 
 export const addonRoot = (dataDir: string) => join(dataDir, 'addons');
@@ -86,17 +89,34 @@ export function checkAddon(unsorted: ReadonlyMap<string, Buffer>): AddonFiles {
   if (!parts.server && !parts.web && !parts.skills.length) throw new Error('An add-on needs a server.mjs, a web.js or a skills/<name>/SKILL.md.');
   const hash = createHash('sha256');
   for (const [path, data] of files) hash.update(JSON.stringify([path, data.length]) + '\n').update(data);
-  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, files };
+  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, files, on: info.on };
 }
 
 export const readAddonFolder = async (root: string) => checkAddon(await readFiles(root));
 
 /** One that comes with Pilot and goes by its ID. */
-export async function readOwnAddon(id: string): Promise<FoundAddon | undefined> {
+async function readOwnAddon(id: string): Promise<FoundAddon | undefined> {
   const folder = join(ownRoot, id);
-  if (new RegExp(idPattern).test(id) && await isFolder(folder)) return { ...await readAddonFolder(folder), source: 'Pilot' };
+  if (new RegExp(idPattern).test(id) && await isFolder(folder)) return { ...await readAddonFolder(folder), source: ownSource };
 }
-export const readOwnAddons = async () => (await Promise.all((await readdir(ownRoot)).map(readOwnAddon))).filter(addon => !!addon);
+export const ownSource = 'Pilot';
+
+export type CurrentAddon = SavedAddon & { dir: string };
+/**
+ * The owner’s add-ons and Pilot’s own, each with the folder it runs from. Pilot’s own run from Pilot’s folder, so they
+ * change with Pilot. One that the owner added with the same ID takes the place of Pilot’s.
+ */
+export async function currentAddons(dataDir: string): Promise<Record<string, CurrentAddon>> {
+  const saved = await readAddons(dataDir);
+  const own = (await Promise.all((await readdir(ownRoot)).map(readOwnAddon))).filter(addon => !!addon);
+  const added = Object.entries(saved).filter(([id, { source }]) => source !== ownSource || !own.some(addon => addon.id === id));
+  return Object.fromEntries([
+    ...added.map(([id, addon]) => [id, { ...addon, dir: addonDir(dataDir, id, addon.version) }] as const),
+    ...own.flatMap(({ id, version, on }) => added.some(([name]) => name === id) ? [] : [[id, {
+      version, source: ownSource, dir: join(ownRoot, id), ...!(saved[id] ? !saved[id].off : on) && { off: true }
+    }] as const])
+  ]);
+}
 
 const ownRoot = fileURLToPath(new URL('../../../addons', import.meta.url));
 
@@ -175,6 +195,11 @@ function inTurn<T>(change: () => Promise<T>) {
   return result;
 }
 
+async function saveAddons(dataDir: string, state: Record<string, SavedAddon>) {
+  await mkdir(addonRoot(dataDir), { mode: 0o700, recursive: true });
+  await replacePrivateFile(addonState(dataDir), JSON.stringify(state, null, 2) + '\n');
+}
+
 /** Save the files as a new version, then make it the active one. A crash in between leaves the previous one active. */
 export const installAddon = (dataDir: string, addon: FoundAddon) => inTurn(async () => {
   const { id, version, source, commit, files } = addon;
@@ -188,16 +213,18 @@ export const installAddon = (dataDir: string, addon: FoundAddon) => inTurn(async
     await rename(staging, target).catch(error => { if (!['ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; });
   } finally { await rm(staging, { recursive: true, force: true }); }
   const before = state[id]?.version;
-  await replacePrivateFile(addonState(dataDir), JSON.stringify({ ...state, [id]: { version, source, ...commit && { commit } } }, null, 2) + '\n');
+  await saveAddons(dataDir, { ...state, [id]: { version, source, ...commit && { commit } } });
   // A running Pilot can still be reading the version before this one.
   for (const name of await readdir(folder)) if (name !== version && name !== before) await rm(join(folder, name), { recursive: true, force: true });
 });
 
 /** Turn an add-on on or off, or remove it with undefined. */
 export const changeAddon = (dataDir: string, id: string, on: boolean | undefined) => inTurn(async () => {
-  const { [id]: addon, ...others } = await readAddons(dataDir);
+  const { [id]: addon } = await currentAddons(dataDir);
   if (!addon) throw new Error(`There is no add-on ${id}.`);
-  const { off, ...rest } = addon;
-  await replacePrivateFile(addonState(dataDir), JSON.stringify(on === undefined ? others : { ...others, [id]: { ...rest, ...!on && { off: true } } }, null, 2) + '\n');
+  const { off, dir, ...rest } = addon, { [id]: _, ...others } = await readAddons(dataDir);
+  // One that comes with Pilot is still there without its files in the data directory.
+  if (addon.source === ownSource) on ??= false;
+  await saveAddons(dataDir, on === undefined ? others : { ...others, [id]: { ...rest, ...!on && { off: true } } });
   if (on === undefined) await rm(join(addonRoot(dataDir), id), { recursive: true, force: true });
 });

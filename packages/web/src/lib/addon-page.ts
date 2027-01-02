@@ -2,9 +2,8 @@ import AddonView from './AddonView.svelte';
 import { apiPath } from './api';
 import type { PanelComponent, UiComponent, UiContext, UiExtension } from './ui-extensions';
 
-export type Addon = { id: string; name: string; description: string; source: string; on: boolean; version?: string; web?: true; error?: string;
-  /** It comes with Pilot and isn’t added. */
-  available?: true };
+/** `source` is “Pilot” for one that comes with Pilot. */
+export type Addon = { id: string; name: string; description: string; source: string; on: boolean; version?: string; web?: true; error?: string };
 
 /** What an add-on's page part gets. It has no access to Svelte, so a change reaches it through `update`. */
 export type AddonContext = UiContext & {

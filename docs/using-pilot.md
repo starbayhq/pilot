@@ -165,7 +165,7 @@ Select text in the chat or in tool output and choose **Quote** to put it above y
 
 To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, the request asks Pilot to save the note there so you can refer to it by title in another chat.
 
-Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Extensions** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. The [Discourse and Logbook extensions](#mcp-servers) are off by default. Their switches take effect immediately.
+Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. The [Discourse and Logbook extensions](#mcp-servers) are off by default. Their switches take effect immediately. In the same place you [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal).
 
 ## Routines
 
@@ -225,11 +225,11 @@ Some things stay as they are. The provider of your model still receives the chat
 
 Open **Settings → MCP**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Estimated total cost** in **Info** excludes the service’s own fees.
 
-- For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Extensions**, then choose **MCP → Logbook**. Enter your Logbook address and a key from Logbook’s **Settings → Agents**.
-- To connect a forum, turn on **Discourse** in **Settings → Extensions**. Go to **MCP → Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
+- For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Add-ons**, then choose **MCP → Logbook**. Enter your Logbook address and a key from Logbook’s **Settings → Agents**.
+- To connect a forum, turn on **Discourse** in **Settings → Add-ons**. Go to **MCP → Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
 - **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For some services, such as Linear or Notion, the name is enough. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
 
-Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off either browser extension leaves the servers connected. For a forum, **Change access** removes the connection first, even if you cancel the new sign-in.
+Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off **Discourse** or **Logbook** in **Settings → Add-ons** leaves the servers connected. For a forum, **Change access** removes the connection first, even if you cancel the new sign-in.
 
 ## Project access
 

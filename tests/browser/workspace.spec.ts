@@ -960,7 +960,7 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await expect(preferences).toContainText('including chats, the saved model login, API keys and tokens');
     await local.check();
     await ssh.check();
-    await page.getByRole('tab', { name: 'Extensions' }).click();
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
     await expect(preferences).toBeHidden();
     await workspaceTab.click();
     await expect(local).toBeChecked();

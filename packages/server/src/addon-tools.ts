@@ -6,7 +6,7 @@ import { text as readText } from 'node:stream/consumers';
 import { defineTool } from '@earendil-works/pi-durable';
 import { arr, obj, opt, str, type Static } from '@earendil-works/pi-schema';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
-import { addonDir, checkAddon, installAddon, readAddonFolder, readAddons, readOwnAddon, type AddonFiles } from './addon-files.ts';
+import { addonDir, checkAddon, currentAddons, installAddon, ownSource, readAddonFolder, type AddonFiles } from './addon-files.ts';
 import type { Addons } from './addons.ts';
 import { addonsExtensionName } from './extension-names.ts';
 
@@ -33,9 +33,9 @@ async function checkSyntax(path: string, code: string, signal?: AbortSignal) {
 
 /** The add-on as it will be after this change. */
 async function changed(dataDir: string, { id, name, description, base, files }: Static<typeof change>) {
-  const current = (await readAddons(dataDir))[id];
+  const current = (await currentAddons(dataDir))[id];
   if (base !== undefined && !/^[0-9a-f]{16}$/.test(base)) throw new Error('Use the version that read_addon shows as base.');
-  const before = base === undefined ? undefined : await readAddonFolder(addonDir(dataDir, id, base)).catch(() => {
+  const before = base === undefined ? undefined : await readAddonFolder(current?.version === base ? current.dir : addonDir(dataDir, id, base)).catch(() => {
     throw new Error(`There is no version ${base} of ${id}. Read it again with ${reader}.`);
   });
   const result = new Map(before?.files);
@@ -58,10 +58,10 @@ async function changed(dataDir: string, { id, name, description, base, files }: 
   return { addon, done };
 }
 
-function show({ id, version, files }: AddonFiles, installed: boolean) {
+function show({ id, version, files }: AddonFiles, own: boolean) {
   const parts = [...files].filter(([path]) => path !== 'addon.json').map(([path, data]) => `=== ${path} ===\n`
     + (isUtf8(data) ? data.toString() : `(${data.length} bytes, not text)`));
-  return [installed ? `${id}, version ${version}` : `${id} comes with Pilot and isn’t added. This is an example. Without base, a change makes an add-on of its own.`, ...parts].join('\n\n');
+  return [`${id}, version ${version}${own ? '. It comes with Pilot. A change makes a copy that no longer gets Pilot’s updates.' : ''}`, ...parts].join('\n\n');
 }
 
 /** Let the model write an add-on. Saving one always asks the user, who sees every file. */
@@ -102,16 +102,15 @@ export function createAddonTools(dataDir: string, addons: Pick<Addons, 'list'>):
         + 'When the user wants one, call this first. It returns the guide and the add-ons there are, and lets you save one. Set id to read the files of an add-on.',
       parameters: obj({ id: opt(str()) }),
       async execute({ id }) {
-        const saved = await readAddons(dataDir);
         const loaded = { control: { addTools: [writer] } };
         if (id !== undefined) {
-          const addon = saved[id] ? await readAddonFolder(addonDir(dataDir, id, saved[id].version)) : await readOwnAddon(id);
+          const addon = (await currentAddons(dataDir))[id];
           if (!addon) throw new Error(`There is no add-on ${id}.`);
-          return { ...text(show(addon, !!saved[id])), ...loaded };
+          return { ...text(show(await readAddonFolder(addon.dir), addon.source === ownSource)), ...loaded };
         }
         const guide = await readFile(new URL('../../../docs/add-ons.md', import.meta.url), 'utf8');
         const list = (await addons.list()).map(({ id, name, description, on, error }) => `- ${id}: ${name}. ${description}${on ? '' : ' (off)'}${error ? ` It could not load: ${error}` : ''}`);
-        return { ...text(`${guide.slice(guide.indexOf('## Make one'))}\n\n## The add-ons in this Pilot\n\n${list.join('\n') || 'None yet.'}`), ...loaded };
+        return { ...text(`${guide.slice(guide.indexOf('## Make one'))}\n\n## The add-ons in this Pilot\n\n${list.join('\n')}`), ...loaded };
       }
     }), save]
   };

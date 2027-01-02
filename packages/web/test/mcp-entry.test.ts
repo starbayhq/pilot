@@ -11,15 +11,15 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
   for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org', 'forum.example.com/t/42', 'forum.example.com/p/12']) {
-    expect(readMcpInput(forum)).toMatch(/Settings → Extensions/);
+    expect(readMcpInput(forum)).toMatch(/Settings → Add-ons/);
   }
-  expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Extensions/);
+  expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Add-ons/);
   expect(logbookAddress(' notes.example.com/ ')).toBe('https://notes.example.com/mcp');
   expect(logbookAddress('http://localhost:4200/note/Daily/Brief.md?edit=1#today')).toBe('http://localhost:4200/mcp');
   expect(logbookAddress('https://notes.example.com/mcp')).toBe('https://notes.example.com/mcp');
   for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}', 'https://%24%7Bhost%7D.example']) expect(logbookAddress(address)).toBeUndefined();
   for (const url of ['https://forum.example.com/', 'https://forums.example.com/community/t/welcome/12/3?u=reader#reply', 'https://forum.example.com/sub/p/12']) {
-    expect(discourseHint(url)).toMatch(/Settings → Extensions/);
+    expect(discourseHint(url)).toMatch(/Settings → Add-ons/);
     expect(read(url)[0].entry).toEqual({ url });
   }
   for (const url of ['https://forum.example.com/mcp?next=/t/42', 'https://docs.example.com/t/42', 'https://forum.example.com/t/welcome', 'https://forum.example.com/p/news']) {

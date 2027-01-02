@@ -1,14 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, writeAddon, type FoundAddon } from './addon-files.ts';
+import { addonName, changeAddon, currentAddons, fetchAddon, installAddon, ownSource, readAddonFolder, writeAddon, type FoundAddon } from './addon-files.ts';
 import { commandName } from './build.ts';
 
 const usage = `Usage: ${commandName} addon <command>
 
   add <folder or Git address>   Add an add-on, or update it. End an address with #tag to choose a tag or a branch.
-  add goal                      Add the one that comes with Pilot. It keeps working until a goal is met.
-  list                          Show your add-ons.
+  list                          Show your add-ons and those that come with Pilot.
   on <id>, off <id>             Turn one on or off.
   remove <id>                   Remove one. What it saved stays.
   copy <id> [folder]            Copy its files into a new folder, to share or change them.
@@ -35,18 +34,16 @@ export async function runAddonCommand(args: readonly string[], dataDir: string, 
   const sure = args.includes('--yes');
   const note = 'If Pilot is running, chats get this with their next message. Reload the page for its part there.';
   if (command === 'list' && !subject) {
-    const addons = Object.entries(await readAddons(dataDir));
-    if (!addons.length) return 'You have no add-ons.';
-    return (await Promise.all(addons.map(async ([id, { version, source, off }]) => {
-      const name = await readAddonFolder(addonDir(dataDir, id, version)).then(addon => addon.name, () => 'Its files are missing or damaged');
+    return (await Promise.all(Object.entries(await currentAddons(dataDir)).map(async ([id, { dir, source, off }]) => {
+      const name = await readAddonFolder(dir).then(addon => addon.name, () => 'Its files are missing or damaged');
       return `${id}  ${off ? 'off' : 'on'}  ${name}  ${source}`;
     }))).join('\n');
   }
   if (!subject || rest.length > (command === 'copy' ? 1 : 0) || !['add', 'on', 'off', 'remove', 'copy'].includes(command!)) throw new Error(usage);
   if (command === 'copy') {
-    const { [subject]: addon } = await readAddons(dataDir);
+    const { [subject]: addon } = await currentAddons(dataDir);
     if (!addon) throw new Error(`There is no add-on ${subject}.`);
-    const { files } = await readAddonFolder(addonDir(dataDir, subject, addon.version)), folder = resolve(cwd, rest[0] ?? subject);
+    const { files } = await readAddonFolder(addon.dir), folder = resolve(cwd, rest[0] ?? subject);
     await mkdir(dirname(folder), { recursive: true });
     // Never write into a folder that holds something else.
     await mkdir(folder).catch(error => { throw error.code === 'EEXIST' ? new Error(`${folder} exists already. Choose another folder.`) : error; });
@@ -55,7 +52,11 @@ export async function runAddonCommand(args: readonly string[], dataDir: string, 
   }
   if (command === 'add') {
     const addon = await fetchAddon(subject, cwd);
-    const current = (await readAddons(dataDir))[addon.id];
+    if (addon.source === ownSource) {
+      await changeAddon(dataDir, subject, true);
+      return `Turned ${subject} on. ${note}`;
+    }
+    const current = (await currentAddons(dataDir))[addon.id];
     if (current?.version === addon.version && !current.off) return `You already have this version of ${addon.name}.`;
     console.info(describeAddon(addon) + (current ? `\nIt replaces the version from ${current.source}.` : '') + '\n');
     if (!sure && !await ask(current ? 'Update it?' : 'Add it?')) return 'Nothing was changed.';
@@ -63,7 +64,9 @@ export async function runAddonCommand(args: readonly string[], dataDir: string, 
     return `${current ? 'Updated' : 'Added'} ${addon.name}. ${note}`;
   }
   if (command === 'remove') {
-    if (!(await readAddons(dataDir))[subject]) throw new Error(`There is no add-on ${subject}.`);
+    const addon = (await currentAddons(dataDir))[subject];
+    if (!addon) throw new Error(`There is no add-on ${subject}.`);
+    if (addon.source === ownSource) throw new Error(`${subject} comes with Pilot. Turn it off instead: ${commandName} addon off ${subject}`);
     if (!sure && !await ask(`Remove ${subject}?`)) return 'Nothing was changed.';
     await changeAddon(dataDir, subject, undefined);
     return `Removed ${subject}. Anything it saved is still in ${join(dataDir, 'extensions', addonName(subject))}.`;

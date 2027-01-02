@@ -3,6 +3,8 @@
   import { isCitationUrl } from '@starbayhq/pilot-core/contracts';
   import type { Addon } from './addon-page';
   import { api, apiPath, getUnauthorizedHandler, request } from './api';
+  import { bundledUiExtensions } from './bundled-ui-extensions';
+  import { extensionDetails } from './load-ui-extensions';
   import { confirmPasskey, passkeyError } from './passkey';
   import type { createExtensions } from './workspace-extensions.svelte';
 
@@ -10,10 +12,15 @@
   type Found = Pick<Addon, 'id' | 'name' | 'description' | 'source'> & {
     version: string; commit?: string; files: number; parts: { server: boolean; web: boolean; skills: string[] }; replaces?: string; same?: true;
   };
-  let { extensions, passkeyMode }: { extensions: ReturnType<typeof createExtensions>; passkeyMode: boolean } = $props();
+  let { extensions, passkeyMode, busy: replying, unsavedDrafts, reattachFiles, reload }: {
+    extensions: ReturnType<typeof createExtensions>; passkeyMode: boolean; busy: boolean; unsavedDrafts: boolean; reattachFiles: boolean; reload: () => void;
+  } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   const canChange = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
   let addons = $state.raw<Addon[]>();
+  const isOwn = (addon: Addon) => addon.source === 'Pilot';
+  const added = $derived(addons?.filter(addon => !isOwn(addon)));
+  const pinned = $derived(extensions.installed.some(id => !(bundledUiExtensions as readonly string[]).includes(id)));
   let found = $state.raw<Found>();
   let address = $state('');
   let busy = $state(true);
@@ -36,7 +43,7 @@
       focus = undefined;
     } finally { busy = false; }
     await tick();
-    if (focus && open()) section!.querySelector<HTMLElement>(focus)?.focus();
+    if (focus && open()) document.querySelector<HTMLElement>(focus)?.focus();
   }
   void run(async () => { addons = await api<Addon[]>('addons'); });
 
@@ -63,9 +70,22 @@
     address = '';
     return `${replaces ? 'Updated' : 'Added'} ${name}. ${later}`;
   }, '#addons-title');
-  const turn = ({ id, name, on }: Addon) => run(async () => {
-    if (await change('addons/' + id, 'PATCH', { on: !on }, !on)) return on ? `Turned ${name} off.` : `Turned ${name} on. ${later}`;
-  }, '#addons-title');
+  const turn = (addon: Addon, focus = '#addons-title') => run(async () => {
+    const { id, name, on } = addon;
+    if (await change('addons/' + id, 'PATCH', { on: !on }, !on && !isOwn(addon))) return on ? `Turned ${name} off.` : `Turned ${name} on. ${later}`;
+  }, focus);
+  async function turnOwn(addon: Addon, input: HTMLInputElement) {
+    await turn(addon, '#own-' + addon.id);
+    input.checked = addons!.find(({ id }) => id === addon.id)!.on;
+  }
+  function turnInBrowser(id: string, input: HTMLInputElement) {
+    feedback = undefined;
+    try { extensions.toggle(id, input.checked); }
+    catch {
+      input.checked = !extensions.savedDisabled.has(id);
+      feedback = { role: 'alert', text: 'Could not save this in this browser.' };
+    }
+  }
   const remove = ({ id, name }: Addon) => {
     if (window.confirm(`Remove ${name}? What it saved stays on the computer that runs Pilot.`)) {
       void run(async () => { if (await change('addons/' + id, 'DELETE', undefined, false)) return `Removed ${name}.`; }, '#addons-title');
@@ -75,7 +95,7 @@
 
 {#snippet from(source: string)}
   {#if isCitationUrl(source)}<a href={source} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{source}</a>
-  {:else}{source === 'Chat' ? 'Made in a chat' : source === 'File' ? 'From a file' : source === 'Pilot' ? 'Comes with Pilot' : source}{/if}
+  {:else}{source === 'Chat' ? 'Made in a chat' : source === 'File' ? 'From a file' : source}{/if}
 {/snippet}
 {#snippet question(addon: Found)}
   {const { server, web, skills } = $derived(addon.parts)}
@@ -99,16 +119,16 @@
 {/snippet}
 
 <section aria-labelledby="addons-title" aria-busy={busy} bind:this={section}>
-  <h3 id="addons-title" tabindex="-1">Add-ons</h3>
-  <p>They add tools for the model, commands, buttons and panels.{#if canChange}{' '}To get a new one, enter <code>/add-on</code> in a chat and say what it should do.{/if}</p>
+  <h3 id="addons-title" tabindex="-1">Added by you</h3>
+  <p>An add-on can bring tools for the model, commands, buttons and a side panel.{#if canChange}{' '}To have Pilot make one, enter <code>/add-on</code> in a chat and say what it should do.{/if}</p>
   <fieldset disabled={busy}>
-    {#if addons?.length}
+    {#if added?.length}
       <ul>
-        {#each addons as addon (addon.id)}
-          {const { id, name, description, source, on, version, available, error } = $derived(addon)}
+        {#each added as addon (addon.id)}
+          {const { id, name, description, source, on, version, error } = $derived(addon)}
           <li class="addon">
             <div>
-              <strong>{name}</strong>{#if !on && !available}<em>Off</em>{/if}
+              <strong>{name}</strong>{#if !on}<em>Off</em>{/if}
               {#if found?.id !== id}
                 <p>{description}</p>
                 <p class="source">{@render from(source)}</p>
@@ -117,13 +137,10 @@
             </div>
             {#if canChange && found?.id !== id}
               <div class="actions">
-                {#if available}<button type="button" aria-label={'Add ' + name} onclick={() => look({ source: id })}>Add</button>
-                {:else}
-                  <button type="button" aria-label={`Turn ${on ? 'off' : 'on'} ${name}`} onclick={() => turn(addon)}>Turn {on ? 'off' : 'on'}</button>
-                  {#if source !== 'Chat' && source !== 'File'}<button type="button" aria-label={'Update ' + name} onclick={() => look({ update: id })}>Update</button>{/if}
-                  {#if source !== 'Pilot'}<a href={apiPath(`addons/${id}/file`)} download aria-label={'Download ' + name}>Download</a>{/if}
-                  <button type="button" class="remove" aria-label={'Remove ' + name} onclick={() => remove(addon)}>Remove</button>
-                {/if}
+                <button type="button" aria-label={`Turn ${on ? 'off' : 'on'} ${name}`} onclick={() => turn(addon)}>Turn {on ? 'off' : 'on'}</button>
+                {#if source !== 'Chat' && source !== 'File'}<button type="button" aria-label={'Update ' + name} onclick={() => look({ update: id })}>Update</button>{/if}
+                <a href={apiPath(`addons/${id}/file`)} download aria-label={'Download ' + name}>Download</a>
+                <button type="button" class="remove" aria-label={'Remove ' + name} onclick={() => remove(addon)}>Remove</button>
               </div>
             {/if}
             {#if found?.id === id}{@render question(found)}{/if}
@@ -131,7 +148,7 @@
         {/each}
       </ul>
     {/if}
-    {#if found && !addons?.some(addon => addon.id === found!.id)}{@render question(found)}{/if}
+    {#if found && !added?.some(addon => addon.id === found!.id)}{@render question(found)}{/if}
     {#if addons && canChange}
       <form onsubmit={event => { event.preventDefault(); void look({ source: address }); }}>
         <label for="addon-address">Add from a Git address</label>
@@ -150,6 +167,39 @@
   </fieldset>
   {#if busy && !addons}<p role="status">Loading add-ons…</p>{/if}
   {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
+</section>
+
+{#snippet option(id: string, name: string, description: string, on: boolean, turn: (input: HTMLInputElement) => void, error?: string)}
+  <label class="option">
+    <input {id} type="checkbox" checked={on} disabled={busy} aria-labelledby={id + '-name'} aria-describedby={id + '-description'} onchange={event => turn(event.currentTarget)}>
+    <span>
+      <strong id={id + '-name'}>{name}</strong>
+      <span id={id + '-description'}>{description}</span>
+      {#if error}<span class="error">It could not load. {error}</span>{/if}
+    </span>
+  </label>
+{/snippet}
+<section aria-labelledby="included-title">
+  <h3 id="included-title">Included with Pilot</h3>
+  {#each addons?.filter(isOwn) as addon (addon.id)}
+    {@render option('own-' + addon.id, addon.name, addon.description, addon.on, input => turnOwn(addon, input), addon.error)}
+  {/each}
+  <p>The next ones are for this browser only. Some need a reload.</p>
+  {#if pinned}<p><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings.</p>{/if}
+  {#each extensions.installed as id (id)}
+    {const { name, description } = $derived(extensionDetails(id))}
+    {@render option('extension-' + id, name, description, !extensions.savedDisabled.has(id), input => turnInBrowser(id, input))}
+  {/each}
+  {#if extensions.needsReload}
+    {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
+    {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
+    <button type="button" class="reload" disabled={replying} onclick={reload}>Reload to apply</button>
+  {/if}
+  {#if extensions.registry.errors.length}
+    <details><summary>Errors in this page ({extensions.registry.errors.length})</summary>
+      <ul>{#each extensions.registry.errors as message}<li>{message}</li>{/each}</ul>
+    </details>
+  {/if}
 </section>
 
 <style>
@@ -177,6 +227,13 @@
   form .actions { flex-wrap:nowrap; margin-top:.35rem; }
   input { flex:1; min-width:0; padding:.5rem .65rem; border-color:var(--control-border); background:var(--pilot-background); font:400 .875rem/1.45 var(--pilot-font); }
   button { flex:none; font-size:.8rem; }
+  .option { display:flex; align-items:center; gap:.8rem; margin-top:.5rem; padding:.45rem .85rem; border:1px solid color-mix(in srgb,var(--pilot-foreground) 24%,transparent);
+    border-radius:var(--radius); font-weight:400; cursor:pointer; overflow-wrap:anywhere; }
+  .option:hover { border-color:var(--control-border); background:var(--tint); }
+  .option input { flex:none; width:1rem; height:1rem; margin:0; padding:0; accent-color:var(--pilot-accent); }
+  .option span span { display:block; margin-top:.15rem; color:var(--muted); font-size:.78rem; line-height:1.45; text-wrap:pretty; }
+  .option .error { color:var(--danger); }
+  .reload { margin-top:.6rem; }
   .remove { color:var(--danger); }
   @media (pointer:coarse) { input { font-size:1rem; } }
 </style>

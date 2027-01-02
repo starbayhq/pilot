@@ -39,7 +39,7 @@ All signed-in browsers and workspaces on the same Pilot instance share one noteb
 
 ## Turn Eclipse off
 
-- To disable the browser extension, uncheck **Eclipse** in **Settings → Extensions** and choose **Reload to apply**. Pilot keeps Starship Dawn for dark mode and Starship Day for light mode, and follows your device unless you have changed **Appearance**. Other browsers can still use the notebook.
+- To disable the browser extension, uncheck **Eclipse** in **Settings → Add-ons** and choose **Reload to apply**. Pilot keeps Starship Dawn for dark mode and Starship Day for light mode, and follows your device unless you have changed **Appearance**. Other browsers can still use the notebook.
 - To turn off Notes for the instance, add `"eclipse"` to `extensions.disabled` in the server configuration, restart and reload. For a strict `extensions.enabled` allowlist, omit `"eclipse"` instead. The welcome screen and appearance controls work independently.
 
 Both choices preserve saved notes. The notebook lives at `<storage.data_dir>/extensions/eclipse/notes.sqlite`. Include the extension directory in [backups](../../../../../docs/backup.md). Concurrent edits prompt you to resolve a conflict. Delete offers Undo, and deleted notes are eligible for restoration for 30 days.

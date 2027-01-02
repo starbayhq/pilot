@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
 import type { HostExtension } from '@starbayhq/pilot-core';
-import { addonDir, addonName, addonRoot, readAddonFolder, readAddons, type AddonFiles, type SavedAddon } from './addon-files.ts';
+import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type CurrentAddon } from './addon-files.ts';
 import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
 
 /** What Settings shows. An add-on with an error may still run its previous version. */
@@ -16,7 +16,7 @@ export type AddonStatus = {
   web?: true;
   error?: string;
 };
-type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts'> & { extension?: HostExtension; fetch?: ExtensionFetch };
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch };
 
 const webTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -41,8 +41,8 @@ function piFor(id: string) {
 }
 export type AddonPi = ReturnType<typeof piFor>;
 
-async function loadServer(dataDir: string, id: string, file: string) {
-  let exported = (await import(pathToFileURL(file).href)).default;
+async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'id' | 'version' | 'dir'>) {
+  let exported = (await import(pathToFileURL(join(dir, 'server.mjs')).href + '?' + version)).default;
   if (typeof exported === 'function') {
     exported = await exported({
       pi: piFor(id),
@@ -86,13 +86,12 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     if (addon.extension) install?.({ name: addonName(id), available: () => false });
   }
 
-  async function load(id: string, { version }: SavedAddon) {
-    const dir = addonDir(dataDir, id, version);
+  async function load(id: string, { version, dir }: CurrentAddon) {
     const addon = await readAddonFolder(dir).catch(error => {
       throw error.code === 'ENOENT' ? new Error('Its files are missing. Add it again.') : error;
     });
     if (addon.id !== id || addon.version !== version) throw new Error('Its files have changed on disk. Add it again.');
-    const server = addon.parts.server ? await loadServer(dataDir, id, join(dir, 'server.mjs')) : undefined;
+    const server = addon.parts.server ? await loadServer(dataDir, { id, version, dir }) : undefined;
     if (closed) return;
     const before = loaded.get(id);
     if (server?.extension) install?.(server.extension);
@@ -101,14 +100,14 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     else routes.delete(addonName(id));
     // The rest is on disk.
     const files = new Map([...addon.files].filter(([path]) => path.endsWith('/SKILL.md') || (addon.parts.web && extname(path) in webTypes)));
-    loaded.set(id, { ...addon, files, ...server });
+    loaded.set(id, { ...addon, dir, files, ...server });
   }
 
   async function sync() {
-    const saved = await readAddons(dataDir);
-    for (const id of loaded.keys()) if (!saved[id] || saved[id].off) unload(id);
+    const current = await currentAddons(dataDir);
+    for (const id of loaded.keys()) if (!current[id] || current[id].off) unload(id);
     const next: AddonStatus[] = [];
-    for (const [id, addon] of Object.entries(saved)) {
+    for (const [id, addon] of Object.entries(current)) {
       let error: string | undefined;
       if (!addon.off && loaded.get(id)?.version !== addon.version) {
         // Node remembers a failed import, so trying the same files again needs a restart or a new version.
@@ -119,11 +118,11 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
           if (known?.error !== error) console.warn(`Add-on ${id} could not load. ${error}`);
         }
       }
-      const current = loaded.get(id);
+      const running = loaded.get(id);
       // Show an add-on that is off, or that never loaded, by the name it gives itself.
-      const info = current ?? await readAddonFolder(addonDir(dataDir, id, addon.version)).catch(() => undefined);
+      const info = running ?? await readAddonFolder(addon.dir).catch(() => undefined);
       next.push({ id, name: info?.name ?? id, description: info?.description ?? '', source: addon.source, on: !addon.off,
-        ...current && { version: current.version }, ...current?.parts.web && { web: true as const }, ...error && { error } });
+        ...running && { version: running.version }, ...running?.parts.web && { web: true as const }, ...error && { error } });
     }
     statuses = next;
   }
@@ -142,7 +141,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
       pending = setTimeout(queue, 50);
     });
     watcher.on('error', () => watcher?.close());
-  } catch { /* The system can run out of watchers. Opening Settings → Extensions still loads what changed. */ }
+  } catch { /* The system can run out of watchers. Opening Settings → Add-ons still loads what changed. */ }
 
   return {
     extensions: () => [...loaded.values()].flatMap(addon => addon.extension ?? []),
@@ -159,8 +158,8 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
       const data = type && addon?.version === version ? addon.files.get(path) : undefined;
       return data && { data, type: type! };
     },
-    skills: () => [...loaded.values()].flatMap(({ id, version, parts, files }) =>
-      parts.skills.map(name => ({ name, text: files.get(`skills/${name}/SKILL.md`)!.toString(), dir: join(addonDir(dataDir, id, version), 'skills', name) }))),
+    skills: () => [...loaded.values()].flatMap(({ dir, parts, files }) =>
+      parts.skills.map(name => ({ name, text: files.get(`skills/${name}/SKILL.md`)!.toString(), dir: join(dir, 'skills', name) }))),
     close() {
       closed = true;
       clearTimeout(pending);

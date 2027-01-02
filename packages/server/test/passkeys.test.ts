@@ -6,7 +6,7 @@ import { verifyAuthenticationResponse, verifyRegistrationResponse } from '@simpl
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { approvalOrIdle, settled, waitForChat } from '../../../tests/faux.ts';
-import { readAddons } from '../src/addon-files.ts';
+import { checkAddon, packAddon, readAddons } from '../src/addon-files.ts';
 import { createAddonTools } from '../src/addon-tools.ts';
 import { openAddons, type Addons } from '../src/addons.ts';
 import { createApp } from '../src/app.ts';
@@ -46,7 +46,7 @@ async function setup({ telegram, mcp, workspace, addons }: Services = {}) {
   const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp, addons, enabledExtensions: ['pilot.add-ons'] });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
   const post = (path: string, data: unknown, cookie = '', from = origin, method = 'POST') => app.request(origin + '/api/v1' + path, {
-    method, body: JSON.stringify(data),
+    method, body: data instanceof Buffer ? new Uint8Array(data) : JSON.stringify(data),
     headers: { Cookie: cookie, Origin: from, 'Content-Type': 'application/json' }
   });
   return { code, post };
@@ -260,9 +260,11 @@ it('runs the code of an add-on only after a fresh passkey, but turns one off wit
   const addons = await openAddons(dir, new Map());
   try {
     const { post, session, confirm } = await signedIn({ addons });
-    const { version } = await (await post('/addons/find', { source: 'goal' }, session)).json();
-    const add = async (cookies: string) => (await post('/addons', { id: 'goal', version }, cookies)).status;
-    const turn = async (on: boolean, cookies = session) => (await post('/addons/goal', { on }, cookies, origin, 'PATCH')).status;
+    const files = new Map(Object.entries({ 'addon.json': JSON.stringify({ id: 'mine', name: 'Mine', description: 'For a test.' }), 'web.js': 'export default {};' })
+      .map(([path, text]) => [path, Buffer.from(text)]));
+    const { version } = await (await post('/addons/file', await packAddon(checkAddon(files)), session)).json();
+    const add = async (cookies: string) => (await post('/addons', { id: 'mine', version }, cookies)).status;
+    const turn = async (on: boolean, cookies = session, id = 'mine') => (await post('/addons/' + id, { on }, cookies, origin, 'PATCH')).status;
     expect(await add(session)).toBe(403);
     expect(await add(await confirm('mcp'))).toBe(403);
     expect(await readAddons(dir)).toEqual({});
@@ -271,6 +273,8 @@ it('runs the code of an add-on only after a fresh passkey, but turns one off wit
     expect(await turn(false)).toBe(200);
     expect(await turn(true, confirmed)).toBe(403);
     expect(await turn(true, await confirm('addons'))).toBe(200);
+    // It comes with Pilot.
+    expect(await turn(true, session, 'goal')).toBe(200);
   } finally { addons.close(); }
 });
 

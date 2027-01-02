@@ -65,7 +65,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     const results = await Promise.all(registry.search.map(async ({ id, search }) => {
       try {
         return (await search(query, context)).map(item => ({
-          ...item, id: id + ':' + item.id, group: 'Extensions' as const
+          ...item, id: id + ':' + item.id, group: 'Add-ons' as const
         }));
       } catch (error) {
         console.error('Could not search extension ' + id, error);

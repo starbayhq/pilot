@@ -2,11 +2,16 @@
 
 An add-on gives Pilot something new: tools for the model, instructions, a command, a button or a side panel. It is one folder, and you add it while Pilot runs. There is nothing to build, configure or restart.
 
+**Settings → Add-ons** has two lists. **Added by you** has the ones you added and the ones Pilot made for you. Under **Included with Pilot** you switch Pilot’s own extras on and off.
+
+## Turn on Goal
+
+[Goal](../addons/goal/server.mjs) comes with Pilot and is off at first. Turn it on under **Included with Pilot**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
+
 ## Add one
 
-Open **Settings → Extensions**. Pilot shows what an add-on contains and asks before it adds it. There are three ways to get one:
+Open **Settings → Add-ons**. Pilot shows what an add-on contains and asks before it adds it. It can come from two places:
 
-- **From Pilot.** [Goal](../addons/goal/server.mjs) comes with Pilot and isn’t switched on. Choose **Add**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 - **From a Git repository.** Enter its web address. End it with `#v1` to choose a tag or a branch.
 - **From a file.** Choose **Add from a file** and pick a `.tar.gz` that someone sent you.
 
@@ -40,7 +45,7 @@ standup/
 
 The ID can have up to 24 lowercase letters, digits and single hyphens, and starts with a letter. Files are used as they are. To write Svelte, React or TypeScript, compile it first and publish the result. Pilot installs no packages, so bundle what you need. A folder can hold up to 1,000 files and 20 MB, without links.
 
-To share an add-on, such as one that was made in a chat, choose **Download** next to it in **Settings → Extensions**. Others add that file there. For more than a few people, put the folder in a Git repository with `addon.json` at the top. They add it with the repository’s address and get your changes with **Update**.
+To share an add-on, such as one that was made in a chat, choose **Download** next to it in **Settings → Add-ons**. Others add that file there. For more than a few people, put the folder in a Git repository with `addon.json` at the top. They add it with the repository’s address and get your changes with **Update**.
 
 ### Skills only
 
@@ -139,7 +144,7 @@ The styles of the page apply to your elements. Use its colors, such as `var(--mu
 
 ### Try a change
 
-While you write an add-on, `~/pilot/pilot addon` adds it from your own folder. In a copy of Pilot that you built, run `pnpm addon` in its folder instead. Run it again after each change, and reload the page. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
+While you write an add-on, `~/pilot/pilot addon` adds it from your own folder. In a copy of Pilot that you built, run `pnpm addon` in its folder instead. Run it again after each change, and reload the page. Chats get the new version with their next message. Without an error in **Settings → Add-ons**, it loaded.
 
 | Command | What it does |
 | --- | --- |

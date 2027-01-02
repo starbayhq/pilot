@@ -106,7 +106,7 @@ try {
   const bundled = bundledUiExtensions.includes(id);
   const pointer = join(activeDir, id + '.js');
   if (bundled && !(command === 'disable' && existsSync(pointer))) {
-    throw new Error(`${id} is bundled with Pilot. Use Settings → Extensions to turn it on or off.`);
+    throw new Error(`${id} is bundled with Pilot. Use Settings → Add-ons to turn it on or off.`);
   }
   if (command === 'enable' && args.length === 2) {
     enable(id, args[0], args[1]);

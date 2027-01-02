@@ -154,12 +154,12 @@ test('defers dialogs and sidebar views on a fresh load', async ({page,harness}) 
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(settings.getByText('Pilot v' + pilot.version, { exact: true })).toBeVisible();
   const account = settings.getByRole('tab', { name: 'Account' });
-  const extensions = settings.getByRole('tab', { name: 'Extensions' });
+  const extensions = settings.getByRole('tab', { name: 'Add-ons' });
   await expect(account).toBeFocused();
   await expect(settings.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical');
   await account.press('ArrowUp');
   await expect(extensions).toBeFocused();
-  await expect(settings.getByRole('tabpanel', { name: 'Extensions' })).toBeVisible();
+  await expect(settings.getByRole('tabpanel', { name: 'Add-ons' })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Sign out' })).toBeHidden();
   await extensions.press('ArrowDown');
   await expect(account).toBeFocused();

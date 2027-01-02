@@ -11,7 +11,7 @@ import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/u
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { approvalOrIdle, settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
-import { addonDir, addonState, fetchAddon, installAddon } from '../src/addon-files.ts';
+import { addonDir, addonState, fetchAddon, installAddon, packAddon, readAddonFolder } from '../src/addon-files.ts';
 import { runAddonCommand } from '../src/addon-command.ts';
 import { createAddonTools } from '../src/addon-tools.ts';
 import { openAddons, type Addons } from '../src/addons.ts';
@@ -59,6 +59,7 @@ async function host() {
     const { id } = await runtime.create({});
     return {
       addons, routes, runtime, id, close, skills, installed: installed.promise,
+      added: async () => (await addons.list()).filter(({ source }) => source !== 'Pilot'),
       async ask(text = 'Go on.', chat = id) {
         requests.length = 0;
         await runtime.submit(chat, text, crypto.randomUUID());
@@ -104,14 +105,14 @@ it('adds, updates, turns off and removes an add-on while a chat is open', async 
   expect((await pilot.ask()).state.messages.findLast(message => message.role === 'tool')?.text).toContain('two');
 
   await command('off', 'my-echo');
-  expect(await pilot.addons.list()).toEqual([expect.objectContaining({ id: 'my-echo', name: 'The my-echo', on: false })]);
+  expect(await pilot.added()).toEqual([expect.objectContaining({ id: 'my-echo', name: 'The my-echo', on: false })]);
   expect((await pilot.ask()).tools).not.toContain('my_echo__say');
   await command('on', 'my-echo');
   await pilot.addons.list();
   expect((await pilot.ask()).tools).toContain('my_echo__say');
 
   expect(await command('remove', 'my-echo')).toContain(join(data, 'extensions', 'addon.my-echo'));
-  expect(await pilot.addons.list()).toEqual([]);
+  expect(await pilot.added()).toEqual([]);
   expect((await pilot.ask()).tools).not.toContain('my_echo__say');
   expect(await readdir(join(data, 'addons'))).toEqual(['addons.json']);
 });
@@ -195,8 +196,10 @@ it('refuses what it can’t install, and shows what it would add before anything
   await expect(run('add', linked)).rejects.toThrow('host is a link');
   await expect(run('add', 'missing')).rejects.toThrow('There is no folder');
   await expect(run('add', '../packages')).rejects.toThrow('There is no folder');
-  expect(await run('add', 'goal', '--yes')).toContain('Added Goal.');
-  expect(await run('list')).toBe('goal  on  Goal  Pilot');
+  expect(await run('list')).toContain('goal  off  Goal  Pilot');
+  expect(await run('add', 'goal')).toContain('Turned goal on.');
+  expect(await run('list')).toContain('goal  on  Goal  Pilot');
+  await expect(run('remove', 'goal')).rejects.toThrow('goal comes with Pilot. Turn it off instead');
   await expect(run('on', 'missing')).rejects.toThrow('There is no add-on missing.');
   await expect(run('install', 'x')).rejects.toThrow('Usage');
   await expect(fetchAddon('ext::sh -c id', root)).rejects.toThrow('There is no folder');
@@ -251,25 +254,21 @@ it('adds, updates, turns off and removes an add-on in Settings, and shows it bef
   await command('add', 'mine');
   const pilot = await start();
   const send = await signedIn(pilot, data);
-  const list = async (answer: Response | Promise<Response>) => (await (await answer).json() as { id: string; on: boolean; available?: true }[]).map(({ id, on, available }) => `${id} ${available ? 'available' : on ? 'on' : 'off'}`);
-  expect(await list(send('addons'))).toEqual(['mine on', 'goal available']);
-
-  const goal = await (await send('addons/find', 'POST', { source: ' goal ' })).json();
-  expect(goal).toMatchObject({ id: 'goal', name: 'Goal', source: 'Pilot', files: 3, parts: { server: true, web: true, skills: [] } });
-  expect(goal).not.toHaveProperty('replaces');
-  expect(Object.keys(JSON.parse(await readFile(addonState(data), 'utf8')))).toEqual(['mine']);
-  const added = await send('addons', 'POST', { id: 'goal', version: goal.version });
-  expect(added.status).toBe(201);
-  expect(await list(added)).toEqual(['mine on', 'goal on']);
+  const list = async (answer: Response | Promise<Response>) => (await (await answer).json() as { id: string; on: boolean }[])
+    .filter(({ id }) => ['mine', 'goal'].includes(id)).map(({ id, on }) => `${id} ${on ? 'on' : 'off'}`);
+  expect(await list(send('addons'))).toEqual(['mine on', 'goal off']);
+  // One that comes with Pilot runs from Pilot's folder.
+  expect(await list(send('addons/goal', 'PATCH', { on: true }))).toEqual(['mine on', 'goal on']);
   expect((await pilot.ask()).tools).toContain('goal__start');
+  expect(await readdir(join(data, 'addons'))).toEqual(['addons.json', 'mine']);
 
   expect(await (await send('addons/find', 'POST', { update: 'mine' })).json()).toMatchObject({ replaces: mine, same: true });
   await write('mine', { 'server.mjs': echo('two') });
   const next = await (await send('addons/find', 'POST', { update: 'mine' })).json();
   expect(next).toMatchObject({ source: mine, replaces: mine });
   expect(next).not.toHaveProperty('same');
-  // Another tab looked at Goal in between, so this tab has to look again.
-  await send('addons/find', 'POST', { source: 'goal' });
+  // Another tab looked at another one in between, so this tab has to look again.
+  await send('addons/file', 'POST', await packAddon(await readAddonFolder(goal)));
   expect((await send('addons', 'POST', { id: 'mine', version: next.version })).status).toBe(409);
   await send('addons/find', 'POST', { update: 'mine' });
   expect((await send('addons', 'POST', { id: 'mine', version: next.version })).status).toBe(201);
@@ -361,7 +360,7 @@ it('makes an add-on in a chat and changes it, each time after the user has agree
   await expect(access(addonState(data))).rejects.toThrow();
   await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
   const [guide, saved] = results((await pilot.end()).state);
-  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\nNone yet\.$/);
+  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)$/);
   const [{ version, source }] = await pilot.addons.list();
   expect(source).toBe('Chat');
   expect(saved).toContain(`Saved Greeter as version ${version}.`);
@@ -399,7 +398,7 @@ it('saves nothing when the user says no, and asks only about an add-on that can 
   script.push(call('read_addon', { id: 'goal' }), ...refused.map(([change]) => greeter(change)));
   const { state } = await pilot.ask();
   const [goal, ...messages] = results(state);
-  expect(goal).toContain('goal comes with Pilot and isn’t added.');
+  expect(goal).toContain('It comes with Pilot.');
   expect(messages).toHaveLength(refused.length);
   for (const [index, [, message]] of refused.entries()) expect(messages[index]).toContain(message);
 

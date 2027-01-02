@@ -5,7 +5,6 @@
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { api, getUnauthorizedHandler } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
-  import { extensionDetails } from './load-ui-extensions';
   import { notifications, toggleNotifications } from './notifications.svelte';
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
@@ -14,7 +13,7 @@
   import Updates from './Updates.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
 
-  const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Extensions'] as const;
+  const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Add-ons'] as const;
   type Section = typeof tabs[number];
   let { initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
     initialSection: 'Account' | 'Workspace' | 'MCP';
@@ -62,8 +61,6 @@
   let updating = $state(false);
   let locked = $derived(signingOut || removing || savingProvider || updating);
   let signOutError = $state('');
-  let extensionError = $state('');
-  let { savedDisabled, needsReload } = $derived(extensions);
 
   function select(section: Section) {
     // Leaving Providers destroys its form so a secret never waits in a hidden tab.
@@ -118,16 +115,6 @@
     if (!confirmDiscard(dirty)) return;
     applying = dirty;
     window.location.reload();
-  }
-
-  function toggleExtension(id: string, input: HTMLInputElement) {
-    try {
-      extensions.toggle(id, input.checked);
-      extensionError = '';
-    } catch {
-      input.checked = !savedDisabled.has(id);
-      extensionError = 'Could not save extension settings in this browser.';
-    }
   }
 
   /** Whether Pilot starts when its owner logs in. Empty where this page cannot change it. */
@@ -229,42 +216,10 @@
           {#await import('./ModelProviders.svelte') then { default: ModelProviders }}
             <ModelProviders {subscriptions} {runtime} {passkeyMode} bind:dirty={providerDirty} bind:saving={savingProvider}/>
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
-        {:else if section === 'Extensions'}
-          {#if visited.Extensions}
-            {#await import('./Addons.svelte') then { default: Addons }}<Addons {extensions} {passkeyMode}/>
-            {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
-          {/if}
-          <section class="extensions" aria-labelledby="extensions-title">
-            <div class="extension-heading">
-              <h3 id="extensions-title">Browser extensions</h3>
-              <span>{extensions.installed.length - savedDisabled.size} of {extensions.installed.length} enabled</span>
-            </div>
-            <p class="trust"><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings. Disabling them won’t undo those changes.</p>
-            {#each extensions.installed as id (id)}
-              {const details = $derived(extensionDetails(id))}
-              <label title={id}>
-                <input type="checkbox" checked={!savedDisabled.has(id)}
-                  aria-labelledby={'extension-name-' + id} aria-describedby={'extension-description-' + id}
-                  onchange={event => toggleExtension(id, event.currentTarget)} />
-                <span>
-                  <strong id={'extension-name-' + id} class={{ identifier: details.name === id }}>{details.name}</strong>
-                  <span id={'extension-description-' + id}>{details.description}</span>
-                </span>
-              </label>
-            {/each}
-            <p>Changes apply in this browser. Reload when prompted.</p>
-            {#if needsReload}
-              {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
-              {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
-              <button type="button" disabled={busy} onclick={reload}>Reload to apply</button>
-            {/if}
-            {#if extensions.registry.errors.length}
-              <details><summary>Browser extension errors ({extensions.registry.errors.length})</summary>
-                <ul>{#each extensions.registry.errors as message}<li>{message}</li>{/each}</ul>
-              </details>
-            {/if}
-            {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
-          </section>
+        {:else if section === 'Add-ons' && visited['Add-ons']}
+          {#await import('./Addons.svelte') then { default: Addons }}
+            <Addons {extensions} {passkeyMode} {busy} {unsavedDrafts} {reattachFiles} {reload}/>
+          {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
         {:else if section === 'Workspace' && visited.Workspace}
           <DeveloperWorkspace {passkeyMode} changed={workspaceChanged} bind:dirty={workspaceDirty}/>
         {:else if section === 'Skills' && visited.Skills}
@@ -317,19 +272,6 @@
   .about-links div + div::before { content:'·'; }
   .about-links a { display:inline-flex; align-items:center; min-height:1.6rem; color:var(--accent-text); text-underline-offset:.22em; }
   .about-links a:hover { color:var(--pilot-foreground); }
-  .extension-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:.2rem .5rem; }
-  .extensions p,.extensions span { color:var(--muted); font-size:.78rem; line-height:1.45; text-wrap:pretty; }
-  .extensions p { margin:.65rem 0 0; }
-  .extensions .trust { margin:.4rem 0 .9rem; }
-  .extensions strong { color:var(--pilot-foreground); font-weight:600; }
-  .extensions label { display:flex; align-items:center; gap:.8rem; padding:.45rem .85rem; margin-top:.5rem;
-    border:1px solid color-mix(in srgb,var(--pilot-foreground) 24%,transparent); border-radius:var(--radius); cursor:pointer; overflow-wrap:anywhere; }
-  .extensions label:hover { background:var(--tint); border-color:var(--control-border); }
-  .extensions label strong { display:block; margin-bottom:.15rem; font-size:.88rem; }
-  .identifier::first-letter { text-transform:uppercase; }
-  .extensions input { flex:none; width:1rem; height:1rem; margin:0; accent-color:var(--pilot-accent); }
-  .extensions button { margin-top:.4rem; font-size:.8rem; }
-  .extensions .error { color:var(--danger); }
   @media (max-width:760px) {
     .setting-row { --row-gap:.5rem; }
     .settings { width:100%; }
@@ -349,5 +291,4 @@
     .about-links { align-items:start; flex-direction:column; }
     .about-links div + div::before { content:none; }
   }
-  @media (max-width:375px) { .extensions label { gap:.6rem; padding-inline:.6rem; } }
 </style>

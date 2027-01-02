@@ -91,7 +91,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
 
 async function setExtension(settings: Locator, name: string, enabled: boolean) {
-  await settings.getByRole('tab', { name: 'Extensions' }).click();
+  await settings.getByRole('tab', { name: 'Add-ons' }).click();
   await settings.getByRole('checkbox', { name }).setChecked(enabled);
   await expect(settings.getByRole('button', { name: 'Reload to apply' })).toHaveCount(0);
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
@@ -230,7 +230,7 @@ test('connects Logbook without reloading and keeps Notes, also after its server 
   const connect = settings.getByRole('button', { name: 'Connect' });
   await expect(connect).toBeDisabled();
   await key.fill('example-key');
-  await settings.getByRole('tab', { name: 'Extensions' }).click();
+  await settings.getByRole('tab', { name: 'Add-ons' }).click();
   const starters = settings.getByRole('checkbox', { name: 'Prompt starters' });
   await starters.uncheck();
   let prompt = '';
@@ -295,7 +295,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(paste).toBeFocused();
   await expect(add).toBeDisabled();
   await paste.fill('Discourse');
-  await expect(settings.getByText(/Settings → Extensions/)).toBeVisible();
+  await expect(settings.getByText(/Settings → Add-ons/)).toBeVisible();
   await expect(add).toBeDisabled();
   await paste.fill(JSON.stringify({ command: 'node', args: ['index.js'], cwd: '/srv/notes', enabled: false }));
   await expect(settings.getByText('This server will stay turned off.')).toBeVisible();

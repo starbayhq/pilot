@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { packAddon, readAddonFolder, unpackAddon } from '../../packages/server/src/addon-files.ts';
+import { checkAddon, packAddon, unpackAddon } from '../../packages/server/src/addon-files.ts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace, send, waitForApproval } from './actions.ts';
 import { launchServer, serverAddress } from './server.ts';
@@ -60,7 +60,7 @@ test('adds add-ons to a running Pilot from the command line and shows their page
     await write('broken', { 'addon.json': JSON.stringify({ id: 'broken', name: 'Broken', description: 'Never works.' }), 'server.mjs': 'export default {};' });
     expect(await addon('add', 'sample', '--yes')).toContain('Added Sample.');
     await addon('add', 'broken', '--yes');
-    await addon('add', resolve('addons/goal'), '--yes');
+    await addon('on', 'goal');
 
     await page.reload();
     await message.fill('/goal');
@@ -84,11 +84,11 @@ test('adds add-ons to a running Pilot from the command line and shows their page
     await expect(page.getByText('View 1')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Extensions' }).click();
-    const list = page.getByRole('region', { name: 'Add-ons' }).getByRole('listitem');
-    await expect(list).toHaveCount(3);
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
+    const list = page.getByRole('region', { name: 'Added by you' }).getByRole('listitem');
+    await expect(list).toHaveCount(2);
     await expect(list.filter({ hasText: 'Broken' })).toContainText('This add-on could not load. Provide tools');
-    await expect(list.filter({ hasText: 'Goal' })).toContainText(resolve('addons/goal'));
+    await expect(list.filter({ hasText: 'Sample' })).toContainText(join(temp.path, 'sample'));
     await page.keyboard.press('Escape');
 
     expect(await addon('off', 'sample')).toContain('Turned sample off.');
@@ -141,50 +141,29 @@ test('makes an add-on in a chat, shows its files before it runs, and adds its bu
   });
 });
 
-test('adds the add-on that comes with Pilot in Settings, turns it off and removes it, without a reload', async ({ page }) => {
+test('turns on an add-on that comes with Pilot in Settings, without a reload', async ({ page }) => {
   await withBrowserHost({ withAddons: true }, async host => {
     await openWorkspace(page, host);
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
-    await message.fill('/settings');
-    await message.press('Enter');
-    await page.getByRole('tab', { name: 'Extensions' }).click();
-    const addons = page.getByRole('region', { name: 'Add-ons' });
-    await addons.getByRole('button', { name: 'Add Goal' }).click();
-    await expect(addons.getByRole('heading', { name: 'Add Goal?' })).toBeFocused();
-    await expect(addons).toContainText('server.mjs runs inside Pilot and can use everything that Pilot can.');
-    await expect(addons).toContainText('Nothing limits what an add-on can do.');
-    await addons.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(addons.getByRole('status')).toHaveText('Added Goal. Chats can use it from their next message.');
-    await addons.getByRole('button', { name: 'Update Goal' }).click();
-    await expect(addons.getByRole('status')).toHaveText('You have the current version of Goal.');
-    await addons.getByLabel('Add from a Git address').fill('/home/me/addon');
-    await addons.getByRole('button', { name: 'Look at it' }).click();
-    await expect(addons.getByRole('alert')).toContainText('Enter the web address of a Git repository');
-    await expect(addons.getByLabel('Add from a Git address')).toHaveValue('/home/me/addon');
-
+    const goal = page.getByRole('region', { name: 'Included with Pilot' }).getByRole('checkbox', { name: 'Goal' });
     const offered = page.getByText('Keep going until a goal is met');
-    async function look(shown: boolean) {
+    async function turn(on: boolean) {
+      await message.fill('/settings');
+      await message.press('Enter');
+      await page.getByRole('tab', { name: 'Add-ons' }).click();
+      await goal.click();
+      await expect(page.getByText(on ? 'Turned Goal on.' : 'Turned Goal off.')).toBeVisible();
+      await expect(goal).toBeChecked({ checked: on });
+      await expect(goal).toBeFocused();
       await page.keyboard.press('Escape');
       // The browser reports a closed dialog in its next frame, and only then the page removes it and can open it again.
       // A closed one has no role, so look for the element.
       await expect(page.locator('dialog.settings')).toHaveCount(0);
       await message.fill('/goal');
-      await expect(offered).toHaveCount(shown ? 1 : 0);
-      await message.fill('/settings');
-      await message.press('Enter');
-      await page.getByRole('tab', { name: 'Extensions' }).click();
+      await expect(offered).toHaveCount(on ? 1 : 0);
     }
-    await look(true);
-    await addons.getByRole('button', { name: 'Turn off Goal' }).click();
-    await expect(addons.getByRole('button', { name: 'Turn on Goal' })).toBeVisible();
-    await look(false);
-    await addons.getByRole('button', { name: 'Turn on Goal' }).click();
-    await expect(addons.getByRole('button', { name: 'Turn off Goal' })).toBeVisible();
-    await look(true);
-    page.once('dialog', dialog => dialog.accept());
-    await addons.getByRole('button', { name: 'Remove Goal' }).click();
-    await expect(addons.getByRole('button', { name: 'Add Goal' })).toBeVisible();
-    await look(false);
+    await turn(true);
+    await turn(false);
   });
 });
 
@@ -193,10 +172,13 @@ test('adds an add-on from a file and downloads it as one', async ({ page }) => {
     await openWorkspace(page, host);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');
     await page.keyboard.press('Enter');
-    await page.getByRole('tab', { name: 'Extensions' }).click();
-    const addons = page.getByRole('region', { name: 'Add-ons' });
-    await expect(addons.getByRole('link', { name: 'Download Goal' })).toHaveCount(0);
-    const buffer = await packAddon(await readAddonFolder(resolve('addons/goal')));
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
+    const addons = page.getByRole('region', { name: 'Added by you' });
+    await addons.getByLabel('Add from a Git address').fill('/home/me/addon');
+    await addons.getByRole('button', { name: 'Look at it' }).click();
+    await expect(addons.getByRole('alert')).toContainText('Enter the web address of a Git repository');
+    const files = new Map(Object.entries(sample).map(([path, text]) => [path, Buffer.from(text)]));
+    const buffer = await packAddon(checkAddon(files));
     async function choose(name: string, buffer: Buffer) {
       const chooser = page.waitForEvent('filechooser');
       await addons.getByRole('button', { name: 'Add from a file' }).click();
@@ -204,16 +186,21 @@ test('adds an add-on from a file and downloads it as one', async ({ page }) => {
     }
     await choose('notes.gz', Buffer.from('Notes'));
     await expect(addons.getByRole('alert')).toContainText('Pilot cannot read this file.');
-    await choose('goal.tar.gz', buffer);
-    await expect(addons.getByRole('heading', { name: 'Add Goal?' })).toBeFocused();
+    await choose('sample.tar.gz', buffer);
+    await expect(addons.getByRole('heading', { name: 'Add Sample?' })).toBeFocused();
     await expect(addons).toContainText('From a file');
+    await expect(addons).toContainText('server.mjs runs inside Pilot and can use everything that Pilot can.');
+    await expect(addons).toContainText('Nothing limits what an add-on can do.');
     await addons.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(addons.getByRole('status')).toHaveText('Added Goal. Chats can use it from their next message.');
-    await expect(addons.getByRole('button', { name: 'Update Goal' })).toHaveCount(0);
+    await expect(addons.getByRole('status')).toHaveText('Added Sample. Chats can use it from their next message.');
+    await expect(addons.getByRole('button', { name: 'Update Sample' })).toHaveCount(0);
     const download = page.waitForEvent('download');
-    await addons.getByRole('link', { name: 'Download Goal' }).click();
+    await addons.getByRole('link', { name: 'Download Sample' }).click();
     const file = await download;
-    expect(file.suggestedFilename()).toBe('goal.tar.gz');
+    expect(file.suggestedFilename()).toBe('sample.tar.gz');
     expect(await unpackAddon(await readFile(await file.path()))).toEqual(await unpackAddon(buffer));
+    page.once('dialog', dialog => dialog.accept());
+    await addons.getByRole('button', { name: 'Remove Sample' }).click();
+    await expect(addons.getByRole('listitem')).toHaveCount(0);
   });
 });
