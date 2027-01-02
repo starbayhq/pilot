@@ -429,6 +429,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .job-line svg { flex:none; color:var(--accent-text); }
 .job-line code { flex:1 1 6rem; min-width:0; overflow:hidden; color:var(--muted); white-space:nowrap; text-overflow:ellipsis; }
 .job-line button { flex:none; min-height:var(--composer-control); margin-inline-start:auto; padding:.2rem .7rem; font-size:.8rem; }
+.job-line button + button { margin-inline-start:0; }
 .steering-queue { max-height:15dvh; overflow:auto; }
 .steering-queue > div { display:flex; align-items:center; gap:.25rem; margin:0; }
 .steering-queue > div > span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

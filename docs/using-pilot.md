@@ -118,14 +118,21 @@ The line above the message box shows how the job stands. Pilot reads the result 
 | **Job done · check passed** | The command succeeded after the last change. |
 | **Job not done · check not passed** | The model stopped working on it. Its last message says why. |
 | **Job waits for a background command** | A [long build or test](#long-builds-and-tests) still runs. The job goes on when it ends. |
+| **Job paused · tries again at …** | The provider can’t answer for now. [Pilot goes on by itself](#when-a-plan-runs-out-during-a-job). |
 | **Job waits for your answer** | Answer the question above the message box, and the job goes on. |
-| **Job stopped · check not passed** | You stopped it, it reached its time limit, or the provider failed. **Resume response** goes on with the job and gives it the full time again. |
+| **Job stopped · check not passed** | You stopped it, it reached its time limit, or the model failed in a way that waiting doesn’t fix. **Resume response** goes on with the job and gives it the full time again. |
 
 Choose **Review changes** to see what the job changed. **Undo** in the same place puts the files back.
 
 A passing check shows only what it checks, so read the changes too. The model is told not to weaken the command or its tests, but only the changes show whether it did. Pilot runs your command without asking, and that includes any script that the job has changed.
 
 While a job works, you can **Steer** it as usual. It takes no slot from ordinary replies in other chats. Pilot remembers the command, the time limit and the choice of a copy for each project in this browser.
+
+### When a plan runs out during a job
+
+A job doesn’t end because the usage limit of your plan is reached, the provider is down or the connection breaks. Pilot tries again after 1, 5 and 15 minutes, and then every half hour. Once the provider answers, the job goes on from where it stopped. It gives up after about a day without an answer.
+
+Waiting doesn’t use up the time limit, and a restart of Pilot doesn’t end the wait. **Resume response** or **Try again** goes on at once, for example after you have chosen another model. **Stop trying** ends the job. Pilot can’t try again by itself with an OpenCode Go plan, because that plan requires somebody at the keyboard.
 
 ## Files and images
 

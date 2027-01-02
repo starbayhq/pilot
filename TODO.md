@@ -92,7 +92,7 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [ ] **Show the result on one card.** A line above the message box shows whether the check passed and opens the changes, where **Undo** is. Still missing: what the job cost and how long it took.
 
-- [ ] **Continue when a usage limit resets.** A plan such as ChatGPT’s can run out in the middle of the night. Today the reply ends there. [T3 Code’s recovery](https://github.com/pingdotgg/t3code/blob/29a3e280/apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts)
+- [x] **Continue when a usage limit resets.** A plan such as ChatGPT’s can run out in the middle of the night. The job then waits and goes on by itself, also after an outage. [How it works](docs/using-pilot.md#when-a-plan-runs-out-during-a-job)
 
 - [ ] **Take a job from another agent.** Pilot could offer this over MCP, so that someone in Claude Code or term-llm can start one.
 

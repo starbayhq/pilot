@@ -1,5 +1,6 @@
 import { defineDoc, LiveDoc, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
 import { Chat, Report, latestEntry, routineFlags, type TaskRef } from './chat.ts';
+import { awaitsRetry } from './job-retry.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
@@ -60,9 +61,9 @@ async function settle(tx: Tx, item: Result & { reply?: Outcome; lost?: Outcome }
     delete item.lost;
   }
   if (!item.run.length) return;
-  const { run } = await tx.doc(LiveDoc, item.id);
-  // The answer is saved, but the chat is still working.
-  if (run?.afterRun) return;
+  const live = await tx.doc(LiveDoc, item.id), { run } = live;
+  // The answer is saved, but the chat is still working. So is a job that waits for its provider.
+  if (run?.afterRun || awaitsRetry(await tx.doc(Chat, item.id), live)) return;
   const receipts: SubmissionRecord[] = [];
   for (const id of item.run) {
     const receipt = await tx.submission(id);
@@ -213,6 +214,11 @@ function list(chats: Result[], id: ConversationId, change: Partial<Result>) {
   if (!item) return [...chats, { id, run: [], ended: [], failed: [], ...change }];
   Object.assign(item, change);
   return chats;
+}
+/** A job goes on by itself. What its failed attempt left is no result. */
+export async function continueResult(tx: Tx, id: ConversationId) {
+  const item = row((await tx.doc(UnreadResults)).chats, id);
+  if (item) item.run = [];
 }
 /** Expect a result from a prompt or from what steers it. Its commit has called `closeResult` or `dismissResult` before. */
 export async function expectResult(tx: Tx, id: ConversationId, run: SubmissionId) {

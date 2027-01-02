@@ -6,12 +6,12 @@ import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
   ChatFile, ChatFiles, ChatMessage, ChatNote, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
-  MessageAttachment, WebArtifactRef, WebSource, WorkspaceApprovalRequest
+  MessageAttachment, ModelFailureReason, WebArtifactRef, WebSource, WorkspaceApprovalRequest
 } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, UndoneReply, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { chatNotes, chatSources, isCitationUrl, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
+import { chatNotes, chatSources, isCitationUrl, modelFailureReasons, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -23,11 +23,15 @@ export type AttachmentData = { text: string; attachments: MessageAttachment[] };
 export const AttachmentMessage = defineEntry<AttachmentData>('pilot.attachment-message');
 export const RoutineMessage = defineEntry<{ routineId: string; name: string; scheduledAt: number; workspaceName?: string }>('pilot.routine-message');
 export const WorkspaceChange = defineEntry<{ text: string }>('pilot.workspace-change');
-type ResumeData = { unanswered?: boolean; steers?: string[] };
+/** `automatic`: Pilot went on with a job by itself. The first time in a row, it says why the reply had failed. */
+type ResumeData = { unanswered?: boolean; steers?: string[]; automatic?: true | ModelFailureReason };
 // Entries written before this data existed have none.
 export const ResumeMessage = defineEntry<ResumeData>('pilot.resume');
-export function resumeText({ unanswered, steers = [] }: ResumeData = {}) {
-  return [resumeLabel(unanswered), ...steers].join('\n\n');
+export function resumeText({ unanswered, steers = [], automatic }: ResumeData = {}) {
+  return [...automatic ? [] : [resumeLabel(unanswered)], ...steers].join('\n\n');
+}
+export function isAutomatic(entry: InputEntry | EntryRecord) {
+  return entry.kind === ResumeMessage.kind && !!(entry.data as ResumeData | undefined)?.automatic;
 }
 
 /** A text block that opens a message from Pilot to the model. `notice` is what the transcript shows instead. */
@@ -93,7 +97,11 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
   }
   const base = { id, text: contentText(message.content), timestamp: message.timestamp };
   if (message.role === 'user' && RoutineMessage.is(entry)) return { ...base, role: 'user', routineName: entry.data.name, ...(entry.data.workspaceName && { workspaceName: entry.data.workspaceName }) };
-  if (message.role === 'user' && ResumeMessage.is(entry)) return { ...base, role: 'user', text: resumeText(entry.data) };
+  if (message.role === 'user' && ResumeMessage.is(entry)) {
+    const text = resumeText(entry.data), failure = entry.data?.automatic;
+    return text || !failure ? { ...base, role: 'user', text }
+      : { ...base, role: 'system', notice: true, text: failure === true ? '' : `${modelFailureReasons[failure]} Pilot tries again by itself.` };
+  }
   const notice = noticeText(message);
   if (notice) return { ...base, role: 'system', notice: true, text: notice };
   if (message.role === 'toolResult') {
@@ -146,6 +154,7 @@ export function messages(entries: readonly EntryRecord[], chat?: ConversationId)
     entry.model?.forEach((message, index) => {
       if (message.role === 'system') return;
       const row = chatMessage(entry, message, index);
+      if (row.notice && !row.text) return;
       if (message.role === 'assistant' && !row.text && !row.calls?.length && !row.searches && !row.sources
           && !row.outputLimited && message.content.some(b => b.type === 'toolCall' && b.name === questionTool)) return;
       if (index === 0 && entry.model?.length === 1 && (
@@ -416,7 +425,8 @@ export function snapshot(
       };
     }) }),
     ...(meta.plan && { plan: meta.plan }),
-    ...(job && { job: { check: job.check, until: meta.deadline, ...(job.yoloScope && { trusted: true as const }), ...(job.result && { result: job.result }) } }),
+    ...(job && { job: { check: job.check, until: meta.deadline, ...(job.yoloScope && { trusted: true as const }), ...(job.result && { result: job.result }),
+      ...(job.retry?.at && !live.run && { retryAt: job.retry.at }) } }),
     partial: contentText(partial?.content ?? []),
     ...(searches?.length && { liveSearches: searches }),
     liveTools: live.tools?.map(tool => {

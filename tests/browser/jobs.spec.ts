@@ -128,3 +128,30 @@ test('asks for a project first, and for no trust where the chat already has it',
     await expect(page.locator('.job-line')).toContainText('Job not done · check not passed');
   });
 });
+
+test('pauses a job at a usage limit, and lets the owner end it or go on at once', async ({ page }) => {
+  const limit = fauxAssistantMessage([], { stopReason: 'error', errorMessage: '429 subscription_sharing_usage_limit_exceeded' });
+  const { calls, options } = project([limit, limit, run('fix'), run('npm test'), say('Fixed the parser.')]);
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Fix the failing test.');
+    await page.getByRole('button', { name: 'Hand over as a job' }).click();
+    const setup = page.getByRole('group', { name: 'Hand over a job' });
+    await setup.getByRole('textbox', { name: 'Done when this command succeeds' }).fill('npm test');
+    await setup.getByRole('checkbox', { name: /without asking/ }).check();
+    await page.getByRole('button', { name: 'Start job' }).click();
+
+    const line = page.locator('.job-line'), resume = page.getByRole('button', { name: 'Try again' });
+    await expect(line).toContainText('Job paused · tries again at');
+    await expect(page.getByText('The provider’s usage limit was reached.')).toBeVisible();
+    await resume.click();
+    await expect(page.getByText('Try again', { exact: true }).and(page.locator('article *'))).toHaveCount(1);
+    await expect(line).toContainText('Job paused · tries again at');
+    await line.getByRole('button', { name: 'Stop trying' }).click();
+    await expect(line).toContainText('Job stopped · check not passed');
+    await expect(line.getByRole('button', { name: 'Stop trying' })).toHaveCount(0);
+    await resume.click();
+    await expect(line).toContainText('Job done · check passed');
+    expect(calls).toEqual(['fix', 'npm test']);
+  });
+});

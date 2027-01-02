@@ -22,7 +22,9 @@ const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric',
 
 /** How the job of the newest reply stands, for one line. */
 export function describeJob(job: ChatJob, running: boolean, asking: boolean) {
-  if (running) return 'Job · ends by ' + (new Date(job.until).toDateString() === new Date().toDateString() ? clock : day).format(job.until);
+  const time = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? clock : day).format(at);
+  if (running) return 'Job · ends by ' + time(job.until);
+  if (job.retryAt) return 'Job paused · tries again at ' + time(job.retryAt);
   if (job.result === 'passed') return 'Job done · check passed';
   if (job.result === 'waiting') return 'Job waits for a background command';
   if (asking) return 'Job waits for your answer';

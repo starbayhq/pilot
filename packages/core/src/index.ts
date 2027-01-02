@@ -32,7 +32,7 @@ import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './mode
 import type { ApiChange } from './api-models.ts';
 import { Chat, RoutineFailure, UndoneReply, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
-  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
+  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isAutomatic, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   chatPageSize, topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
@@ -50,11 +50,12 @@ import { createDirectMessages, type DirectMessenger } from './direct-messages.ts
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
-import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
+import { chatsAtWork, closeResult, continueResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { BackgroundJobEnd, jobEnd, jobNotice, wakeLimit, type BackgroundJobs, type EndedJob } from './background-jobs.ts';
 import { activeJob, autoApproved, jobFrom, jobTurns, runsCheck } from './jobs.ts';
+import { createJobRetry, passingFailure } from './job-retry.ts';
 import { undoneMessage, undoneText, type UndoneFiles } from './undone-reply.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
@@ -313,7 +314,16 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
   const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject, async chat => await locations?.backgroundJobs?.awaited(chat) ?? false);
-  const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
+  const jobRetry = createJobRetry({ now: clock.now, async resume(chat, runId, watcher) {
+    try {
+      await resume(String(chat), runId, {}, watcher);
+      return true;
+    } catch (error) {
+      if (error instanceof AdmissionBusy || (error instanceof RuntimeError && error.status === 503)) return false;
+      throw error;
+    }
+  } });
+  const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook], tasks: [jobRetry.task] };
   const chatHistory = createChatHistory(() => harness);
   function nameInstruction() {
     const name = locations?.assistantName;
@@ -1078,6 +1088,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (location !== 'none' && !backend) throw new RuntimeError(409, workspaceLocationLabels[location] + ' is unavailable. Check Settings → Workspace.');
       const result = resolveProject(backend, patch.project, checked);
       if (result.open !== undefined) return result;
+      delete meta.job?.retry;
       await closeResult(tx, conv.id); // The change would hide where the last reply ended.
       const from = workspaceName(previous, meta.project);
       bindProject(meta, location, backend, result.project);
@@ -1122,6 +1133,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // What ended in the archive stays dealt with, whether or not anybody asked for the list since.
       if (patch.archived === false && meta.archived) await closeResult(tx, conv.id);
       if (patch.archived !== undefined) meta.archived = patch.archived;
+      if (patch.archived) delete meta.job?.retry;
       if (patch.archived === false) await restoreQuestion(tx, conv.id);
       else if (patch.archived) await dismissResult(tx, conv.id);
       if (patch.pinned && meta.pinnedAt === undefined) {
@@ -1540,6 +1552,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     async function place(draft: Omit<InputSubmissionDraft, 'type' | 'whenBusy'>, pin?: WorkspacePin, allowQuestions = false, job?: ReturnType<typeof jobFrom>) {
       const ended = jobEnd(draft.entry);
+      // Pilot itself tries again. The job keeps the time that it had left.
+      const retry = draft.entry && isAutomatic(draft.entry) ? activeJob(meta)?.retry : undefined;
       // The end of a background job goes on with the reply that started it, if that is still the latest.
       const resume = draft.entry?.kind === ResumeMessage.kind || ended?.reply === String(meta.reply);
       const continued = (resume || isQuestionAnswer(draft.entry)) && meta.interactive;
@@ -1550,7 +1564,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
       if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs, meta.steers);
-      await closeResult(tx, conv.id, !ended && !!draft.requestId && !draft.requestId.startsWith('routine:'));
+      if (retry) await continueResult(tx, conv.id);
+      else await closeResult(tx, conv.id, !ended && !!draft.requestId && !draft.requestId.startsWith('routine:'));
       // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
       // and Resume sends only what its own run has missed.
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
@@ -1569,7 +1584,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         meta.reply = id;
         if (job) meta.job = { reply: id, check: job.check, limitMs: job.limitMs, ...(job.trusted && { yoloScope: projectScope(meta) }) };
         else delete meta.job;
-      } else if (activeJob(meta)) {
+      } else if (activeJob(meta) && !retry) {
         // It works again, for as long as at first.
         delete meta.job!.result;
         delete meta.job!.notices;
@@ -1606,6 +1621,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       delete meta.delegationWait;
       if (!unfinishedPlan(meta.plan)) delete meta.plan;
       beginRun(meta);
+      if (retry?.left) meta.deadline = clock.now() + retry.left;
+      const working = activeJob(meta);
+      if (working && !requiresInteractiveSession(model.provider)) working.retry = await jobRetry.watch(tx, conv.id, id, retry?.tries);
+      else if (working) delete working.retry;
       return id;
     }
     return { model, meta, agent, live, place };
@@ -1786,7 +1805,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const receipt = sends.getOrInsertComputed(key, () => deliver().finally(() => sends.delete(key)));
     return { ...await receipt, ...(snapshot && { snapshot }) };
   }
-  async function resume(id: string, runId: string, options: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
+  /** `watcher`: the task that tries a job again by itself. */
+  async function resume(id: string, runId: string, options: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}, watcher?: TaskId) {
     validateRunId(runId);
     const requestId = 'resume:' + runId;
     return exclusive(async () => {
@@ -1795,14 +1815,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const result = await conv.commit(async tx => {
         const prior = await tx.submissionByRequest(conv.id, requestId);
         if (prior) return { id: prior.id, fresh: false };
-        const { meta, live, place } = await admission(tx, conv, { ...options, job: !!activeJob(await tx.doc(Chat, conv.id)) });
+        const job = activeJob(await tx.doc(Chat, conv.id));
+        if (watcher && job?.retry?.task !== watcher) throw new RuntimeError(409, 'Pilot no longer tries this job again.');
+        const { meta, live, place } = await admission(tx, conv, { ...options, job: !!job });
         const attempt = await lastAttempt(tx, conv.id, meta, live);
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');
         }
         const items = await entriesWithoutFailures(tx, { conversationId: conv.id, minEntryId: live.runFailure?.first }, transcriptPageSize);
         const steers = undelivered(meta, live).filter(steer => !steer.lost).map(steer => steer.text);
-        const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }) };
+        const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }),
+          ...(watcher && { automatic: job!.retry!.tries > 1 || (passingFailure(live) ?? true) }) };
         const receipt = await place({ requestId, content: resumeInput(attempt.partial, steers), entry: { kind: ResumeMessage.kind, data } }, meta.routineWorkspace);
         if (steers.length && meta.interactive) meta.interactive.inputs = [...meta.interactive.inputs.slice(-7), receipt];
         return { id: receipt, fresh: true };
@@ -2166,6 +2189,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         }
         const message = undoneText(files);
         if (failed || files!.restored.count) await exclusive(() => conv.commit(async tx => {
+          delete (await tx.doc(Chat, conv.id)).job?.retry;
           await closeResult(tx, conv.id);
           await tx.appendEntry(UndoneReply, conv.id, { data: { text: message }, model: undoneMessage(files) });
         }, context));
@@ -2285,7 +2309,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     async stop(id: string, runId?: string) {
       const conv = await writable(id);
-      if (runId === undefined) return conv.abort(context);
+      if (runId === undefined) {
+        // Between two attempts of a job, there is no run to stop.
+        await conv.commit(async tx => {
+          const meta = await tx.doc(Chat, conv.id);
+          if (meta.job?.retry?.at) delete meta.job.retry;
+        }, context);
+        return conv.abort(context);
+      }
       validateRunId(runId);
       const stopped = await abortResponse(conv.id, Number(runId) as TaskId);
       if (stopped) await harness.waitForTask(stopped, context);

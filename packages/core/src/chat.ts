@@ -5,6 +5,7 @@ import {
 } from '@earendil-works/pi-durable';
 import type { ChatPlan, ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
+import type { JobRetry } from './job-retry.ts';
 import type { Worker } from './workers.ts';
 
 export type WorkspacePin = {
@@ -109,7 +110,7 @@ export type Metadata = WorkspacePin & {
   /** The latest plan. An unfinished one stays for the reply that resumes the work. */
   plan?: ChatPlan;
   /** What the owner handed over with the message `reply`, and how it ended. `notices` counts how often Pilot sent the model back to work. */
-  job?: { reply: SubmissionId; check: string; limitMs: number; yoloScope?: string; notices?: number; result?: 'passed' | 'open' | 'waiting' };
+  job?: { reply: SubmissionId; check: string; limitMs: number; yoloScope?: string; notices?: number; result?: 'passed' | 'open' | 'waiting'; retry?: JobRetry };
   /** How often a background job has continued the chat since the last message. */
   wakes?: number;
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since, or its workspace was switched off. */

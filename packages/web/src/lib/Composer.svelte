@@ -225,6 +225,10 @@
     return runControl(() => api('conversations/' + selected + '/stop' + (run ? '?runId=' + encodeURIComponent(run) : ''), 'POST', {}, controlTimeout()),
       () => running && current?.responseId === responseId);
   }
+  /** Ends a job that waits for its provider. No run is there to stop. */
+  function endJob() {
+    return runControl(() => api('conversations/' + selected + '/stop', 'POST', {}, controlTimeout()), () => !!current?.job?.retryAt);
+  }
   async function resume() {
     const runId = current?.resumableRunId;
     if (!runId || !activeModel || controlsDisabled || chatArchived) return;
@@ -345,6 +349,7 @@
   {#if current?.job && !chatArchived}
     <div class="job-line" role="status">
       <span><Icon name={current.job.result === 'passed' ? 'check' : 'flag'}/>{describeJob(current.job, running, !!question)}</span><code title={current.job.check}>{current.job.check}</code>
+      {#if current.job.retryAt}<button type="button" disabled={controlsDisabled} onclick={endJob}>Stop trying</button>{/if}
       {#if !running && openChanges}<button type="button" onclick={openChanges}>Review changes</button>{/if}
     </div>
   {/if}

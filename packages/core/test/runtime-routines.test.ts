@@ -402,7 +402,8 @@ it.each(['unchanged', 'renamed', 'diagnostics off', 'different service', 'chat e
   if (replaced || change === 'renamed') await runtime.routines.edit(id, routine.id, {
     ...serviceRoutine, name, ...(replaced && { condition: { kind: 'service', name: 'other' } })
   });
-  await runtime.stop(id);
+  // A chat that has ended makes room by itself. Stop could then reach the routine's own run.
+  if (change !== 'chat ends during shutdown') await runtime.stop(id);
   if (replaced) {
     await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
     return;

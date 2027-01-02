@@ -533,9 +533,9 @@ export type ChatCompaction = {
 export type JobInput = { check: string; minutes: number; trusted?: boolean };
 /**
  * The job of the newest reply. `result` is absent while it works and after it was stopped or ran out of time. A job that is
- * `waiting` goes on when a background command ends.
+ * `waiting` goes on when a background command ends. One with `retryAt` failed because of its provider and tries again then.
  */
-export type ChatJob = { check: string; trusted?: true; until: number; result?: 'passed' | 'open' | 'waiting' };
+export type ChatJob = { check: string; trusted?: true; until: number; result?: 'passed' | 'open' | 'waiting'; retryAt?: number };
 export interface ConversationSnapshot extends ConversationSummary {
   branchedFrom?: { id: string; messageId: string };
   contextWindow: { used: number; limit: number | null; source: 'reported' | 'estimated' };
