@@ -16,7 +16,7 @@
 
   const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Add-ons'] as const;
   type Section = typeof tabs[number];
-  let { context, initialSection, addMcp, extensions, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
+  let { context, initialSection, addMcp, extensions, workspaceChanged, runtime, busy, passkeyMode, openProvider, renameAssistant, logout, close }: {
     /** For the add-ons' own settings. */
     context: UiContext;
     initialSection: 'Account' | 'Workspace' | 'MCP';
@@ -27,13 +27,12 @@
     busy: boolean;
     passkeyMode: boolean;
     openProvider: () => void;
-    openTelegram: () => void;
     renameAssistant: () => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
 
-  let { provider, grokConnected, telegram } = $derived(runtime);
+  let { provider, grokConnected } = $derived(runtime);
   let build = $derived(runtime.agent?.build);
   const handleUnauthorized = getUnauthorizedHandler();
   let grokAction = $state<'connect' | 'manage'>();
@@ -92,8 +91,6 @@
     extensions.ensureHost();
     dialog.showModal();
     select(active);
-    // The row works without the status, and its dialog reports an error.
-    void runtime.refreshTelegram().catch(() => {});
     api<typeof autoStart>('login-start').then(state => { autoStart = state; }, () => {});
     return () => { if (visited.MCP) void extensions.refresh(); };
   });
@@ -166,9 +163,8 @@
             </div>
           {/each}
           <div class="setting-row">
-            <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
-              : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>
-            <button aria-haspopup="dialog" onclick={openTelegram}>{telegram?.connected ? 'Manage Telegram' : 'Set up Telegram'}</button>
+            <div><h3>On your phone</h3><span>Telegram can tell you when a task that you left has ended or needs you</span></div>
+            <button onclick={() => select('Add-ons')}>Open add-ons</button>
           </div>
           {#if notifications.state}
             <div class="setting-row">

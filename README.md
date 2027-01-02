@@ -53,7 +53,7 @@ starts it and opens it in your browser, where you are signed in.
 
 1. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
 2. Ask “How does a passkey work?”
-3. To use Pilot on your phone, [turn on phone access](docs/server.md#open-pilot-on-your-phone) in **Settings → Account**. For alerts there, choose [**Set up Telegram**](docs/server.md#connect-telegram).
+3. To use Pilot on your phone, [turn on phone access](docs/server.md#open-pilot-on-your-phone) in **Settings → Account**. For alerts there, turn on [**Telegram**](docs/server.md#connect-telegram) in **Settings → Add-ons**.
 
 No model account at hand? Skip step 1. **Local echo** repeats your
 message for testing. After you connect a model, choose it in **Runtime** to

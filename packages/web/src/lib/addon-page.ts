@@ -11,6 +11,8 @@ export type Addon = { id: string; name: string; description: string; source: str
 
 /** What an add-on's page part gets. It has no access to Svelte, so a change reaches it through `update`. */
 export type AddonContext = UiContext & {
+  /** Ask for the passkey, where Pilot has them, before a request that the add-on's server part confirms. */
+  confirm(): Promise<void>;
   /** Call the add-on's own request handler on the server. */
   request(path: string, init?: RequestInit): Promise<Response>;
   /** The address of a path there, for a link. */
@@ -39,18 +41,18 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
     return servers.filter(({ name }) => name.startsWith(own) && /^(-\d+)?$/.test(name.slice(own.length)))
       .map(({ name, target, state, message, scope }): AddonServer => ({ name, url: target, state, message, scope }));
   }
-  const confirm = async () => (await import('./passkey')).confirmChange({ mcp: true });
-  const withRequest = (context: UiContext): AddonContext => ({ ...context, address, servers,
+  const confirm = async (change: { mcp: true } | { addons: true }) => { await (await import('./passkey')).confirmChange(change); };
+  const withRequest = (context: UiContext): AddonContext => ({ ...context, address, servers, confirm: () => confirm({ addons: true }),
     request: (path, init) => fetch(address(path), init),
     async connect({ name = own, ...entry }) {
       const known = (await servers()).some(server => server.name === name);
-      await confirm();
+      await confirm({ mcp: true });
       if (known) await api('mcp/servers/' + name, 'PATCH', { connect: entry });
       else await api('mcp/servers', 'POST', { name, entry });
       await context.refreshHostExtensions?.();
     },
     async signIn(name = own) {
-      await confirm();
+      await confirm({ mcp: true });
       const { url } = await api<{ url?: string }>(`mcp/servers/${name}/sign-in`, 'POST').catch(error => {
         if (error instanceof ApiError && error.authorizationServer) return { url: undefined };
         throw error;

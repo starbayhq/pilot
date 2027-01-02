@@ -68,7 +68,7 @@ When a model has no known price, Pilot can show **Company hosted**, **Variable p
 
 Expand **All figures** to see how many tokens are **Free** and what the chat and its delegated tasks cost separately. The report shows timing, message and tool counts, and token usage by model and metered tool. The cache re-billing estimate shows how much of the total Pilot attributes to repeated input after a cache miss. **Session storage** gives the shared SQLite file and conversation ID.
 
-To leave a task running and hear about it on your phone, choose **Set up Telegram** in **Settings**. Your bot writes to you when a reply that you left has finished or failed, and when a chat has waited a minute for your approval or answer. Send it `/status` to see what is running and what needs you, or ask a question. Pilot replies there and keeps the conversation in a regular web chat named **Telegram**. Send `/new` to start another one. [Connect Telegram](server.md#connect-telegram)
+To leave a task running and hear about it on your phone, turn on [**Telegram**](server.md#connect-telegram) in **Settings → Add-ons**. Your bot writes to you when a reply that you left has finished or failed, and when a chat has waited a minute for your approval or answer. Send it `/status` to see what is running and what needs you, or ask a question. Pilot replies there and keeps the conversation in a regular web chat named **Telegram**. Send `/new` to start another one. [Connect Telegram](server.md#connect-telegram)
 
 ## Replies
 
@@ -211,7 +211,7 @@ Pilot runs prompts on the server while your browser is closed. Each run uses the
 
 Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 
-To receive routine results in a Telegram channel, configure a bot and channel on the host. Each post includes the routine name, times in its saved timezone, and the final answer or failure reason. [Set up Telegram routine notifications](server.md#telegram-routine-notifications)
+To receive routine results in a Telegram channel, enter the channel in **Settings → Add-ons → Telegram**. Each post includes the routine name, times in its saved timezone, and the final answer or failure reason. [Set up Telegram routine notifications](server.md#telegram-routine-notifications)
 
 ## Web artifacts
 

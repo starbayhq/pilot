@@ -138,7 +138,7 @@ async function answers(url: string, signal: AbortSignal) {
 }
 
 // Pilot can read these when it starts from a terminal.
-const keys = ['OPENAI_API_KEY', 'OPENCODE_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'PILOT_TELEGRAM_BOT_TOKEN'];
+const keys = ['OPENAI_API_KEY', 'OPENCODE_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'];
 
 const system = { platform: process.platform as NodeJS.Platform, home: homedir(),
   run: async (command: string, ...args: string[]) => (await promisify(execFile)(command, args)).stdout };

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { arr, bool, compile, int, map, obj, oneOf, opt, str, union, unknown } from '@earendil-works/pi-schema';
+import { arr, bool, compile, int, map, obj, oneOf, opt, str, unknown } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import { readConfigFile, type ConfigFile } from './config-file.ts';
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
@@ -28,12 +28,6 @@ const settings = compile(obj({
     auth: opt(oneOf(['token', 'passkey']))
   })),
   storage: opt(obj({ data_dir: opt(pathString) })),
-  telegram: opt(obj({
-    routine_channel: opt(union([
-      str({ pattern: '^(?:@[A-Za-z0-9_]+|-[1-9][0-9]*)$' }), int({ minimum: Number.MIN_SAFE_INTEGER, maximum: -1 })
-    ])),
-    dm_user_id: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))
-  })),
   runtime: opt(obj({
     max_concurrent_runs: opt(int({ minimum: 1, maximum: 16 })),
     max_turns: opt(int({ minimum: 1, maximum: 200 })),
@@ -173,7 +167,6 @@ export async function loadConfig(file?: string | ConfigFile) {
   const modelProviders = providers?.length ? providers.map((await import('./model-provider.ts')).configuredProvider) : [];
   return {
     host, port, origin: origin.origin, localOrigin, authMode,
-    routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: parsed.agent?.instructions ? resolve(root, parsed.agent.instructions.trim()) : defaultInstructions(root),
     agentModel: parsed.agent?.model,

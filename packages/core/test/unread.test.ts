@@ -127,15 +127,15 @@ it('treats archiving as reading, unless the chat is back before its reply ends',
 
 it('keeps Telegram replies out, since the owner gets them there, and lists only what the owner asked here', async () => {
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const directMessenger = { destination: 'test', send };
+  const directMessenger = { name: 'Telegram', destination: 'test', send };
   const runtime = await open({ directMessenger, mockResponse: () => fauxAssistantMessage('Hello.') });
-  await runtime.receiveDirectMessage(1, 'Hi');
+  await runtime.receiveDirectMessage('1', 'Hi');
   const [{ id }] = await runtime.list();
   await settled(runtime, id);
   expect(await unread(runtime)).toEqual([]);
   await runtime.submit(id, 'And here?', 'web');
   const web = await settled(runtime, id);
-  await runtime.receiveDirectMessage(2, 'Back again');
+  await runtime.receiveDirectMessage('2', 'Back again');
   await settled(runtime, id);
   expect((await runtime.activity()).unread).toMatchObject([{ title: 'Telegram', ...last(web) }]);
   await runtime.read([last(web)]);
@@ -144,7 +144,7 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
   // Nobody got these: one that Telegram did not confirm, and one for an account that is gone. The chat says so.
   await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   send.mockRejectedValueOnce(new Error('No answer.'));
-  for (const [message, destination] of [[3, 'test'], [4, 'other']] as const) {
+  for (const [message, destination] of [['3', 'test'], ['4', 'other']] as const) {
     await runtime.receiveDirectMessage(message, 'Again');
     directMessenger.destination = destination;
     await eventually(async () => expect((await runtime.activity()).unread).toHaveLength(1));

@@ -18,7 +18,7 @@ const id = str({ format: 'base64url', minLength: 1, maxLength: 4096 });
 const name = boundedText(1, 80, true);
 const enroll = compileRequest(obj({ code: str({ pattern: '^[\\w-]{43}$' }), name }));
 const changeFields = union([
-  obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) }), obj({ mcp: lit(true) }), obj({ workspace: lit(true) }), obj({ providers: lit(true) }),
+  obj({ name }), obj({ remove: id }), obj({ mcp: lit(true) }), obj({ workspace: lit(true) }), obj({ providers: lit(true) }),
   obj({ addons: lit(true) })
 ]);
 const changeRequest = compileRequest(changeFields);
@@ -42,7 +42,7 @@ const publicPosts = new Set([
 export const isPublicPasskeyPost = (path: string) => publicPosts.has(path);
 
 type Grant = NonNullable<PasskeyStore['grant']>;
-type Confirmation = 'telegram' | 'mcp' | 'workspace' | 'providers' | 'addons';
+type Confirmation = 'mcp' | 'workspace' | 'providers' | 'addons';
 type Purpose =
   | { kind: 'sign-in' }
   | { kind: 'enroll'; grant: Grant; name: string }
@@ -264,7 +264,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     if (store.count() <= 1) throw new HTTPException(409, { message: 'Add a backup passkey before removing this one.' });
   }
 
-  return function confirm(c: Context, purpose: Confirmation = 'telegram') {
+  return function confirm(c: Context, purpose: Confirmation) {
     if (take(c).kind !== purpose) expired();
   };
 }

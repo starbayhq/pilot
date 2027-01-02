@@ -22,8 +22,7 @@ import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { readWebBuild, signInLink } from './sign-in.ts';
 import { openPhoneAccess, type PhoneAccess } from './phone-access.ts';
 import { removeOldVersions } from './updates.ts';
-import { createTelegram } from './telegram-connection.ts';
-import { telegramRoutineNotifier } from './telegram.ts';
+import { createMessengers } from './messengers.ts';
 
 // The systemd unit kills the process 30 s after the signal. Running work can use the first 15 s, and closing the rest.
 const drainMs = 15_000;
@@ -31,14 +30,11 @@ const stopMs = 28_000;
 
 export async function start(file?: ConfigFile, build = sourceBuild()) {
   process.umask(0o077);
-  const { mcpServers, mcpFile, configFiles, routineChannel, dmUserId, ...config } = await loadConfig(file);
-  const routineNotifier = telegramRoutineNotifier(routineChannel);
+  const { mcpServers, mcpFile, configFiles, ...config } = await loadConfig(file);
   const shutdown = new AbortController();
   let phone: PhoneAccess | undefined;
   // The owner reads these messages on a phone.
-  const telegram = createTelegram(dmUserId, id => (phone?.origin ?? config.origin) + base + 'chats/' + id, shutdown.signal);
-  // Only the Telegram client needs the token.
-  delete process.env.PILOT_TELEGRAM_BOT_TOKEN;
+  const messengers = createMessengers(id => (phone?.origin ?? config.origin) + base + 'chats/' + id);
   const recovery = process.env.PILOT_PASSKEY_RECOVERY === '1';
   if (recovery && config.authMode !== 'passkey') throw new Error('Passkey recovery requires server.auth = "passkey".');
   const { web, base } = await readWebBuild();
@@ -59,14 +55,13 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
   let token: string | undefined;
   let draining: Promise<void> | undefined;
   try {
-    const opening: Promise<PilotRuntime> = createRuntime({ ...config, onArchive: chat => mcp?.archive(chat), dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger }, async () => {
-      await telegram.load(data);
+    const opening: Promise<PilotRuntime> = createRuntime({ ...config, onArchive: chat => mcp?.archive(chat), dataDir: data, routineNotifier: messengers.routines, ownerNotifier: messengers.owner, directMessenger: messengers.direct }, async () => {
       const agent = await loadAgent(config.agentInstructions);
       if (config.agentModel) agent.model = config.agentModel;
       const modules = await loadExtensionModules(config.extensionModules, data);
       const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
-      const addons = await openAddons(data, extensionRoutes);
+      const addons = await openAddons(data, extensionRoutes, messengers);
       resources.defer(addons.close);
       addOns = addons;
       const extensions = [...chatExtensions(modules), ...addons.extensions()];
@@ -112,13 +107,13 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     const updates = { version: build.version, home: installedHome, restart: process.env.PILOT_SERVICE ? restart : undefined };
     // A passkey belongs to one address.
     if (token) phone = await openPhoneAccess(data, config.localOrigin);
-    const options = { ...config, build, phone, configPath: file?.path, updates, sessionStore: await openSessionStore(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, build, phone, configPath: file?.path, updates, sessionStore: await openSessionStore(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');
     server.listen(config.port, config.host);
     await listening;
-    telegram.listen(runtime, app.uploads);
+    messengers.start(runtime, app.uploads);
     if (installedHome) void removeOldVersions(installedHome, build.version).catch(error => console.error(JSON.stringify({ event: 'old_versions_kept', reason: error.code })));
     if (config.openaiModel || runtime.chatgpt.status().connected || runtime.grok.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
@@ -174,7 +169,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
   } finally {
     shutdown.abort();
     await draining;
-    await telegram.close();
+    await messengers.close();
     await app?.closeProviderLogin();
     passkeys?.close();
   }

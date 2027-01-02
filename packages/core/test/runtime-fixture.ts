@@ -118,7 +118,7 @@ export function recordingNotifier(deliver?: RoutineNotifier['send']) {
     expect(sent).toHaveLength(count);
     return sent;
   }
-  return { destination: '@routine_test', send, sent, waitFor };
+  return { name: 'Telegram', destination: '@routine_test', send, sent, waitFor };
 }
 // Follows a chat's snapshots across steps, as a client's open stream does. Each wait ends within 5 s of opening
 // the stream, and a miss says what was missing.

@@ -43,7 +43,7 @@ Make a folder with an `addon.json` and at least one of the other parts.
 ```text
 standup/
   addon.json              ID, name and description
-  server.mjs              Tools, instructions, hooks and HTTP requests
+  server.mjs              Tools, instructions, hooks, a messenger and HTTP requests
   web.js                  Commands, a side panel and controls for the page
   skills/<name>/SKILL.md  Instructions for one kind of work
   themes/<name>.json      Colors under Appearance
@@ -116,8 +116,9 @@ export default ({ dataDir }) => {
 - **`dataDir`** is a private folder for your files. To use a service that needs a key, ask for the key in your panel and keep it there. It must not be in the code.
 - **`offline: true`** says that the add-on sends nothing to another service. Without it, chats with [web access off](using-pilot.md#keep-a-chat-off-the-web) go without the add-on.
 - **`approval`** makes Pilot ask before a tool runs. [Tool options](server.md#custom-tool-extensions)
-- **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it.
+- **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it. Its third argument has `confirm()`, which refuses the request unless the person has just used their passkey, where Pilot has them. Call `await context.confirm()` on the page before such a request. `session` is a signal that ends when they sign out.
 - **`mcp`** improves the tools of an [MCP server](#an-mcp-server).
+- **`messenger`** lets Pilot [reach you elsewhere](#a-messenger).
 
 ### Hooks
 
@@ -179,6 +180,36 @@ On the page, export `settings` for a form under your switch in **Settings → Ad
 - `servers()` gives you the `name`, `url`, `state`, `message` and `scope` of what you connected. For a second server, give `connect` and `signIn` a name with a number, such as `recipes-2`.
 
 Turning off the add-on leaves the server connected. The [Discourse add-on](../addons/discourse/web.js) uses all of these.
+
+### A messenger
+
+When you close the tab, Pilot can still tell you that a chat needs you or that a reply has ended. A messenger says how. This one sends a notification to your phone with [ntfy](https://ntfy.sh):
+
+```js
+const topic = 'a-long-name-that-nobody-guesses';
+
+export default {
+  messenger: {
+    name: 'ntfy',
+    address: topic,
+    async alert({ title, state, url }, signal) {
+      const response = await fetch('https://ntfy.sh/' + topic, { method: 'POST', body: title + ' · ' + state, headers: { Click: url }, signal });
+      if (!response.ok) throw new Error('ntfy did not take the message.');
+    }
+  }
+};
+```
+
+`address` says who gets the messages. Leave it empty while nobody is connected. If you have several messengers, Pilot uses the first one that can do what it needs. These are the parts:
+
+| Part | What it does |
+| --- | --- |
+| `alert({ title, state, url, tool }, signal)` | A chat has waited a minute for you, or a reply that you left has ended. `state` says which, such as `waiting for approval`. |
+| `reply({ id, text, plain, link }, signal)` | Optional. Answers your message `id`. `text` is Markdown, unless it is `plain`. `link` has the `url` of the answer in Pilot and, where there is more to see, a `label`. |
+| `channel` and `routine(result, signal)` | Optional. Where the results of routines go, and how. A result has the `name`, `status`, `detail` and times of its run. |
+| `listen(pilot, signal)` | Optional. Runs while the add-on is on, until `signal` ends it. Pass each of your messages on with `await pilot.receive({ id, text })`. |
+
+If the service has certainly not taken a message, return `{ retryAfterMs }`, and Pilot tries again. Throw an error if you can’t know. `pilot.receive` also takes `fresh: true` for a new chat and a `file` with a `name`, a `type` and a `load()` function. Once it returns, Pilot has saved the message and ignores the same `id`. `pilot.chats()` lists what is running and what needs you. **Pass on only messages that you are sure come from the owner**, because whoever writes there can have Pilot do what a chat does without asking. [Telegram](../addons/telegram/bot.mjs) uses all of this.
 
 ### The page
 

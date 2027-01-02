@@ -54,6 +54,6 @@ export function routineNotificationTask(notifier?: RoutineNotifier) {
     (input: Occurrence) => 'submission' in input ? input.submission : undefined, notification,
     async (tx, id, { name }) => {
       await closeResult(tx, id);
-      await addResult(tx, id, `Pilot could not confirm delivery of “${name}” to Telegram. Check the channel.`, true);
+      await addResult(tx, id, `Pilot could not confirm delivery of “${name}”${notifier?.name ? ' to ' + notifier.name : ''}. Check the channel.`, true);
     });
 }

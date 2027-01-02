@@ -41,10 +41,10 @@ it('reuses a conversation creation receipt concurrently and after reopening the 
 
 it('restores the same Telegram chat for a new DM and ignores redeliveries across restarts', async () => {
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const directMessenger = { destination: 'telegram:dm:123:321', send };
+  const directMessenger = { name: 'Telegram', destination: 'telegram:dm:123:321', send };
   let runtime = await open({ directMessenger });
-  await Promise.all([runtime.receiveDirectMessage(7, 'First question'), runtime.receiveDirectMessage(7, 'First question')]);
-  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Local echo: First question' }]));
+  await Promise.all([runtime.receiveDirectMessage('7', 'First question'), runtime.receiveDirectMessage('7', 'First question')]);
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: '7', text: 'Local echo: First question' }]));
   const [chat] = await runtime.list();
   expect(chat.title).toBe('Telegram');
   await runtime.configure(chat.id, { title: 'My bot' });
@@ -53,13 +53,13 @@ it('restores the same Telegram chat for a new DM and ignores redeliveries across
   await runtime.configure(chat.id, { archived: true });
   await runtime.close();
   runtime = await open({ dataDir: roots[0], directMessenger });
-  await runtime.receiveDirectMessage(7, 'First question');
+  await runtime.receiveDirectMessage('7', 'First question');
   expect((await runtime.get(chat.id)).archived).toBe(true);
-  await runtime.receiveDirectMessage(2, 'Second question');
-  await runtime.receiveDirectMessage(7, 'First question');
-  await runtime.receiveDirectMessage(2, 'Second question');
+  await runtime.receiveDirectMessage('2', 'Second question');
+  await runtime.receiveDirectMessage('7', 'First question');
+  await runtime.receiveDirectMessage('2', 'Second question');
   await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([
-    { messageId: 7, text: 'Local echo: First question' }, { messageId: 2, text: 'Local echo: Second question' }
+    { messageId: '7', text: 'Local echo: First question' }, { messageId: '2', text: 'Local echo: Second question' }
   ]));
   expect(await runtime.list()).toMatchObject([{ id: chat.id, title: 'My bot', archived: false }]);
   expect((await runtime.get(chat.id)).messages.map(m => m.text)).toEqual([
@@ -73,7 +73,7 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   const task = Promise.withResolvers<void>();
   const { options: workspaces, local } = switchingFixture();
   const options = { ...workspaces, agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro',
-    directMessenger: { destination: 'telegram:dm:123:321', send }, mockResponse: async (ctx: TranscriptContext) => {
+    directMessenger: { name: 'Telegram', destination: 'telegram:dm:123:321', send }, mockResponse: async (ctx: TranscriptContext) => {
     const text = inputText(lastMessage(ctx));
     if (text === 'Long task') await task.promise;
     return fauxAssistantMessage('Re: ' + text);
@@ -81,27 +81,27 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   vi.stubEnv('DEEPSEEK_API_KEY', 'local-test');
   onTestFinished(() => { vi.unstubAllEnvs(); });
   let runtime = await open(options);
-  await runtime.receiveDirectMessage(1, '', undefined, true);
-  await eventually(() => expect(sent()).toEqual([[1, 'This is a new chat. Earlier ones stay in Pilot.']]));
+  await runtime.receiveDirectMessage('1', '', undefined, true);
+  await eventually(() => expect(sent()).toEqual([['1', 'This is a new chat. Earlier ones stay in Pilot.']]));
   const [first] = await runtime.list();
   await runtime.configure(first.id, { location: 'local', project: 'Garden', workspaceRevision: 0 });
   await runtime.configure(first.id, { offline: true });
   await runtime.configure(first.id, { yolo: true });
-  await runtime.receiveDirectMessage(2, 'Long task');
-  await Promise.all([3, 3].map(id => runtime.receiveDirectMessage(id, 'Second topic', undefined, true)));
-  await eventually(() => expect(sent().slice(1)).toEqual([[3, 'Re: Second topic']]));
+  await runtime.receiveDirectMessage('2', 'Long task');
+  await Promise.all(['3', '3'].map(id => runtime.receiveDirectMessage(id, 'Second topic', undefined, true)));
+  await eventually(() => expect(sent().slice(1)).toEqual([['3', 'Re: Second topic']]));
   task.resolve();
-  await eventually(() => expect(sent().slice(2)).toEqual([[2, 'Re: Long task']]));
+  await eventually(() => expect(sent().slice(2)).toEqual([['2', 'Re: Long task']]));
   // Pilot stops after it started the chat and before it saved the message.
-  await expect(runtime.receiveDirectMessage(4, 'Third topic', async () => { throw new Error('stopped'); }, true)).rejects.toThrow('stopped');
+  await expect(runtime.receiveDirectMessage('4', 'Third topic', async () => { throw new Error('stopped'); }, true)).rejects.toThrow('stopped');
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
-  await runtime.receiveDirectMessage(3, 'Second topic', undefined, true);
-  await runtime.receiveDirectMessage(4, 'Third topic', undefined, true);
-  await runtime.receiveDirectMessage(4, 'Third topic', undefined, true);
-  await eventually(() => expect(sent().slice(3)).toEqual([[4, 'Re: Third topic']]));
-  await runtime.receiveDirectMessage(5, 'More');
-  await eventually(() => expect(sent().slice(4)).toEqual([[5, 'Re: More']]));
+  await runtime.receiveDirectMessage('3', 'Second topic', undefined, true);
+  await runtime.receiveDirectMessage('4', 'Third topic', undefined, true);
+  await runtime.receiveDirectMessage('4', 'Third topic', undefined, true);
+  await eventually(() => expect(sent().slice(3)).toEqual([['4', 'Re: Third topic']]));
+  await runtime.receiveDirectMessage('5', 'More');
+  await eventually(() => expect(sent().slice(4)).toEqual([['5', 'Re: More']]));
   const third = (await runtime.list()).find(chat => chat.title === 'Telegram')!;
   const settings = { location: 'local', project: 'Garden', offline: true };
   const state = await runtime.get(third.id);
@@ -111,8 +111,8 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   await runtime.configure(third.id, selection);
   // Another project that takes the name is not the one this bot worked in.
   local.projects[0].scope = 'replacement';
-  await runtime.receiveDirectMessage(6, '', undefined, true);
-  await eventually(() => expect(sent().slice(5)).toEqual([[6, 'This is a new chat. Earlier ones stay in Pilot.']]));
+  await runtime.receiveDirectMessage('6', '', undefined, true);
+  await eventually(() => expect(sent().slice(5)).toEqual([['6', 'This is a new chat. Earlier ones stay in Pilot.']]));
   const chats = await runtime.list();
   expect(chats.map(chat => chat.title).sort()).toEqual(['Telegram', 'Telegram · Long task', 'Telegram · Second topic', 'Telegram · Third topic']);
   const latest = await runtime.get(chats.find(chat => chat.title === 'Telegram')!.id);
@@ -123,19 +123,19 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
 it('uses web approvals and busy replies for DMs', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript, directMessenger: { destination: 'telegram:dm:123:321', send } };
+  const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript, directMessenger: { name: 'Telegram', destination: 'telegram:dm:123:321', send } };
   let runtime = await open(options);
-  await runtime.receiveDirectMessage(11, 'check');
+  await runtime.receiveDirectMessage('11', 'check');
   const [{ id }] = await runtime.list();
   await approval(runtime, id);
-  await runtime.receiveDirectMessage(12, 'Another question');
-  await eventually(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.', plain: true }));
+  await runtime.receiveDirectMessage('12', 'Another question');
+  await eventually(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: '12', text: 'This conversation is already running. Send your message again when a response finishes.', plain: true }));
   expect(calls).toEqual([]);
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
-  await runtime.receiveDirectMessage(11, 'check');
+  await runtime.receiveDirectMessage('11', 'check');
   await decide(runtime, id, true);
-  await eventually(() => expect(send.mock.calls[1]?.[0]).toMatchObject({ messageId: 11, text: 'Done.', link: { conversationId: id } }));
+  await eventually(() => expect(send.mock.calls[1]?.[0]).toMatchObject({ messageId: '11', text: 'Done.', link: { conversationId: id } }));
   expect(calls).toEqual(['check']);
 });
 
@@ -145,16 +145,16 @@ it('answers the first DM when the default workspace cannot open its project, in 
   vi.spyOn(local, 'openProject').mockRejectedValue(new Error('Connection lost.'));
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const start = () => open({ ...options, dataDir: roots[0], mockResponse: undefined,
-    directMessenger: { destination: 'telegram:dm:123:321', send },
+    directMessenger: { name: 'Telegram', destination: 'telegram:dm:123:321', send },
     workspaceApproval: { ...options.workspaceApproval, locations: { ...locations,
       settings: () => ({ ...locations.settings(), defaultLocation: 'local' as const, offline: ['none'] }) } } });
   let runtime = await start();
-  await runtime.receiveDirectMessage(1, 'Hello');
+  await runtime.receiveDirectMessage('1', 'Hello');
   await eventually(() => expect(send).toHaveBeenCalledTimes(1));
-  expect(send.mock.calls[0][0]).toMatchObject({ messageId: 1, text: 'Local echo: Hello' });
+  expect(send.mock.calls[0][0]).toMatchObject({ messageId: '1', text: 'Local echo: Hello' });
   await runtime.close();
   runtime = await start();
-  await runtime.receiveDirectMessage(2, 'Again');
+  await runtime.receiveDirectMessage('2', 'Again');
   await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   // It follows the web access of chats without a workspace, not that of the project it could not open.
   expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none', offline: true }]);
@@ -164,30 +164,30 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   const { extension, agent, workspaceApproval } = workspaceTool();
   const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript };
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  let runtime = await open({ ...options, directMessenger: { destination: 'telegram:dm:123:321', send } });
-  await runtime.receiveDirectMessage(7, 'First owner');
+  let runtime = await open({ ...options, directMessenger: { name: 'Telegram', destination: 'telegram:dm:123:321', send } });
+  await runtime.receiveDirectMessage('7', 'First owner');
   const [{ id }] = await runtime.list();
   await approval(runtime, id);
   await runtime.close();
-  const directMessenger = { destination: 'telegram:dm:123:987', send };
+  const directMessenger = { name: 'Telegram', destination: 'telegram:dm:123:987', send };
   runtime = await open({ ...options, dataDir: roots[0], directMessenger });
   await decide(runtime, id, true);
   await settled(runtime, id);
-  await runtime.receiveDirectMessage(7, 'read file');
-  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Done.' }]));
+  await runtime.receiveDirectMessage('7', 'read file');
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: '7', text: 'Done.' }]));
   const chats = await runtime.list();
   expect(chats).toHaveLength(2);
   const current = chats.find(chat => chat.id !== id)!;
   expect((await runtime.get(current.id)).messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['read file']);
   // The owner can also connect another account while Pilot runs.
   directMessenger.destination = 'telegram:dm:123:555';
-  await runtime.receiveDirectMessage(7, 'read file');
+  await runtime.receiveDirectMessage('7', 'read file');
   await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   expect(await runtime.list()).toHaveLength(3);
   // The account can change while the delivery of an answer is being saved, after its first look at the destination.
   let looks = 0;
   Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 3 ? '777' : '555') });
-  await runtime.receiveDirectMessage(8, 'read file');
+  await runtime.receiveDirectMessage('8', 'read file');
   await eventually(() => expect(looks).toBe(4));
   expect(send).toHaveBeenCalledTimes(2);
 });
@@ -219,7 +219,7 @@ it('keeps the failure category of a scheduled model request after a later messag
   const secret = 'private-provider-response';
   const routineNotifier = recordingNotifier();
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const runtime = await open({ routineNotifier, directMessenger: { destination: 'test', send }, mockResponse: vi.fn()
+  const runtime = await open({ routineNotifier, directMessenger: { name: 'Telegram', destination: 'test', send }, mockResponse: vi.fn()
     .mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error',
       errorMessage: 'OAuth refresh failed for openai: OpenAI OAuth token request failed (400): {"error":"invalid_grant","description":"' + secret + '"}' }))
     .mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: ' + secret }))
@@ -234,12 +234,12 @@ it('keeps the failure category of a scheduled model request after a later messag
     event: 'model_request_failed', conversation: Number(id), task: expect.any(Number), reason: 'chatgpt_reconnect', status: 400
   });
 
-  await runtime.receiveDirectMessage(1, 'Any news?');
+  await runtime.receiveDirectMessage('1', 'Any news?');
   await eventually(() => expect(send).toHaveBeenCalledOnce());
   await routineNotifier.waitFor();
   const dm = (await runtime.list()).find(chat => chat.title === 'Telegram')!;
   const last = (await runtime.get(dm.id)).messages.at(-1)!;
-  expect(send.mock.calls[0][0]).toEqual({ messageId: 1, text: 'The provider rejected the credentials.',
+  expect(send.mock.calls[0][0]).toEqual({ messageId: '1', text: 'The provider rejected the credentials.',
     link: { conversationId: dm.id, entry: parseInt(last.id), label: 'Details in Pilot' } });
   expect(routineNotifier.sent[0].detail).toBe('Reconnect ChatGPT in Settings to restore access.');
   await runtime.submit(id, 'Try again.', 'retry');
@@ -466,7 +466,7 @@ it('offers Resume and reports a failure when the model stays silent', async () =
   const routineNotifier = recordingNotifier();
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const mockResponse = vi.fn(() => fauxAssistantMessage(''));
-  const runtime = await open({ routineNotifier, directMessenger: { destination: 'test', send }, mockResponse });
+  const runtime = await open({ routineNotifier, directMessenger: { name: 'Telegram', destination: 'test', send }, mockResponse });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Check the log.', 'one');
   const silent = await settled(runtime, id);
@@ -481,12 +481,12 @@ it('offers Resume and reports a failure when the model stays silent', async () =
   await routineNotifier.waitFor();
   expect(routineNotifier.sent[0]).toMatchObject({ status: 'failed', detail: reason });
   expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed', reason } }]);
-  await runtime.receiveDirectMessage(1, 'Check the log.');
-  await eventually(() => expect(send).toHaveBeenCalledWith({ messageId: 1, text: reason, link: expect.objectContaining({ label: 'Details in Pilot' }) }, expect.anything()));
+  await runtime.receiveDirectMessage('1', 'Check the log.');
+  await eventually(() => expect(send).toHaveBeenCalledWith({ messageId: '1', text: reason, link: expect.objectContaining({ label: 'Details in Pilot' }) }, expect.anything()));
 
   // The link leads to what the chat shows last, not to the empty reply or to Pilot's request to go on.
   mockResponse.mockReturnValueOnce(fauxAssistantMessage('')).mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401' }));
-  await runtime.receiveDirectMessage(2, 'Check it again.');
+  await runtime.receiveDirectMessage('2', 'Check it again.');
   await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   const { conversationId, entry } = send.mock.calls[1][0].link!;
   expect(entry).toBe(parseInt((await runtime.get(conversationId)).messages.at(-1)!.id));
@@ -881,7 +881,7 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   const picture = { id: 'pic', name: 'photo.jpg', mimeType: 'image/jpeg' };
   const received: unknown[] = [];
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const directMessenger = { destination: 'test' as string | undefined, send };
+  const directMessenger = { name: 'Telegram', destination: 'test' as string | undefined, send };
   vi.stubEnv('DEEPSEEK_API_KEY', 'local-test');
   onTestFinished(() => { vi.unstubAllEnvs(); });
   const runtime = await open({ agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro', directMessenger, mockResponse(context) {
@@ -889,23 +889,23 @@ it('answers a file from Telegram, and says there why one is refused', async () =
     return fauxAssistantMessage('A cat.');
   } });
   const prepare = vi.fn(async () => [{ ...picture, parts: [image] }]);
-  await runtime.receiveDirectMessage(1, 'What is this?', prepare);
-  await runtime.receiveDirectMessage(1, 'What is this?', prepare);
-  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 1, text: 'A cat.' }]));
+  await runtime.receiveDirectMessage('1', 'What is this?', prepare);
+  await runtime.receiveDirectMessage('1', 'What is this?', prepare);
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: '1', text: 'A cat.' }]));
   expect(prepare).toHaveBeenCalledExactlyOnceWith(true);
   expect(received).toEqual([[{ type: 'text', text: 'What is this?' }, image]]);
   const [{ id }] = await runtime.list();
   expect((await runtime.get(id)).messages[0]).toMatchObject({ text: 'What is this?', attachments: [picture] });
-  await runtime.receiveDirectMessage(2, '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
-  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.', plain: true }));
-  await expect(runtime.receiveDirectMessage(3, '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  await runtime.receiveDirectMessage('2', '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
+  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: '2', text: 'Choose a PDF.', plain: true }));
+  await expect(runtime.receiveDirectMessage('3', '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   // The file goes only to the model that was selected when it came, and nowhere once the bot is disconnected.
-  await runtime.receiveDirectMessage(3, '', async () => {
+  await runtime.receiveDirectMessage('3', '', async () => {
     await runtime.configure(id, { model: 'deepseek/deepseek-v4-pro' });
     return prepare();
   });
-  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed'), plain: true }));
-  await runtime.receiveDirectMessage(4, '', async () => {
+  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: '3', text: expect.stringContaining('The model changed'), plain: true }));
+  await runtime.receiveDirectMessage('4', '', async () => {
     directMessenger.destination = undefined;
     return prepare();
   });
@@ -1327,18 +1327,18 @@ it('labels cut-off direct replies even without visible text', async () => {
   const mockResponse = vi.fn().mockReturnValueOnce(withSearchMetadata(fauxAssistantMessage('Earlier answer'), { sources: [{ url: 'https://example.org' }] }))
     .mockReturnValueOnce(fauxAssistantMessage('Partial text', { stopReason: 'length' }))
     .mockReturnValue(fauxAssistantMessage(fauxToolCall('skipped', { secret: 'private value' }), { stopReason: 'length' }));
-  const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse });
-  for (const id of [1, 2, 3]) {
+  const runtime = await open({ directMessenger: { name: 'Telegram', destination: 'test', send }, mockResponse });
+  for (const id of ['1', '2', '3']) {
     await runtime.receiveDirectMessage(id, 'Question ' + id);
-    await eventually(() => expect(send).toHaveBeenCalledTimes(id));
+    await eventually(() => expect(send).toHaveBeenCalledTimes(Number(id)));
   }
   const [{ id: conversationId }] = await runtime.list();
   const { messages } = await runtime.get(conversationId);
   const link = (text: string, label = 'Details in Pilot') => ({ conversationId, entry: parseInt(messages.findLast(message => message.text === text)!.id), label });
   expect(send.mock.calls.map(([msg]) => msg)).toEqual([
-    { messageId: 1, text: 'Earlier answer', link: link('Earlier answer', 'Sources in Pilot') },
-    { messageId: 2, text: 'Response cut short at the model’s output limit.\nPartial text', link: link('Partial text') },
-    { messageId: 3, text: 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.', link: link('') }
+    { messageId: '1', text: 'Earlier answer', link: link('Earlier answer', 'Sources in Pilot') },
+    { messageId: '2', text: 'Response cut short at the model’s output limit.\nPartial text', link: link('Partial text') },
+    { messageId: '3', text: 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.', link: link('') }
   ]);
   expect(mockResponse).toHaveBeenCalledTimes(4);
 });

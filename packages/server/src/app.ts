@@ -25,7 +25,6 @@ import { termLlmServers } from './term-llm.ts';
 import { addonsExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
-import { mountTelegram, type Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
 import { conversationEvents } from './conversation-events.ts';
 
@@ -140,9 +139,9 @@ export function createApp(options: {
   /** Without it, a restart ends all sessions. */
   sessionStore?: SessionStore;
   mcp?: McpServers;
-  runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
+  runtime: PilotRuntime; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
-  const { runtime, telegram, mcp, origin, shutdown, passkeys, phone, basePath = '' } = options;
+  const { runtime, mcp, origin, shutdown, passkeys, phone, basePath = '' } = options;
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
@@ -249,7 +248,6 @@ export function createApp(options: {
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
   mountProviderLogin(api, login, session);
   mountGrokLogin(api, grok, session);
-  if (telegram) mountTelegram(api, telegram, session, confirm);
   if (mcp) {
     const entry = obj({}, { open: true });
     const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
@@ -332,7 +330,7 @@ export function createApp(options: {
     const request = new Request(c.req.raw);
     request.headers.delete('Cookie');
     request.headers.delete('Authorization');
-    const response = await handler(request, path);
+    const response = await handler(request, path, { session: session(c), confirm: () => confirm?.(c, 'addons') });
     if (!response.headers.has('Content-Security-Policy')) c.header('Content-Security-Policy', "sandbox; default-src 'none'");
     return c.newResponse(response.body, response);
   });

@@ -1,7 +1,6 @@
 import { developmentProjectName, workspaceKey } from '@starbayhq/pilot-core/contracts';
 import type { AgentInfo, ConversationPatch, ModelInfo, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import type { ProviderStatus } from './ChatGPTLogin.svelte';
-import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError, controlTimeout, request as get } from './api';
@@ -16,7 +15,6 @@ export class ChatRuntime {
   agent = $state.raw<AgentInfo>();
   provider = $state.raw<ProviderStatus>({ enabled: false, connected: false });
   /** Unknown until something asks for it. */
-  telegram = $state.raw<TelegramStatus>();
   #settings = $state<DraftSettings>({ model: '', thinkingLevel: null });
   #catalogRequest = 0;
   #agentRequest = 0;
@@ -157,17 +155,10 @@ export class ChatRuntime {
     this.#workspace.announceSettings();
   }
 
-  async refreshTelegram() {
-    const known = this.telegram;
-    const status = await api<TelegramStatus>('telegram');
-    // The setup dialog can have learned more meanwhile.
-    if (this.telegram === known) this.telegram = status;
-  }
 
   invalidate() {
     ++this.#catalogRequest;
     ++this.#agentRequest;
-    this.telegram = undefined;
   }
   async updateGrok(connected: boolean) {
     if (connected) return this.refreshCatalog();

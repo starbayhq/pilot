@@ -5,6 +5,7 @@ import type { Extension } from '@earendil-works/pi-durable';
 import { arr, bool, compile, obj, opt, str, unknown } from '@earendil-works/pi-schema';
 import type { HostExtension, RuntimeOptions } from '@starbayhq/pilot-core';
 import type { McpAddonFor } from './mcp.ts';
+import type { Messenger } from './messengers.ts';
 
 export function jsonToolResult(value: object) {
   return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] };
@@ -36,8 +37,10 @@ const tool = obj({
   // Without a scope the tool would run unasked.
   approval: opt(obj({ scope: str({ minLength: 1 }), review: opt(unknown()) }, { open: true }))
 }, { open: true });
-export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
-export type HostModule = Extension & { fetch?: ExtensionFetch; mcp?: McpAddonFor; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
+/** Who asks. `session` ends when they sign out. `confirm()` refuses the request unless they have just used their passkey, where Pilot has them. */
+export type Caller = { session: AbortSignal; confirm(): void };
+export type ExtensionFetch = (request: Request, path: string, caller?: Caller) => Response | Promise<Response>;
+export type HostModule = Extension & { fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
@@ -46,6 +49,8 @@ const extension = compile(obj({
   hooks: opt(arr(unknown(), { minItems: 1 })),
   // Only for add-ons: what it does with the tools of an MCP server.
   mcp: opt(unknown()),
+  // Only for add-ons: how Pilot reaches its owner.
+  messenger: opt(obj({ name: str({ minLength: 1 }), alert: unknown() }, { open: true })),
   providers: opt(arr(unknown(), { minItems: 1 })),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
@@ -54,7 +59,7 @@ const extension = compile(obj({
 
 /** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
 export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
-  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, mcp, offline, providers, ...extension }) =>
+  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, mcp, messenger, offline, providers, ...extension }) =>
     ({ ...extension, ...(!offline && { online: true as const }) }));
 }
 
@@ -65,6 +70,10 @@ export function checkModule(exported: unknown): HostModule {
     throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
   }
   for (const part of ['fetch', 'mcp'] as const) if (exported[part] !== undefined && typeof exported[part] !== 'function') throw new Error(`Expected ${part} to be a function.`);
+  if (exported.messenger) for (const part of ['alert', 'reply', 'routine', 'listen'] as const) {
+    const given = (exported.messenger as Record<string, unknown>)[part];
+    if (given !== undefined && typeof given !== 'function') throw new Error(`Expected messenger.${part} to be a function.`);
+  }
   for (const { key, render } of exported.sections ?? []) {
     if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
   }
@@ -77,8 +86,8 @@ export function checkModule(exported: unknown): HostModule {
       throw new Error(`Expected approval.review for ${name} to be a function.`);
     }
   }
-  if (!exported.tools && !exported.sections && !exported.hooks && !exported.fetch && !exported.mcp && !exported.providers) {
-    throw new Error('Provide tools, prompt sections, hooks, model providers or a request handler.');
+  if (!exported.tools && !exported.sections && !exported.hooks && !exported.fetch && !exported.mcp && !exported.messenger && !exported.providers) {
+    throw new Error('Provide tools, prompt sections, hooks, a messenger, model providers or a request handler.');
   }
   return exported as unknown as HostModule;
 }

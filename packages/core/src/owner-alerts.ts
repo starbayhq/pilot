@@ -48,6 +48,8 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questions
   const outage = { tries: 0, until: 0 };
   let checking: Promise<void> | undefined;
   let cancelTimer: (() => void) | undefined;
+  /** Who was connected at the last check. */
+  let account: string | undefined;
   const pause = (tries: number) => clock.now() + Math.min(checkMs * 2 ** tries, longestPauseMs);
 
   /** Tell this account what waits for approval, and which questions and results have come lately. */
@@ -96,8 +98,12 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questions
   }
   async function check() {
     while (!closing.signal.aborted) {
-      const destination = notifier?.destination;
-      const due = await commit(next);
+      const destination = notifier?.destination, connected = destination !== account;
+      account = destination;
+      const due = await commit(async tx => {
+        if (destination && connected) await connect(tx, destination);
+        return next(tx);
+      });
       if (!due || !destination || outage.until > clock.now()) return;
       // The account can change while the store answers. Nothing may come between this and `send`.
       if (closing.signal.aborted || notifier.destination !== destination) continue;
@@ -133,13 +139,13 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questions
     });
   }
   return {
-    connect,
-    /** Call it before saved work goes on. An account from the configuration can be another one than last time. */
+    /** Call it before saved work goes on. The account can be another one than last time. */
     async start() {
       if (!notifier) return;
       await commit(async tx => {
         const state = await tx.doc(OwnerAlerts);
-        if (notifier.destination && state.destination !== notifier.destination) await connect(tx, notifier.destination);
+        account = notifier.destination;
+        if (account && state.destination !== account) await connect(tx, account);
       });
       cancelTimer = clock.setTimer(run, checkMs);
     },

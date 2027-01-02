@@ -125,10 +125,7 @@ it('keeps count of the minute and of what it has said across restarts, and start
   await look(0);
   expect(alerts(ownerNotifier)).toEqual([]);
   replaced.destination = 'telegram:dm:1:3';
-  replaced.send.mockImplementationOnce(async () => {
-    await runtime.connectAlerts('telegram:dm:1:4');
-    replaced.destination = 'telegram:dm:1:4';
-  });
+  replaced.send.mockImplementationOnce(async () => { replaced.destination = 'telegram:dm:1:4'; });
   await look();
   expect(alerts(ownerNotifier)).toHaveLength(2);
 });
@@ -236,7 +233,6 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   // Another account hears about the result of the last hour, although an older one waits in the same chat.
   await look(7_200_000);
   expect(await run()).toEqual([]);
-  await runtime.connectAlerts('telegram:dm:1:3');
   ownerNotifier.destination = 'telegram:dm:1:3';
   await look();
   await look(60_000);
@@ -294,7 +290,10 @@ it('keeps trying until a message is through, also after a crash or with a new to
   expect(titles()).toEqual(['Report']);
   // The owner replaces the token and connects the same account.
   ownerNotifier.send.mockReset().mockResolvedValue(undefined);
-  await runtime.connectAlerts(ownerNotifier.destination);
+  const { destination } = ownerNotifier;
+  ownerNotifier.destination = '';
+  await look();
+  ownerNotifier.destination = destination;
   await look();
   expect(titles()).toEqual(chats);
   await look(3_600_000);

@@ -13,7 +13,7 @@ import { createApp } from '../src/app.ts';
 import { loadMcpExtensions, type McpServers } from '../src/mcp.ts';
 import { loadConfig } from '../src/config.ts';
 import { openPasskeyStore, type PasskeyStore } from '../src/passkey-store.ts';
-import { createTelegram, type Telegram } from '../src/telegram-connection.ts';
+import type { ExtensionFetch } from '../src/extensions.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
 
 vi.mock('@simplewebauthn/server', async importOriginal => ({
@@ -40,11 +40,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-type Services = { telegram?: Telegram; mcp?: McpServers; workspace?: PilotRuntime; addons?: Addons };
-async function setup({ telegram, mcp, workspace, addons }: Services = {}) {
+type Services = { extensionRoutes?: Map<string, ExtensionFetch>; mcp?: McpServers; workspace?: PilotRuntime; addons?: Addons };
+async function setup({ extensionRoutes, mcp, workspace, addons }: Services = {}) {
   runtime = workspace ?? await createRuntime({ dataDir: dir });
   store = await openPasskeyStore(dir, origin);
-  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp, addons, enabledExtensions: ['pilot.add-ons'] });
+  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, extensionRoutes, mcp, addons, enabledExtensions: ['pilot.add-ons'] });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
   const post = (path: string, data: unknown, cookie = '', from = origin, method = 'POST') => app.request(origin + '/api/v1' + path, {
     method, body: data instanceof Buffer ? new Uint8Array(data) : JSON.stringify(data),
@@ -189,16 +189,20 @@ it('binds API key changes and resets to one provider settings confirmation', asy
   expect((await post(path, undefined, await confirm('providers'), origin, 'DELETE')).status).toBe(200);
 });
 
-it('requires a fresh passkey confirmation for each Telegram connection', async () => {
-  const telegram = createTelegram(undefined, () => origin, new AbortController().signal);
-  const start = vi.spyOn(telegram, 'start').mockResolvedValue({ connected: false });
-  const { post, session, confirm } = await signedIn({ telegram });
-  const connect = (cookies: string) => post('/telegram/connection', { token: 'bot' }, cookies);
-  expect((await connect(session)).status).toBe(403);
-  const confirmed = await confirm('telegram');
-  expect((await connect(confirmed)).status).toBe(202);
-  expect((await connect(confirmed)).status).toBe(403);
-  expect(start).toHaveBeenCalledOnce();
+it('lets an add-on ask for a fresh passkey confirmation', async () => {
+  const connected = vi.fn();
+  const { post, session, confirm } = await signedIn({ extensionRoutes: new Map([['addon.messenger', (_request, _path, caller) => {
+    caller!.confirm();
+    connected();
+    return Response.json({});
+  }]]) });
+  const connect = async (cookies: string) => (await post('/extensions/addon.messenger/connection', {}, cookies)).status;
+  expect(await connect(session)).toBe(403);
+  expect(await connect(await confirm('mcp'))).toBe(403);
+  const confirmed = await confirm('addons');
+  expect(await connect(confirmed)).toBe(200);
+  expect(await connect(confirmed)).toBe(403);
+  expect(connected).toHaveBeenCalledOnce();
 });
 
 it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.())('requires a fresh passkey only when enabling This machine', async () => {
@@ -279,14 +283,14 @@ it('runs the code of an add-on only after a fresh passkey, but turns one off wit
   } finally { addons.close(); }
 });
 
-it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {
+it('accepts one MCP change per passkey confirmation of that kind', async () => {
   const mcp = await loadMcpExtensions(dir, [{ name: 'logbook', url: 'https://notes.example/mcp' }]);
   try {
     const { post, session, confirm } = await signedIn({ mcp });
     expect((await post('/mcp/servers/docs/sign-in', {}, session)).status).toBe(403);
     const add = (cookies: string) => post('/mcp/servers', { name: 'docs', entry: { command: 'unused', enabled: false } }, cookies);
     expect((await add(session)).status).toBe(403);
-    for (const purpose of ['telegram', 'workspace', 'mcp']) {
+    for (const purpose of ['addons', 'workspace', 'mcp']) {
       const confirmed = await confirm(purpose);
       expect((await add(confirmed)).status).toBe(purpose === 'mcp' ? 201 : 403);
       expect((await add(confirmed)).status).toBe(403);
@@ -314,7 +318,7 @@ it('reads the MCP servers of term-llm after a passkey confirmation, and asks for
       files: { command: 'files-mcp', args: ['${ROOT}', 'file:///srv'], env: { KEY: 'op://Work/Files/key', TOKEN: 'srv://files/token', CERT: 'file:///etc/cert', MODE: 'read' } }
     } }));
     expect((await read(session)).status).toBe(403);
-    expect((await read(await confirm('telegram'))).status).toBe(403);
+    expect((await read(await confirm('addons'))).status).toBe(403);
     const confirmed = await confirm('mcp');
     const { status, data } = await read(confirmed);
     expect(status).toBe(200);

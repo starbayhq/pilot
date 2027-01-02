@@ -2128,8 +2128,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, grok: providers.grok, goUsage: providers.goUsage,
     receiveDirectMessage: direct.receiveDirectMessage,
-    /** Call it before the notifier has this destination. */
-    connectAlerts: (destination: string) => harness.commit(tx => alerts.connect(tx, destination), context),
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: HostExtension) {
       installExtension(extension);

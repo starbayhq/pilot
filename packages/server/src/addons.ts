@@ -5,9 +5,11 @@ import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
 import type { HostExtension } from '@starbayhq/pilot-core';
+import { Marked } from 'marked';
 import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
 import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
 import type { McpAddonFor, McpServers } from './mcp.ts';
+import type { Messenger, Messengers } from './messengers.ts';
 
 /** What Settings shows. An add-on with an error may still run its previous version. */
 export type AddonStatus = {
@@ -18,7 +20,7 @@ export type AddonStatus = {
   themes?: AddonTheme[];
   error?: string;
 };
-type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch; mcp?: McpAddonFor };
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger };
 
 const webTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -48,6 +50,8 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
   if (typeof exported === 'function') {
     exported = await exported({
       pi: piFor(id),
+      /** The Markdown parser that Pilot uses itself. */
+      Marked,
       /** An MCP server that is connected, to call its tools. */
       mcpServer,
       get dataDir() {
@@ -69,20 +73,20 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
   if (tools && new Set(tools.map(tool => tool.name)).size !== tools.length) throw new Error('Two tools have the same name.');
   const sections = mod.sections?.map(section => ({ ...section, key: `addon_${prefix}_${section.key}` }));
   const [extension] = chatExtensions([{ ...mod, ...tools && { tools }, ...sections && { sections } }]);
-  return { extension, fetch: mod.fetch, mcp: mod.mcp };
+  return { extension, fetch: mod.fetch, mcp: mod.mcp, messenger: mod.messenger };
 }
 
 export type Addons = Awaited<ReturnType<typeof openAddons>>;
 
 /** Add-ons in the data directory. They load at the start and again whenever the owner changes them. */
-export async function openAddons(dataDir: string, routes: Map<string, ExtensionFetch>) {
+export async function openAddons(dataDir: string, routes: Map<string, ExtensionFetch>, messengers?: Messengers) {
   const loaded = new Map<string, Loaded>();
   let statuses: AddonStatus[] = [];
   let install: ((extension: HostExtension) => void) | undefined;
   let servers: McpServers | undefined;
   let closed = false;
 
-  function unload(id: string) {
+  async function unload(id: string) {
     const addon = loaded.get(id);
     if (!addon) return;
     loaded.delete(id);
@@ -90,6 +94,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     // Pi keeps an extension that chats have selected. An empty one in its place gives them nothing.
     if (addon.extension) install?.({ name: addonName(id), available: () => false });
     if (addon.mcp) servers?.rebuild();
+    await messengers?.set(id);
   }
 
   async function load(id: string, { version, dir }: CurrentAddon) {
@@ -108,11 +113,12 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     const files = new Map([...addon.files].filter(([path]) => path.endsWith('/SKILL.md') || (addon.parts.web && extname(path) in webTypes)));
     loaded.set(id, { ...addon, dir, files, ...server });
     if (server?.mcp || before?.mcp) servers?.rebuild();
+    await messengers?.set(id, server?.messenger);
   }
 
   async function sync() {
     const current = await currentAddons(dataDir);
-    for (const id of loaded.keys()) if (!current[id] || current[id].off) unload(id);
+    for (const id of loaded.keys()) if (!current[id] || current[id].off) await unload(id);
     const next: AddonStatus[] = [];
     for (const [id, addon] of Object.entries(current)) {
       let error: string | undefined;

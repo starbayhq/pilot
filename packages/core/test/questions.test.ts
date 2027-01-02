@@ -91,7 +91,7 @@ it('refuses questions until the last follow-up without changing the tools, and r
 
 it('keeps a question open while routines and Telegram messages follow it, until the owner answers', async () => {
   const release = Promise.withResolvers<void>();
-  const runtime = await open({ routinesEnabled: true, directMessenger: { destination: 'test', send: async () => {} }, mockResponse: async ({ messages }) => {
+  const runtime = await open({ routinesEnabled: true, directMessenger: { name: 'Telegram', destination: 'test', send: async () => {} }, mockResponse: async ({ messages }) => {
     const text = JSON.stringify(messages.findLast(message => message.role === 'user')!.content);
     if (text.includes('Order a shirt')) return calls(ask());
     if (text.includes('Check')) {
@@ -101,7 +101,7 @@ it('keeps a question open while routines and Telegram messages follow it, until 
     return fauxAssistantMessage('OK');
   } });
   const asking = async () => (await runtime.activity()).asking.map(row => row.id);
-  await runtime.receiveDirectMessage(1, 'Hi');
+  await runtime.receiveDirectMessage('1', 'Hi');
   const [{ id }] = await runtime.list();
   await settled(runtime, id);
   await runtime.submit(id, 'Order a shirt', 'one', web);
@@ -116,7 +116,7 @@ it('keeps a question open while routines and Telegram messages follow it, until 
   expect(await settled(runtime, id)).toMatchObject({ status: 'failed', pendingQuestionId: questionId });
   // Enough messages to push the question out of the window.
   for (let update = 2; update < 30; update++) {
-    await runtime.receiveDirectMessage(update, 'Hello');
+    await runtime.receiveDirectMessage(String(update), 'Hello');
     await settled(runtime, id);
   }
   expect(await runtime.get(id)).toMatchObject({ pendingQuestionId: questionId, pendingQuestion: { id: questionId, questions } });

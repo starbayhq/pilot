@@ -20,9 +20,8 @@
   import JobSetup from './JobSetup.svelte';
   import MessageActions from './MessageActions.svelte';
   import RuntimePicker from './RuntimePicker.svelte';
-  import TelegramOffer from './TelegramOffer.svelte';
 
-  let { workspace, actions, scrollToLatest, openPlan, openChanges, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
+  let { workspace, actions, scrollToLatest, openPlan, openChanges, openPanel, openProvider, mcpEnabled, workspacePicker, children }: {
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
@@ -31,7 +30,6 @@
     openChanges?: () => void;
     openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
     openProvider: () => void;
-    openTelegram: () => void;
     mcpEnabled: boolean;
     workspacePicker: Snippet;
     children: Snippet;
@@ -308,7 +306,6 @@
       <button type="button" class="primary" disabled={controlsDisabled || !activeModel} onclick={resume}>{resumeLabel(current.unanswered)}</button>
     {/if}
   </div>
-  {#if running}<TelegramOffer {runtime} connect={openTelegram}/>{/if}
   {#if workspace.deliveryNotice}
     <p role="status" class="connection-status">{workspace.deliveryNotice}</p>
   {/if}

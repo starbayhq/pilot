@@ -11,7 +11,7 @@ import { openAddons } from '../../src/addons.ts';
 import { createApp } from '../../src/app.ts';
 import { loadMcpExtensions } from '../../src/mcp.ts';
 import type { ExtensionFetch } from '../../src/extensions.ts';
-import { createTelegram } from '../../src/telegram-connection.ts';
+import { createMessengers } from '../../src/messengers.ts';
 
 export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOptions, 'dataDir'> & { withAddons?: true }, use: (host: { url: string; token: string }) => Promise<void>) {
   const webRoot = resolve('packages/web/build');
@@ -21,12 +21,11 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
   try {
     let origin = '';
     const shutdown = new AbortController();
-    const telegram = createTelegram(undefined, id => origin + base + 'chats/' + id, shutdown.signal);
-    await telegram.load(dataDir);
+    const messengers = createMessengers(id => origin + base + 'chats/' + id);
     const extensionRoutes = new Map<string, ExtensionFetch>();
-    const addons = withAddons && await openAddons(dataDir, extensionRoutes);
+    const addons = withAddons && await openAddons(dataDir, extensionRoutes, messengers);
     const mcp = !addons ? undefined : await loadMcpExtensions(dataDir, [], [], undefined, true, undefined, addons.mcp);
-    const runtime = await createRuntime({ ownerNotifier: telegram.notifier, directMessenger: telegram.messenger, ...options, dataDir },
+    const runtime = await createRuntime({ ownerNotifier: messengers.owner, directMessenger: messengers.direct, routineNotifier: messengers.routines, ...options, dataDir },
       addons && (async () => ({ agent: { model: 'faux/faux-1', instructions: '' }, extensions: [createAddonTools(dataDir, addons)] })));
     addons?.start(runtime.installExtension, mcp);
     void mcp?.start(runtime.installExtension);
@@ -36,16 +35,16 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
       await once(server, 'listening');
       origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
       const token = 'browser-fixture-token';
-      const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, telegram, shutdown: shutdown.signal,
+      const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, shutdown: shutdown.signal,
         ...addons && { addons, extensionRoutes, mcp, enabledExtensions: ['pilot.add-ons', 'pilot.mcp'] } });
       server.on('request', getRequestListener(app.fetch));
-      telegram.listen(runtime, app.uploads);
+      messengers.start(runtime, app.uploads);
       await use({ url: origin + base, token });
     } finally {
       shutdown.abort();
       server.close();
       server.closeAllConnections();
-      await telegram.close();
+      await messengers.close();
       addons?.close();
       await runtime.close();
       await mcp?.close();

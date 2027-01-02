@@ -41,10 +41,8 @@
   const loadRoutines = lazyDialog(() => import('./lib/Routines.svelte'));
   const loadAccess = lazyDialog(() => import('./lib/Access.svelte'));
   const loadChatGPTLogin = lazyDialog(() => import('./lib/ChatGPTLogin.svelte'));
-  const loadTelegramSetup = lazyDialog(() => import('./lib/TelegramSetup.svelte'));
 
   let showLogin = $state(false);
-  let showTelegram = $state(false);
   let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform), shortcut = mac ? '⌘K' : 'Ctrl K', control = mac ? '⌃' : 'Ctrl ';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
@@ -53,7 +51,6 @@
   let nameEditor = $state<ReturnType<typeof AssistantName>>();
   const renameAssistant = () => nameEditor?.open();
   const openProvider = () => { showLogin = true; };
-  const openTelegram = () => { showTelegram = true; };
 
   let stage = $state<'loading'|'locked'|'ready'|'unavailable'>('loading');
   let retryBoot = $state<() => void>();
@@ -309,7 +306,6 @@
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
-    { label: 'Telegram', run: openTelegram },
     { label: 'Add an MCP server', get available() { return mcpEnabled; }, run: () => { panel = 'mcp-add'; } },
     { label: 'Make an add-on', command: '/add-on', get available() { return addonsEnabled && uiContext.canEditDraft; },
       run: () => uiContext.setDraft('Make me an add-on that ') },
@@ -407,7 +403,6 @@
     if (changed) { title = undefined; summary = ''; taskTarget = undefined; }
     drawer = false;
     showLogin = false;
-    showTelegram = false;
     panel = null;
   }
 
@@ -522,7 +517,7 @@
   function workspaceKeys(event: KeyboardEvent) {
     // A held Enter must not press the button that gets the focus next, such as Approve.
     if (event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.preventDefault();
-    if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
+    if (stage !== 'ready' || showLogin || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
     const key = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase();
     const list = key === 'b' && !event.metaKey, side = key === '.' || (key === 'e' && !event.metaKey);
     if ((list || side) && !panel && !event.defaultPrevented && (list ? !sideOpen || desktop.current : !drawer && !waitingForPanel)
@@ -860,14 +855,14 @@
       {#key active}
         <ConversationThread bind:this={thread} {workspace} viewing={taskTarget?.child} showActivity={target => showPanel('/tasks', false, target)} branch={async message => {
           if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
-        }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
+        }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />
           </div>
         </ConversationThread>
       {/key}
-      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram} {mcpEnabled}
+      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {mcpEnabled}
         scrollToLatest={() => thread?.scrollToLatest()} openPlan={() => showPanel('/tasks')}
         openChanges={changesUrl ? () => { changesView = 'reply'; void showPanel('/changes'); } : undefined} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
@@ -884,7 +879,7 @@
     {#await loadSettings() then Settings}
       <Settings context={uiContext} initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
         {extensions} {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
-        {logout} {openProvider} {openTelegram} {renameAssistant} close={dismissPanel}/>
+        {logout} {openProvider} {renameAssistant} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}
     <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)} {searchMessages}
@@ -907,10 +902,5 @@
     {#await loadChatGPTLogin() then ChatGPTLogin}
       <ChatGPTLogin initial={provider} updated={next => runtime.refreshCatalog(next)} close={() => showLogin = false}/>
     {:catch}{@render dialogLoadError(() => showLogin = false)}{/await}
-  {/if}
-  {#if showTelegram}
-    {#await loadTelegramSetup() then TelegramSetup}
-      <TelegramSetup {runtime} {passkeyMode} close={() => showTelegram = false}/>
-    {:catch}{@render dialogLoadError(() => showTelegram = false)}{/await}
   {/if}
 {/if}

@@ -391,7 +391,7 @@ localTest('keeps the local project bound after failure and stop, and revokes it 
 localTest('passes only project settings to local foreground and background commands', async () => {
   const shared = { HOME: dataDir, LANG: 'C', XDG_RUNTIME_DIR: dataDir, DOCKER_HOST: 'unix://' + join(dataDir, 'docker.sock') };
   // Nor may a project build in the mode of the service.
-  const privateNames = ['OPENAI_API_KEY', 'DEEPSEEK_API_KEY', 'PILOT_TELEGRAM_BOT_TOKEN', 'SSH_AUTH_SOCK', 'CUSTOM_CONNECTOR_VALUE', 'NODE_ENV'];
+  const privateNames = ['OPENAI_API_KEY', 'DEEPSEEK_API_KEY', 'SSH_AUTH_SOCK', 'CUSTOM_CONNECTOR_VALUE', 'NODE_ENV'];
   try {
     for (const [name, value] of Object.entries(shared)) vi.stubEnv(name, value);
     for (const name of privateNames) vi.stubEnv(name, 'service-only');

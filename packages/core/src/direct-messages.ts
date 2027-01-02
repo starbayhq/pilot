@@ -13,20 +13,19 @@ import { restoreQuestion } from './questions.ts';
 import { addResult, closeResult } from './unread.ts';
 
 export type DirectMessenger = DeliveryTarget<{
-  messageId: number; text: string; plain?: boolean; link?: { conversationId: string; entry?: number; label?: string };
+  messageId: string; text: string; plain?: boolean; link?: { conversationId: string; entry?: number; label?: string };
 }>;
 type Answer = { submission: SubmissionId } | { notice: string };
-type ReplyInput = { destination: string; messageId: number; answer: Answer };
+type ReplyInput = { destination: string; messageId: string; answer: Answer };
 /** The first chat with a bot and its owner keeps the receipts of all their messages, also after /new. */
 const Received = defineDocFamily<{ received?: true }, null>({
   kind: 'pilot.direct-message', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });
 /** The chat that /new started last and the message that asked for it, kept with the first chat. */
-const CurrentChat = defineDoc<{ id?: ConversationId; messageId?: number }>({
+const CurrentChat = defineDoc<{ id?: ConversationId; messageId?: string }>({
   kind: 'pilot.direct-chat', scope: 'conversation', history: 'latest', fork: 'initial', version: 1, initial: () => ({}), checkpointWhen: () => true
 });
-const directTitle = 'Telegram';
 
 export function createDirectMessages(sender: DirectMessenger | undefined, runtime: {
   readonly harness: Harness;
@@ -40,6 +39,7 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
   admission(tx: Tx, conv: Conversation): Promise<{ agent: AgentState; place(draft: Pick<InputSubmissionDraft, 'content' | 'entry'>): Promise<SubmissionId> }>;
   checkRunDeadline(id: ConversationId): Promise<unknown>;
 }) {
+  const directTitle = () => sender?.name ?? 'Messages';
   const Reply = deliveryTask('pilot.direct-message-reply', sender,
     ({ answer }: ReplyInput) => 'submission' in answer ? answer.submission : undefined,
     async (tx, { messageId, answer }, receipt) => {
@@ -55,7 +55,7 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       return { messageId, text, link: { conversationId: String(conversationId), entry: last, label } };
     }, async (tx, id) => {
       await closeResult(tx, id);
-      await addResult(tx, id, 'One of Pilot’s messages may not have reached Telegram.', true);
+      await addResult(tx, id, `One of Pilot’s messages may not have reached ${sender?.name ?? 'you'}.`, true);
     });
   let dmChat: { destination: string; conv: Promise<Conversation> } | undefined;
   async function currentDirectChat(home: Conversation) {
@@ -63,7 +63,7 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
     return id === undefined ? home : (await runtime.harness.conversation(id, context))!;
   }
   /** Moves the bot to a new chat like this one, unless this one is still unused or came from the same message. */
-  async function nextDirectChat(home: Conversation, conv: Conversation, messageId: number) {
+  async function nextDirectChat(home: Conversation, conv: Conversation, messageId: string) {
     const { items } = await conv.entries({ order: 'ascending' }, 20, undefined, context);
     const question = messages(items).find(message => message.role === 'user')?.text.replace(/\s+/g, ' ').trim().slice(0, 60).toWellFormed();
     await runtime.harness.commit(async tx => {
@@ -76,23 +76,23 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       const changes = runtime.settings({ model: selectedModel(agent) || undefined, thinkingLevel: agent.thinkingLevel ?? null }, meta, offline);
       const { id } = await tx.createConversation({ ownership: { kind: 'ownerless' } });
       await configure(tx, id, changes);
-      Object.assign(await tx.doc(Chat, id), workspacePin(meta), { title: directTitle, createdAt: Date.now() },
+      Object.assign(await tx.doc(Chat, id), workspacePin(meta), { title: directTitle(), createdAt: Date.now() },
         timezone && { timezone }, offline && { offline }, yolo && { yoloScope });
-      if (meta.title === directTitle) meta.title += ' · ' + (question || 'earlier chat');
+      if (meta.title === directTitle()) meta.title += ' · ' + (question || 'earlier chat');
       Object.assign(current, { id, messageId });
     }, context);
     return currentDirectChat(home);
   }
   /** `prepare` reads the file that came with the message. A `fresh` message starts a new chat, also without a question. */
-  async function receiveDirectMessage(messageId: number, text: string, prepare?: (supportsImages: boolean) => Promise<readonly PreparedAttachment[]>, fresh = false) {
+  async function receiveDirectMessage(messageId: string, text: string, prepare?: (supportsImages: boolean) => Promise<readonly PreparedAttachment[]>, fresh = false) {
     const destination = sender?.destination;
     if (!destination) throw new RuntimeError(400, 'Direct messages are disabled.');
-    if (!Number.isSafeInteger(messageId) || messageId <= 0 || (!text.trim() && !prepare && !fresh) || text.length > messageLimit) {
+    if (!/^[\x21-\x7e]{1,200}$/.test(messageId) || (!text.trim() && !prepare && !fresh) || text.length > messageLimit) {
       throw new RuntimeError(400, 'Invalid text message.');
     }
     // Keep one handle per bot and owner, even when its first messages arrive together.
     // Without the default workspace, start a standalone chat. The owner still gets a reply, and can pick a workspace later.
-    const start = (standalone?: boolean) => runtime.createConversation({ title: directTitle }, destination, standalone);
+    const start = (standalone?: boolean) => runtime.createConversation({ title: directTitle() }, destination, standalone);
     if (dmChat?.destination !== destination) {
       const opening = { destination, conv: start().catch(() => start(true)).catch(error => {
         if (dmChat === opening) dmChat = undefined;
@@ -101,8 +101,8 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       dmChat = opening;
     }
     const home = await dmChat.conv;
-    // Telegram can deliver a message again after a restart.
-    if ((await runtime.harness.snapshot(Received, home.id, String(messageId), context))?.received) return;
+    // A messenger can deliver a message again after a restart.
+    if ((await runtime.harness.snapshot(Received, home.id, messageId, context))?.received) return;
     let conv = await currentDirectChat(home);
     let chosen: string | undefined;
     let files: readonly PreparedAttachment[] | undefined;
@@ -133,7 +133,7 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       // The owner can disconnect the bot in the meantime.
       if (sender?.destination !== destination) return;
       const id = await conv.commit(async tx => {
-        const receipt = await tx.doc(Received, home.id, String(messageId), null);
+        const receipt = await tx.doc(Received, home.id, messageId, null);
         if (receipt.received) return;
         const chat = await tx.doc(Chat, conv.id);
         if (chat.archived) {

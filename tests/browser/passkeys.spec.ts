@@ -26,7 +26,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
   await mkdir(data, { mode: 0o700 });
   await writeFile(join(data, 'access-token'), token, { mode: 0o600 });
   await writeFile(config, '[server]\nauth = "passkey"\nport = ' + port + '\norigin = "' + origin
-    + '"\n[agent]\ninstructions = ' + JSON.stringify(resolve('agents/chat.md')) + '\n[extensions]\nenabled = ["pilot.bash"]');
+    + '"\n[agent]\ninstructions = ' + JSON.stringify(resolve('agents/chat.md')) + '\n[extensions]\nenabled = ["pilot.bash", "pilot.add-ons"]');
   const start = (recovery = false) => launchServer(url, {
     PILOT_CONFIG: config, PILOT_PASSKEY_RECOVERY: recovery ? '1' : '', OPENROUTER_API_KEY: 'offline-test-key'
   });
@@ -97,12 +97,12 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
       await expect(page.getByText('Workspace settings saved.')).toBeVisible();
       await page.getByRole('tab', { name: 'Account' }).click();
     }
-    await page.getByRole('button', { name: 'Set up Telegram' }).click();
-    const telegram = page.getByRole('dialog', { name: 'Telegram', exact: true });
-    await telegram.getByLabel('Bot token').fill('not a token');
-    await telegram.getByRole('button', { name: 'Continue' }).click();
-    await expect(telegram.getByRole('alert')).toContainText('not a bot token');
-    await telegram.getByRole('button', { name: 'Close Telegram dialog' }).click();
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
+    await page.getByRole('checkbox', { name: 'Telegram' }).check();
+    await page.getByLabel('Paste the token').fill('not a token');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toContainText('not a bot token');
+    await page.getByRole('tab', { name: 'Account' }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await signIn();
 

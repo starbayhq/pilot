@@ -625,7 +625,7 @@ The default `pilot.routines` extension lets the main chat manage its own routine
 
 Use `create_routine` with a name, self-contained prompt and schedule. If an identical routine is already active in this chat with the same workspace and revision, the tool returns that routine. This includes routines you created manually. You can still create a separate copy in **Routines**.
 
-`create_routine` waits for your approval with a card that shows the name, schedule, workspace and whole prompt of the routine. The other tools ask when they change a prompt, schedule or service check, or resume a paused routine. Pausing, deleting, and reusing an identical active routine need no approval. Renaming needs it only if a [routine channel](#telegram-in-the-configuration-file) is set, because the name is sent there. YOLO does not cover these requests, and **Approve** saves exactly what the card shows: if you edit the routine in the meantime, the tool call fails. Changes that you make in the web app or through the HTTP API do not ask.
+`create_routine` waits for your approval with a card that shows the name, schedule, workspace and whole prompt of the routine. The other tools ask when they change a prompt, schedule or service check, or resume a paused routine. Pausing, deleting, and reusing an identical active routine need no approval. Renaming needs it only if a [routine channel](#telegram-routine-notifications) is set, because the name is sent there. YOLO does not cover these requests, and **Approve** saves exactly what the card shows: if you edit the routine in the meantime, the tool call fails. Changes that you make in the web app or through the HTTP API do not ask.
 
 Before changing a routine, take its ID and current revision from `list_routines`. Pass both to `update_routine`, `pause_routine` or `delete_routine`. The update tool accepts just the fields to change and keeps the rest. On hosts with service checks, set `condition` to `false` to remove a check. To resume a routine, call `pause_routine` with `paused` set to `false`.
 
@@ -684,18 +684,18 @@ For a conditional routine, `nextRunAt` is the next check. `lastCheck` gives its 
 
 Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart. To open chat links on your phone, [turn on phone access](#open-pilot-on-your-phone) first. The default address works only on the Pilot host.
 
-1. Open **Settings** and choose **Set up Telegram**. During a long reply, the chat offers the same.
-2. Choose **Open BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.
+1. Turn on **Telegram** in **Settings → Add-ons**.
+2. Choose **BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.
 3. Paste the token or the whole message from BotFather and choose **Continue**. If you sign in with a passkey, Pilot asks for it again.
 4. Choose **Open @your_bot** and press **Start** in Telegram. If you use Telegram on another device, send the bot the message that Pilot shows.
 
 The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. Reconnecting the same bot and account covers the last 24 hours. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
 
-If you reload the page, paste the token again to replace the old link. Closing the dialog cancels a pending setup. If Pilot cannot confirm cancellation, you can close it again to leave. The link may still work until it expires.
+Closing Settings ends the link. Paste the token again to get a new one.
 
-Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
+Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. The add-on shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Turning it off stops the bot and keeps the connection. Choose **Disconnect** to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
-Pilot keeps the token in `telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Check the Telegram account in **Settings** after you recover passkey access or rotate the access token, since it stays connected. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
+Pilot keeps the token in `extensions/addon.telegram/telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Check the account there after you recover passkey access or rotate the access token, since it stays connected. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
 
 ### Telegram direct messages
 
@@ -718,31 +718,11 @@ The bot messages you about any chat in two cases:
 - **It needs you.** The chat has waited a minute for you to approve an action or answer a question. Each request sends one alert. An approval alert names the tool and, when applicable, its workspace. Turning off `pilot.questions` also silences alerts for unanswered questions.
 - **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. While a task that the reply delegated still runs, Pilot waits for its end before it says that the reply finished. Replies that you stop send none.
 
-An alert gives the title of the chat and links to it at `server.origin`, at the first result that you have not seen. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If a routine channel is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through, you have read the result, or you have answered the request. An alert can therefore arrive late or, rarely, twice.
-
-### Telegram in the configuration file
-
-You can set the account on the host instead. Settings then shows it and cannot change it. Set `PILOT_TELEGRAM_BOT_TOKEN` in the server environment, add your numeric Telegram user ID to the active Pilot TOML and restart Pilot. If you use the bot for routine posts, add `dm_user_id` to the existing `[telegram]` section.
-
-```toml
-[telegram]
-dm_user_id = 123456789
-```
-
-To find your ID on a bot with no incoming receiver, send it `/start` in a private chat. From the repository root, with `PILOT_TELEGRAM_BOT_TOKEN` exported, run `node scripts/telegram-id.mjs`. Match the UTC time of your message before copying the `dm_user_id` line. If unsure, send `/start` again and check for the same ID at the new time. The lookup leaves updates pending and grants no access.
-
-If another receiver is active, skip the command and read `message.from.id` on your private `/start` there. Then stop that receiver or remove its webhook, because Pilot needs sole use of the bot’s incoming updates. A conflict that lasts stops the DM receiver and logs `telegram_dm_poll_stopped`. [Telegram update delivery](https://core.telegram.org/bots/api#getupdates)
+An alert gives the title of the chat and links to it at `server.origin`, at the first result that you have not seen. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the [routine channel](#telegram-routine-notifications). If one is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through, you have read the result, or you have answered the request. An alert can therefore arrive late or, rarely, twice.
 
 ### Telegram routine notifications
 
-To publish the outcome of every routine that runs on this host, create a bot through BotFather and add it to the destination channel as an administrator with **Post Messages**. Set `PILOT_TELEGRAM_BOT_TOKEN` in the server environment. With the bundled systemd service, put the variable in `/etc/pilot/environment`. Add the following to the active Pilot TOML and restart the server. [Telegram bot setup](https://core.telegram.org/bots/faq#how-do-i-create-a-bot)
-
-```toml
-[telegram]
-routine_channel = "@my_channel"
-```
-
-A private channel can use its quoted numeric ID, such as `"-1001234567890"`. Omit `routine_channel` to keep routine posts off. The server uses outbound HTTPS and Node's built-in `fetch`.
+To publish the outcome of every routine that runs on this host, add your bot to a channel as an administrator with **Post Messages**. Then enter the channel under **Channel for the results of routines** in **Settings → Add-ons → Telegram**. A private channel can use its number, such as `-1001234567890`. Pilot posts there once, so you see at once whether it can. Empty the field to stop the posts.
 
 When a run completes, fails, or stops, the bot posts its name, scheduled time, actual start (if it ran), and end time in the routine's timezone. A completed run includes its final answer up to Telegram’s message limit. A failed run includes its reason. An approval wait keeps the run open. When Pilot catches up after an outage, the occurrence it actually runs generates the notification.
 
@@ -756,7 +736,7 @@ Outside extension routes, JSON requests require `Content-Type: application/json`
 
 Text limits on these routes count UTF-16 code units, like JavaScript’s `string.length`. For example, `🌱` counts as two. Pilot trims chat titles and routine names before checking their length. Message text and routine prompts keep their surrounding whitespace.
 
-In passkey mode, a Telegram, MCP, workspace, model provider or add-on confirmation authorizes one change of that kind. Send the same session and ceremony cookies within two minutes of verification.
+In passkey mode, an MCP, workspace, model provider or add-on confirmation authorizes one change of that kind. Send the same session and ceremony cookies within two minutes of verification.
 
 | Method | Route | Request or response |
 | --- | --- | --- |
@@ -769,7 +749,7 @@ In passkey mode, a Telegram, MCP, workspace, model provider or add-on confirmati
 | DELETE | `/session` | End the current session |
 | DELETE | `/session/others` | End every other session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |
-| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}`, `{"telegram":true}`, `{"mcp":true}`, `{"workspace":true}`, `{"providers":true}` or `{"addons":true}`. Verification returns registration options, removes the key or authorizes one change of the selected kind |
+| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}`, `{"mcp":true}`, `{"workspace":true}`, `{"providers":true}` or `{"addons":true}`. Verification returns registration options, removes the key or authorizes one change of the selected kind |
 | POST | `/passkeys/add/verify` | Complete passkey addition for the current session |
 | GET | `/providers/openai/status` | Provider connection and pending sign-in state for the current session |
 | POST | `/providers/openai/login` | Start with `{}` for the most recent connection, `{"profile":1}` for a saved connection or `{"profile":null}` for a new one. Poll status for the authorization link |
@@ -790,10 +770,6 @@ In passkey mode, a Telegram, MCP, workspace, model provider or add-on confirmati
 | GET | `/mcp/term-llm` | Returns `{found}`: whether term-llm has MCP servers on this computer that Pilot lacks. |
 | POST | `/mcp/term-llm` | Returns them as `{text}`, the JSON for the add form. A value that only term-llm can look up is in angle brackets. Requires a fresh MCP confirmation in passkey mode. HTTP 409 if there are none. |
 | DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials. A 502 on revocation means Pilot removed the credentials locally but the service didn’t confirm. |
-| GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
-| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. Passkey mode requires a fresh Telegram confirmation. Poll `/telegram` until it is connected |
-| DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
-| DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages`, `thinkingLevels` and an optional `defaultThinkingLevel`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/updates` | Ask GitHub for the newest version. Returns `{version,newer,installable,restarts}`. `installable` is false for a copy that was built from its source, and `restarts` is true if Pilot runs in the background. |
@@ -926,7 +902,7 @@ The upstream watch captures the initial view and subsequent changes together. Th
 
 Run Pilot under a dedicated unprivileged user with private local storage. On Unix, an existing data directory must have owner-only permissions (0700). Keep the token file, passkey store, and setup or recovery codes owner-only. Session cookies are host-only, HttpOnly and SameSite=Strict, and carry Secure on the configured HTTPS origin. They expire 30 days after the last use in token mode and 12 hours after sign-in in passkey mode. The host keeps up to 32 sessions. `sessions.json` in the data directory holds a digest and the end of each, so a restart signs nobody out, and the file lets nobody in. Signing out revokes a session. To rotate the token in token mode, stop the server, move the old token to a private location, then start Pilot to generate a fresh token. This ends every session too.
 
-All signed-in sessions share one workspace. Passkey mode requires fresh confirmation for changes to passkeys and model keys, connecting Telegram, adding [add-ons](add-ons.md), [granting MCP access](#mcp-tools), enabling **This machine** and opening an existing folder on it. An in-process extension runs with the OS privileges of the service user. With the Docker project tools enabled, those privileges include the service user's access to the Docker engine, which is root-equivalent on a rootful engine, as [Project tools and shells](#project-tools-and-shells) describes. Enable only trusted extensions at startup and enable only the tools you need. Configure `pilot.workspace` with a dedicated, operator-controlled directory of shareable text files. Keep secret files out of that directory and prevent untrusted local users from changing its layout. The reader rejects traversal, dotfiles and symlink escapes but canonical path checks depend on trusted parent directories. [Skills](using-pilot.md#skills) are instructions for every chat. A command that runs on **This machine** has the rights of the service user, so it can also write one.
+All signed-in sessions share one workspace. Passkey mode requires fresh confirmation for changes to passkeys and model keys, connecting Telegram or setting its channel, adding [add-ons](add-ons.md), [granting MCP access](#mcp-tools), enabling **This machine** and opening an existing folder on it. An in-process extension runs with the OS privileges of the service user. With the Docker project tools enabled, those privileges include the service user's access to the Docker engine, which is root-equivalent on a rootful engine, as [Project tools and shells](#project-tools-and-shells) describes. Enable only trusted extensions at startup and enable only the tools you need. Configure `pilot.workspace` with a dedicated, operator-controlled directory of shareable text files. Keep secret files out of that directory and prevent untrusted local users from changing its layout. The reader rejects traversal, dotfiles and symlink escapes but canonical path checks depend on trusted parent directories. [Skills](using-pilot.md#skills) are instructions for every chat. A command that runs on **This machine** has the rights of the service user, so it can also write one.
 
 The store contains conversations and tool outputs in plaintext. Protect filesystem access and backups. Remote model providers receive the context submitted to their models. The local echo can exercise the UI and runtime without a network model call.
 

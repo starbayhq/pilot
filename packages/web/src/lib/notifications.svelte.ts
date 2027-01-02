@@ -2,7 +2,7 @@ import type { ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import { markLabels, type ChatWorkspace } from './chat-workspace.svelte';
 
 const key = 'pilot.notifications';
-// A phone suspends a page in the background, so Telegram has to reach its owner.
+// A phone suspends a page in the background, so a messenger has to reach its owner.
 const supported = 'Notification' in window && window.isSecureContext && !matchMedia('(pointer: coarse)').matches;
 
 /** Whether this browser shows a notification when a chat needs the owner. `undefined`: it can’t. */

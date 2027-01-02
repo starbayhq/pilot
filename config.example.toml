@@ -18,12 +18,6 @@ data_dir = "./data"
 # See docs/server.md#model-provider-extensions for a private gateway example.
 # model = "team/lab/chat"
 
-# Settings connects your own Telegram account without this section. For a routine channel, or to set the account here,
-# put PILOT_TELEGRAM_BOT_TOKEN in the server environment.
-# [telegram]
-# routine_channel = "@my_channel"  # Post routine outcomes here. A numeric channel ID also works.
-# dm_user_id = 123456789  # Accept DMs only from this Telegram user and send them alerts. Independent of the channel.
-
 [runtime]
 max_concurrent_runs = 2
 # A project gives a reply 200 turns and 40 minutes. Without one it gets 20 minutes

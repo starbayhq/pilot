@@ -6,6 +6,8 @@ import { readSearchMetadata } from './search-metadata.ts';
 import { isEmptyReply } from './view.ts';
 
 export interface DeliveryTarget<Message> {
+  /** The service, such as “Telegram”. */
+  readonly name?: string;
   /** Nothing while nobody is connected. */
   readonly destination: string | undefined;
   /** Return a delay only when the service is known not to have accepted the message. */
@@ -78,7 +80,7 @@ export function deliveryTask<Input extends { destination: string }, Message exte
           message = await prepare(tx, task.input, receipt, checkpoint.run, readyAt);
         }, ctx);
         if (message === undefined || !target) return;
-        // Telegram provides no idempotency key. A crash after this marker must not repeat a possibly accepted POST.
+        // A messenger may have no idempotency key. A crash after this marker must not repeat a possibly accepted POST.
         await runtime.memo(key, true, ctx);
         // Nothing may come between this and `send`.
         if (target.destination !== task.input.destination) return runtime.commit(cancel, ctx);

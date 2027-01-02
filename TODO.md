@@ -24,7 +24,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Make Discourse an add-on.** You enter the forum address, choose what Pilot may do and sign in on the forum. Any add-on can now offer a sign-in. The program for forums without their own MCP server is gone. [Guide](docs/server.md#connect-a-discourse-forum)
 
-- [ ] **Then Telegram and routines.**
+- [x] **Make Telegram an add-on.** You connect your bot and choose a channel for routines under its switch, without a configuration file. Any add-on can now be a [messenger](docs/add-ons.md#a-messenger), such as one for Slack or ntfy. [Guide](docs/server.md#connect-telegram)
+
+- [ ] **Then routines.**
 
 - [ ] **Remove `extensions.modules`.** Add-ons have to supply models first.
 
