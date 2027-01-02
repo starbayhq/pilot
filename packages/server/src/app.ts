@@ -385,7 +385,12 @@ export function createApp(options: {
     const { title } = await body(c, projectCopy);
     return c.json(await runtime.copyFolder(c.req.param('name'), title), 201);
   });
-  api.put('/settings/workspace/folders/:name/setup', async c => c.json(await runtime.setFolderSetup(c.req.param('name'), (await body(c, copySetup)).command)));
+  api.put('/settings/workspace/folders/:name/setup', async c => {
+    const { command } = await body(c, copySetup);
+    // It runs in every new copy without asking.
+    confirm?.(c, 'workspace');
+    return c.json(await runtime.setFolderSetup(c.req.param('name'), command));
+  });
   api.post('/settings/workspace/folders/:name/move', async c => c.json(await runtime.moveFolder(c.req.param('name'))));
   api.delete('/settings/workspace/folders/:name', async c => c.json(await runtime.removeFolder(c.req.param('name'))));
   api.put('/settings/assistant-name', async c => {

@@ -38,6 +38,11 @@
     if (!defaultLocation || !enabled.includes(defaultLocation)) defaultLocation = enabled[0] ?? null;
     feedback = undefined;
   }
+  async function confirmed() {
+    return !passkeyMode || await confirmPasskey({ workspace: true }, () => !!heading?.isConnected).catch(error => {
+      if (!handleUnauthorized(error)) feedback = { role: 'alert', text: passkeyError(error) };
+    }) && !!heading?.isConnected;
+  }
   async function sync(method: 'GET' | 'PUT' = 'GET') {
     if (busy) return;
     const trigger = document.activeElement;
@@ -47,12 +52,7 @@
       ? { revision: saved.revision, enabled, defaultLocation, ...(changedYolo && { defaultYolo }) }
       : undefined;
     try {
-      if (passkeyMode && changes?.enabled.includes('local') && !saved?.enabled.includes('local')) {
-        const confirmed = await confirmPasskey({ workspace: true }, () => !!heading?.isConnected).catch(error => {
-          if (!handleUnauthorized(error)) feedback = { role: 'alert', text: passkeyError(error) };
-        });
-        if (!confirmed || !heading?.isConnected) return;
-      }
+      if (changes?.enabled.includes('local') && !saved?.enabled.includes('local') && !await confirmed()) return;
       saved = await api<WorkspaceSettings>('settings/workspace', method, changes);
       if (changes) {
         await changed();
@@ -99,6 +99,7 @@
     busy = true;
     feedback = undefined;
     try {
+      if (!await confirmed()) return;
       folders = (await api<WorkspaceSettings>(`settings/workspace/folders/${encodeURIComponent(name)}/setup`, 'PUT', { command })).folders ?? [];
       feedback = { role: 'status', text: command.trim() ? `Each new copy of ${name} runs this command.` : `New copies of ${name} run no command.` };
       await changed();
