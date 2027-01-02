@@ -87,9 +87,9 @@ If Pilot made one short text file and it’s the only file listed, you can read 
 
 In a project chat, **Open a project file…** at the top finds any other file of the project by name and shows it beside the chat, up to 512 KiB. It leaves out hidden files and those that Git ignores. To point the agent to a file instead, type `@` and part of its name in your message. Only the path goes along. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/lib/mentions.ts" />
 
-With [Logbook connected](/handbook/mcp-tools/#connect-logbook), **Notes in Logbook** shows each note’s last save in this chat, or the last read if Pilot only read it. **Look further back** can uncover earlier saves. Notes from delegated tasks stay out of the list. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/core/src/contracts.ts" />
+With [Logbook connected](/handbook/mcp-tools/#connect-logbook), **Notes in Logbook** shows each note’s last save in this chat, or the last read if Pilot only read it. **Look further back** can uncover earlier saves. Notes from delegated tasks stay out of the list. <Source file="addons/logbook/server.mjs" /> <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/core/src/contracts.ts" />
 
-**Sources** lists links cited in the messages you’ve loaded and topics Pilot read through a Discourse forum’s own MCP server. **Show in chat** takes you to each answer that cited it. Choose **Look for older sources** to search further back. <Source file="packages/web/src/lib/SideFiles.svelte" />
+**Sources** lists links cited in the messages you’ve loaded and topics Pilot read on a forum connected with the Discourse add-on. **Show in chat** takes you to each answer that cited it. Choose **Look for older sources** to search further back. <Source file="packages/web/src/lib/SideFiles.svelte" />
 
 ## A PDF is uploaded before the message is sent
 

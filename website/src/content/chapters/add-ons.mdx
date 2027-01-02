@@ -38,6 +38,7 @@ You want Pilot to keep going until every test passes. You want a button that tur
 <Learn>
 
 - Turn on Goal and see what an add-on changes.
+- Turn off what you don’t use, and see how much shorter each request gets.
 - Ask Pilot to make an add-on and read its files before they run.
 - Add one from a Git address or a file, and share your own.
 - Decide whom to trust with one.
@@ -50,14 +51,14 @@ An <Term id="add-on">add-on</Term> adds something to Pilot while it runs. You do
 
 | Part | What it brings | Code? |
 | --- | --- | --- |
-| `server.mjs` | Tools and instructions for the model, hooks around its work, and answers for its own page part | Yes |
-| `web.js` | Commands, buttons, a side panel and other controls for the page | Yes |
+| `server.mjs` | Tools and instructions for the model, hooks around its work, more models, and a way to reach you, such as Telegram | Yes |
+| `web.js` | Commands, buttons, a side panel, fonts and other [changes to the page](/handbook/extending-the-ui/) | Yes |
 | `skills/` | [Skills](/handbook/agent-and-models/#a-skill-teaches-one-kind-of-work), each for one kind of work | No |
 | `themes/` | Colors to choose under **Appearance** | No |
 
 <Callout type="key" title="Start small and add pieces">
 
-Some of Pilot’s own extras are built this way. **Notes** and **Palettes** are add-ons that are on when you install it, and **Goal** is one that waits for you. Turn off what you don’t use, turn on what you miss, and make the rest. <Source file="docs/adr-add-ons.md" />
+Pilot’s own extras are add-ons too. The welcome screen, the notebook and Telegram each have a switch. Turn off what you don’t use, turn on what you miss, and make the rest. <Source file="docs/adr-add-ons.md" />
 
 </Callout>
 
@@ -69,7 +70,27 @@ Some of Pilot’s own extras are built this way. **Notes** and **Palettes** are 
 
 Goal tells the model to note what has to be true and how to check it, then to work until that holds. If the model answers before it has reported the goal as finished, Pilot sends it back. The chat then shows “The goal is still open. Pilot keeps working.” That can happen up to ten times in one reply. **Stop** ends it at any time. A goal grants no permission, so commands still [ask as usual](/handbook/approvals-and-yolo/). <Source file="addons/goal/server.mjs" /> <Source file="addons/goal/web.js" />
 
-Goal, Notes and Palettes are on or off for everyone who uses this Pilot. The other switches under **Included with Pilot** belong to this browser only. [Extending the UI](/handbook/extending-the-ui/) explains those. <Source file="packages/web/src/lib/Addons.svelte" />
+## Turn off what you don’t use
+
+Ten extras are under **Included with Pilot**. A switch counts for everyone who uses this Pilot, in every browser. What you saved with an add-on stays when you turn it off. <Source file="packages/server/src/addon-files.ts" />
+
+| Add-on | What it brings | At first |
+| --- | --- | --- |
+| [Eclipse](/handbook/extending-the-ui/) | The welcome screen, fonts, accents and text sizes | On |
+| Hidden keys | Hides keys and passwords that it finds in files and command output from the model | On |
+| [Notes](/handbook/extending-the-ui/) | A notebook beside the chat | On |
+| Palettes | Nine color themes | On |
+| Prompt starters | The **Starters** menu in a new chat | On |
+| Goal | Keeps working until your goal is met | Off |
+| [Model servers](/handbook/agent-and-models/) | Models that run on your own computer or behind your company’s gateway | Off |
+| [Discourse](/handbook/mcp-tools/) and [Logbook](/handbook/mcp-tools/) | Your forums and your Logbook, for Pilot to search and read | Off |
+| [Telegram](/handbook/telegram/) | Messages from your own bot when a task has ended or needs you | Off |
+
+Some have a form below the switch. Model servers asks for an address there, and Telegram for the token of your bot. <Source file="packages/web/src/lib/Addons.svelte" />
+
+**What the model can do** has nine more switches, for features that are built into Pilot: Delegated tasks, Questions, Plans, Routines, Skills, Web search, Web previews, Computer health and Other chats. The model reads the description of every tool with every message. The number beside a switch says about how many tokens that costs. A new chat without a project starts with about 3,200 tokens of Pilot’s own tools and instructions, and with everything off it is about 800. <Source file="docs/add-ons.md" />
+
+Turning a feature off deletes nothing. Your routines wait, and Pilot catches up when you turn them on again. Delegated tasks that are running finish. <Source file="docs/add-ons.md" />
 
 ## Ask Pilot to make one
 
@@ -81,7 +102,7 @@ Pilot then asks **Add the add-on Standup?** and shows its description and every 
   <Walkthrough id="made-in-chat" title="Making an add-on in a chat" {...madeInChat} />
 </Figure>
 
-To change it, say so in a chat, such as “Add a weekly summary to Standup”. The card then shows only the files that change. You can change Goal or Palettes the same way. That makes a copy of your own, which Pilot’s updates leave alone. A chat can’t change Notes, because its panel is built into Pilot. <Source file="packages/server/src/addon-tools.ts" />
+To change it, say so in a chat, such as “Add a weekly summary to Standup”. The card then shows only the files that change. You can change Goal or the prompts in Prompt starters the same way. That makes a copy of your own, which Pilot’s updates leave alone. Remove the copy to get Pilot’s back. Eclipse, Notes and the features under **What the model can do** are partly built into Pilot, so a chat can’t change those. <Source file="packages/server/src/addon-tools.ts" />
 
 <Callout type="try" title="Begin with something you can see">
 
@@ -91,7 +112,7 @@ Enter `/add-on` and ask for “a command /today that puts today’s date into my
 
 <DeepDive title="How a running Pilot loads one">
 
-`openAddons()` runs at startup, after the modules from `config.toml`. It reads `addons/addons.json` in the data directory and loads each add-on that is on. Afterwards it watches that file. A change from a chat, from Settings or from the terminal command leads to the same function, `sync()`, which compares the list with what is running. <Source file="packages/server/src/addons.ts" />
+`openAddons()` runs at startup. It reads `addons/addons.json` in the data directory and loads each add-on that is on. Afterwards it watches that file. A change from a chat, from Settings or from the terminal command leads to the same function, `sync()`, which compares the list with what is running. <Source file="packages/server/src/addons.ts" />
 
 Node keeps every module it has imported. A second import of the same path would return the old code, so the address of each import ends with the version: <Source file="packages/server/src/addons.ts" />
 
@@ -103,7 +124,9 @@ Pilot puts the add-on’s ID in front of each tool name. The model sees the `sta
 
 Pi keeps an extension as long as chats have it selected. When you turn an add-on off, Pilot therefore puts an empty one in its place, which gives those chats nothing. <Source file="packages/server/src/addons.ts" />
 
-In the page, `pageModules()` imports `web.js` from an address that holds the version. The file exports plain functions. Each gets an empty element and a `context` with the draft, the open chat and `request()`, which calls the add-on’s own server part. `pageExtension()` wraps them as a [UI extension](/handbook/extending-the-ui/), so they appear in the same places as Pilot’s own. <Source file="packages/web/src/lib/addon-page.ts" />
+The switches of Pilot’s built-in features use the same list, but there is no code to load. Each such add-on holds only an `addon.json` with `"builtIn": true`. When Pilot puts together the tools for a chat, it leaves out the features whose add-on is off. <Source file="packages/server/src/host.ts" /> <Source file="docs/adr-add-ons.md" />
+
+`web.js` takes another way, through the browser. [Extending the UI](/handbook/extending-the-ui/#a-page-part-arrives-after-you-sign-in) follows it. <Source file="packages/web/src/lib/addon-page.ts" />
 
 An add-on that fails to load stops neither Pilot nor the others. Settings shows the error beside it. Node also remembers a failed import, so the same files need a restart or a new version. <Source file="packages/server/src/addons.ts" />
 
@@ -123,6 +146,8 @@ Goal can send the model back to work because it has a *hook*, a function that Pi
 
 `pi` comes from Pilot as an argument. Pi recognizes its hooks and documents by identity, which means by being the very same object in memory. A released Pilot has Pi built into it. An add-on that brought its own copy would hand over objects that this Pi has never seen, and its hook would silently do nothing. <Source file="packages/server/src/addons.ts" />
 
+Hidden keys uses the other side of a tool call. Its `afterTool` replaces each key it recognizes before the model sees the result. <Source file="addons/hidden-keys/server.mjs" />
+
 `piFor()` passes `hook`, `GenerationTask`, `ToolTask`, `CompactionTask` and `LiveDoc` from Pi Durable. Two helpers are Pilot’s own. `chatState()` saves something with a chat, together with its messages. `notice()` writes a follow-up for the model that the chat shows as a notice. <Source file="packages/server/src/addons.ts" />
 
 </DeepDive>
@@ -131,7 +156,7 @@ Goal can send the model back to work because it has a *hook*, a function that Pi
 
 In **Settings → Add-ons**, enter the repository’s `https://` address under **Add from a Git address** and choose **Look at it**. Put `#` and a tag or a branch after the address to get that one. If somebody sent you a `.tar.gz` file, choose **Add from a file**. Pilot reads the files, runs none of them and lists the parts inside. Choose **Add** if you trust where it comes from. <Source file="packages/web/src/lib/Addons.svelte" /> <Source file="packages/server/src/addon-routes.ts" />
 
-What you added stays as it is, even if the author changes the repository. **Update** gets the current files and asks again. **Turn off** keeps the add-on for later. **Remove** deletes its files and leaves what it has saved in the [data directory](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory). <Source file="packages/server/src/addon-files.ts" />
+What you added stays as it is, even if the author changes the repository. **Update** gets the current files and asks again. If you sign in with a passkey, Pilot asks for it before it runs new code. **Turn off** keeps the add-on for later. **Remove** deletes its files and leaves what it has saved in the [data directory](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory). <Source file="packages/server/src/addon-files.ts" />
 
 <DeepDive title="A version is a hash of the files">
 
@@ -146,7 +171,7 @@ The files of a version go to `addons/<id>/<version>/`. Pilot writes them to a te
 
 The hash also ties your answer to what you saw. Settings sends the version it showed you, and Pilot adds nothing else. When a chat changes an add-on, the model has to name the version it read. If there is another one by then, Pilot refuses. <Source file="packages/server/src/addon-routes.ts" /> <Source file="packages/server/src/addon-tools.ts" />
 
-Goal, Notes and Palettes run from Pilot’s own folder and change when you update Pilot. If you add one with the same ID, yours takes its place. <Source file="packages/server/src/addon-files.ts" />
+The ones that come with Pilot run from its own `addons/` folder and change when you update Pilot. If you add one with the same ID, yours takes its place. <Source file="packages/server/src/addon-files.ts" />
 
 </DeepDive>
 
@@ -154,7 +179,7 @@ Goal, Notes and Palettes run from Pilot’s own folder and change when you updat
 
 Choose **Download** beside your add-on. The file holds the whole folder, and a colleague adds it with **Add from a file**. For more than a few people, put the folder in a Git repository with `addon.json` at the top. They add its address and get your changes with **Update**. <Source file="packages/web/src/lib/Addons.svelte" />
 
-Never write a key or a password into the files. An add-on that needs one should ask for it in its own panel and keep it in its private data folder, which a download leaves out. <Source file="docs/add-ons.md" />
+Never write a key or a password into the files. An add-on that needs one should ask for it in a form and keep it in its private data folder, which a download leaves out. <Source file="docs/add-ons.md" />
 
 If your team only needs to share how it works, an add-on with nothing but `skills/` is the simplest kind. It contains no code for anyone to check. <Source file="docs/add-ons.md" />
 
@@ -166,7 +191,7 @@ To write one in your own editor, follow [Pilot’s guide to add-ons](https://git
 
 ## Make a theme
 
-A theme is a list of ten colors. Ask for one in a chat, such as “Make me a dark theme like a forest at night”, or write the file yourself. It appears under **Appearance** in the header, with the light or the dark themes. <Source file="packages/server/src/addon-files.ts" /> <Source file="packages/web/src/lib/AppearancePicker.svelte" />
+A theme is a list of ten colors. Ask for one in a chat, such as “Make me a dark theme like a forest at night”, or write the file yourself. It appears under **Appearance** in the header, as a **Light theme** or a **Dark theme**. <Source file="packages/server/src/addon-files.ts" /> <Source file="packages/web/src/lib/AppearancePicker.svelte" />
 
 ```json title="Example · themes/night-forest.json"
 {
@@ -180,7 +205,7 @@ A theme is a list of ten colors. Ask for one in a chat, such as “Make me a dar
 }
 ```
 
-Links and the main buttons have the color `accent`, so pick one that is easy to read on `background`. You can also set `selection`, `surface` for boxes and `sidebar`. A theme can’t change fonts or the layout. <Source file="docs/add-ons.md" />
+Links and the main buttons have the color `accent`, so pick one that is easy to read on `background`. You can also set `selection`, `surface` for boxes and `sidebar`. A theme only has colors. For [fonts and the layout](/handbook/extending-the-ui/#fonts-and-layout-are-styles-you-add-and-remove), an add-on needs a `web.js`. <Source file="docs/add-ons.md" />
 
 <DeepDive title="How a theme becomes CSS">
 
@@ -195,8 +220,6 @@ It also picks the text color for colored buttons. If the background has enough c
 
 Why not let authors write CSS? A style sheet can load files from another server, cover the page or hide what Pilot asks before it runs something. A list of colors can do none of that. <Source file="docs/adr-add-ons.md" />
 
-Themes arrive after you sign in. The browser keeps the finished styles in its local storage, and a small script applies them at the start of your next visit, before the app runs. If you turn off an add-on whose theme you use, the page falls back to the default and remembers your choice. <Source file="packages/web/src/appearance-init.js" />
-
 </DeepDive>
 
 ## Decide whom to trust
@@ -209,19 +232,19 @@ Themes arrive after you sign in. The browser keeps the finished styles in its lo
 
 Add code that you have read, or whose author you would also let use your computer. That counts for an add-on that Pilot wrote too. A web page or a file it read during the work can have influenced what it wrote. Look for requests to addresses you don’t know and for files outside the add-on’s own folder. If a card shows more than you can judge, choose **Deny** and ask for a smaller version.
 
-An add-on without code carries less risk. A theme changes colors. A skill is text that the model follows like your own words, with the tools and approvals the chat already has, so read it once. [The security model](/handbook/the-security-model/#local-extension-code-runs-with-the-applications-privileges) compares this with other kinds of extensions.
+An add-on without code carries less risk. A theme changes colors. A skill is text that the model follows like your own words, with the tools and approvals the chat already has, so read it once. [The security model](/handbook/the-security-model/#local-extension-code-runs-with-the-applications-privileges) compares this with the rest of what Pilot runs.
 
 <Aside>
 
-If other people sign in to your Pilot, `pilot.add-ons` under `extensions.disabled` stops chats and Settings from changing add-ons. The switches of Goal, Notes and Palettes are locked too. Add-ons that are on keep working. <Source file="packages/server/src/app.ts" />
+If other people sign in to your Pilot, put `pilot.add-ons` under `extensions.disabled` in the [configuration](/handbook/configuration/). Chats and Settings then can’t change add-ons, and all switches are locked. Add-ons that are on keep working, and the command in the terminal still changes them. <Source file="packages/server/src/app.ts" />
 
 </Aside>
 
-An add-on can’t supply a model, and its page part can’t use Pilot’s own components. What happens between a tool’s description and its result, and when is a module in `config.toml` the better choice? [Tools and extensions](/handbook/tools-and-extensions/) follows one call from the model to the function that runs it.
+An add-on can give the model a tool. What happens between the description of that tool and its result, and who decides whether a call may run? [Tools and extensions](/handbook/tools-and-extensions/) follows one call from the model to the function that runs it.
 
 <Recap>
 
-- An add-on is a folder. Turn one on, ask for one with `/add-on`, or add one from a Git address or a file in **Settings → Add-ons**.
+- An add-on is a folder. Turn off what you don’t use, turn one on, ask for one with `/add-on`, or add one from a Git address or a file in **Settings → Add-ons**.
 - Pilot shows what is inside and asks before any of it runs. Chats get it with their next message.
 - Code in an add-on has all of Pilot’s access. Themes contain no code, and skills are instructions.
 

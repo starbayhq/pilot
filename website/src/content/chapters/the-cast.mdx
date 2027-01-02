@@ -111,7 +111,7 @@ The root `package.json` gives `pnpm build` two jobs. Side by side, Vite bundles 
 
 The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.7"` gives the exact version in the manifest itself. So does `pi-images`, which has version numbers of its own. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
 
-One of those entries, `pi-mcp`, lets the host talk to a program or web service through the <Term id="mcp">Model Context Protocol (MCP)</Term>. [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot can search a Discourse forum for you. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
+One of those entries, `pi-mcp`, lets the host talk to a program or web service through the <Term id="mcp">Model Context Protocol (MCP)</Term>. [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot can search a Discourse forum for you. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="addons/discourse/server.mjs" />
 
 The pins let you match what you’re reading to what Pilot imports. When you open an example from Pi, use the version pinned here. A newer example can describe a different interface. The catalog tells you the requested version and `pnpm-lock.yaml` records the resolved dependencies. The recovery tests use the installed harness through the same runtime that the app uses. <Source file="pnpm-lock.yaml" /> <Source file="tests/recovery-worker.ts" />
 

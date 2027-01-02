@@ -81,7 +81,7 @@ A fresh installation starts with **Local echo**. Type “The price list is ready
 
 The reply reads `Local echo: The price list is ready`. The host made that reply itself. You can check the connection and the saved history this way before you give Pilot a model account. <Source file="packages/core/src/models.ts" />
 
-For an answer in the model’s own words, choose **Connect ChatGPT** below the message box, or **Connect Grok** in **Settings → Account**. To use an API key for Claude, Gemini, DeepSeek, OpenRouter or Fireworks, or a paid OpenCode Go plan, open **Settings → Providers**. [The agent and its models](/handbook/agent-and-models/) compares them. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/ModelProviders.svelte" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+For an answer in the model’s own words, choose **Connect ChatGPT** below the message box, or **Connect Grok** in **Settings → Account**. To use an API key for OpenAI, Claude, Gemini, DeepSeek, OpenRouter or Fireworks, or a paid OpenCode Go plan, open **Settings → Providers**. To use models on a server of your own, such as Ollama, turn on **Model servers** in **Settings → Add-ons**. [The agent and its models](/handbook/agent-and-models/) compares them. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/ModelProviders.svelte" /> <Source file="addons/model-servers/addon.json" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
 <Callout type="key" title="What goes to a provider">
 
@@ -89,13 +89,13 @@ An online model receives your request and the material Pilot uses to answer it, 
 
 </Callout>
 
-On Eclipse’s welcome screen, select **Pilot** beside **name** to give your assistant a name. You can change it later under **Settings → Account**. <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+On Eclipse’s welcome screen, select **Pilot** beside **name** to give your assistant a name. You can change it later under **Settings → Account**. <Source file="packages/web/src/addons/eclipse/Home.svelte" />
 
 Choose **Show sidebar** beside **Appearance**. In **New chat** you can already open **Info** and **Notes**. Once Pilot works for you, follow a search in **Tasks**, find files and sources in **Files** or use **Ask** for a question about the reply so far. Approvals and questions from Pilot stay in the chat. [Using Pilot](/handbook/using-pilot/#open-the-right-sidebar) shows each tab. <Source file="packages/web/src/App.svelte" />
 
 Select a line of the reply. **Quote** puts it above your draft. **Save note** keeps it in the shared notebook. From another chat, open **Notes** in the right sidebar and follow the link back to the message. The notebook is one of the [add-ons](/handbook/add-ons/) that come with Pilot. <Source file="packages/web/src/lib/Selection.svelte" /> <Source file="packages/web/src/addons/notes/index.ts" />
 
-If you leave a task running, a [Telegram bot](/handbook/telegram/) of your own can tell you when the reply has ended or when a chat waits for you. Choose **Set up Telegram** in **Settings** to connect it. You can also send the bot a question. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
+If you leave a task running, a [Telegram bot](/handbook/telegram/) of your own can tell you when the reply has ended or when a chat waits for you. Turn on **Telegram** in **Settings → Add-ons** to connect it. You can also send the bot a question. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
 ## Pilot keeps running, and your other devices can open it
 

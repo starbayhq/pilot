@@ -14,7 +14,7 @@ export const ownership = [
       pilot: 'Serialized admission, retry checks, run deadlines and turn-budget policy, and the `pilot.chat` document. [Core runtime](/handbook/the-core-runtime/)' } },
   { label: 'Model access', tags: ['pi', 'pilot'],
     cells: { pi: 'Unified model requests and streaming events, provider catalogs, and OAuth support.',
-      pilot: 'Shared Markdown instructions, the models and API keys from **Settings**, and the sign-in relays for ChatGPT and Grok. [The agent and models](/handbook/agent-and-models/)' } },
+      pilot: 'Shared Markdown instructions, the models and API keys from **Settings**, models that an add-on brings, and the sign-in relays for ChatGPT and Grok. [The agent and models](/handbook/agent-and-models/)' } },
   { group: 'Tools and workspaces', label: 'A tool call', tags: ['pi', 'pilot'],
     cells: { pi: 'Tool definitions and calls, extensions, hooks, execution environments, and definitions for `read`, `edit` and `write`.',
       pilot: 'Checks for cancellation and approval, routes the call and applies file replacements in the selected project. [Tools and extensions](/handbook/tools-and-extensions/)' } },
@@ -47,7 +47,7 @@ export const ownership = [
       pilot: 'The HTTP API, event stream, workspace sign-in, and [Svelte workspace](/handbook/the-svelte-workspace/). [Live streams](/handbook/live-streams/)' } },
   { label: 'Running the application', tags: ['pilot'],
     cells: { pi: 'Schema builders and validation.',
-      pilot: '[Add-ons](/handbook/add-ons/), [page extensions](/handbook/extending-the-ui/), [TOML configuration](/handbook/configuration/), and the Linux [deployment recipe](/handbook/deployment/).' } }
+      pilot: '[Add-ons](/handbook/add-ons/) and their [page parts](/handbook/extending-the-ui/), [TOML configuration](/handbook/configuration/), and the Linux [deployment recipe](/handbook/deployment/).' } }
 ];
 
 export const chatRecords = {
@@ -138,7 +138,7 @@ Pilot also supplies the publishing tools. `pilot.web-artifacts` gives the model 
 
 An <Term id="extension">extension</Term> can be installed in the host’s <Term id="registry">registry</Term> while each chat still receives an explicit selection, or <Term id="grant">grant</Term>. Pi defaults to selecting installed extensions. Pilot starts with `extensions: []` and applies the host’s enabled capabilities through `grants()`. It filters project tools by the workspace binding and omits delegation and routine tools from children. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
-The default setup enables 16 extensions. What a model can call also depends on the chat. For example, when routines are available in a fresh chat, the model sees `create_routine` and `list_routines`. Saving the first routine makes the controls for editing and managing it available. OpenCode Go chats have neither scheduling nor delegation. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/routines.ts" />
+The default setup enables 16 built-in extensions. Nine switches in **Settings → Add-ons** turn features such as routines off. What a model can call also depends on the chat. For example, when routines are available in a fresh chat, the model sees `create_routine` and `list_routines`. Saving the first routine makes the controls for editing and managing it available. OpenCode Go chats have neither scheduling nor delegation. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/routines.ts" />
 
 When the resolved host selection includes `pilot.bash`, the host registers one `bash` tool even if all locations are off. The host routes calls by location, and core’s `grants()` leaves out project tools the run’s location cannot support. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -158,7 +158,7 @@ A <Term id="hook">hook</Term> can also change how generation works. Pi supplies 
 
 </Aside>
 
-Hosted search and `pilot.public-web` are defaults. The web extension tells Pilot to prefer the provider’s own tools for searching and opening pages. Either web route can work while Docker shell and file operations stay offline. <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/builtins.ts" />
+Hosted search and `pilot.public-web` are defaults, and the **Web search** switch turns both off. The web extension tells Pilot to prefer the provider’s own tools for searching and opening pages. Either web route can work while Docker shell and file operations stay offline. <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/builtins.ts" />
 
 <DeepDive title="Which tools get wrapped when the registry is built">
 
@@ -170,7 +170,7 @@ Pi calls `execute` again when a tool that parked inside `execute` wakes or a rep
 
 Core installs the definitions for questions, delegation, routines, direct messages, chat history and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s thinking level, any project binding and, unless the task names another one, its model. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
 
-The `pilot.direct-messages` extension registers a reply task. For private replies and routine posts, Core uses Pi to remember the state of delivery. Alerts are worked out from the chats themselves. The host supplies the function that makes the HTTPS request to Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/telegram.ts" />
+The `pilot.direct-messages` extension registers a reply task. For private replies and routine posts, Core uses Pi to remember the state of delivery. Alerts are worked out from the chats themselves. The host passes each message to the messenger of an add-on, such as Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/messengers.ts" />
 
 Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. They also ask the model once to finish a reply that came back without an answer or was cut off inside a tool call, and they send a job back to work while its check has not passed. An eligible top-level chat can offer **Resume response** after that final reply, an empty or cut-off one, a stop or any failed run. The button says **Try again** if the run left no text or tool result. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 

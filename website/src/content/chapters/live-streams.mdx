@@ -34,7 +34,7 @@ export const clockStream = (() => {
   };
   const result = {
     id: '18.0', role: 'tool', name: clock.name, callId: clock.callId,
-    text: '2026-12-01T08:00:00.000Z', timestamp: 1796112000000, failed: false
+    text: 'Tuesday, 2026-12-01T08:00:00+00:00[UTC]', timestamp: 1796112000000, failed: false
   };
   const completedCall = { role: 'tool', text: clock.name + ' · completed\n' + result.text };
   const resumed = {
@@ -118,7 +118,7 @@ Pilot is halfway through an answer when your laptop loses Wi-Fi. When the connec
 
 ## A new connection starts with the chat as it stands
 
-<Figure caption="An illustrative exchange using the example clock tool, with scripted timing and context numbers. Notice how the second connection starts with a snapshot even though the chat is still running. The simplified screen shows one clock activity changing from running to completed. The print view shows the complete frames." wide>
+<Figure caption="An illustrative exchange using Pilot’s clock tool, with scripted timing and context numbers. Notice how the second connection starts with a snapshot even though the chat is still running. The simplified screen shows one clock activity changing from running to completed. The print view shows the complete frames." wide>
   <StreamPlayer id="clock-stream" title="A clock check across a disconnect" frames={clockStream} />
 </Figure>
 
@@ -136,7 +136,7 @@ On the wire, the clock call, live slot, and saved result have separate fields. T
 
 <Aside>
 
-The player uses `current_time`, a tool defined in the repository’s example clock extension. It returns an ISO timestamp. <Source file="examples/tools/clock.mjs" />
+The player uses `current_time`, which comes with Pilot. It returns the weekday and the time in UTC or in a timezone the model asks for. <Source file="packages/server/src/clock.ts" />
 
 </Aside>
 

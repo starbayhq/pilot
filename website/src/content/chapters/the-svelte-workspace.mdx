@@ -26,14 +26,14 @@ export const workspace = {
     ] },
     { id: 'side', label: 'SidePanel', layer: 'browser', body: 'App chooses the available tabs. The right sidebar stays beside a wide chat and becomes a modal sheet on smaller screens.', children: [
       { id: 'changes', label: 'Changes', body: 'App hides this tab when the project has no Git repository. It shows the changes of this chat, of the last reply or since the last commit. Comment on lines, undo the last reply’s changes, commit or push.' },
-      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources, and opens files of the project. The tab appears once there is something in it.' },
+      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, sources and links from tools, such as Logbook notes. It also opens files of the project. The tab appears once there is something in it.' },
       { id: 'tasks', label: 'SideTasks', body: 'Shows the plan, delegated tasks and the steps of a reply. ToolGroup uses SearchActivity for web searches and ToolActivity for tool calls. DelegateTranscript shows a selected child.' },
       { id: 'ask', label: 'SideQuestion', body: 'Ask sends a question about the chat so far, including the reply in progress.' },
       { id: 'info', label: 'SessionDetails', body: 'Shows the chat’s routines, recorded summaries and usage in Info.' }
     ] },
     { id: 'panels', label: 'Screens and dialogs', layer: 'browser', body: 'App loads these components on demand. Each loader remembers its first import.', children: [
       { id: 'access', label: 'Access', body: 'The locked screen. ChatGPTLogin is a separate dialog for connecting the model account.' },
-      { id: 'settings', label: 'Settings', body: 'Account holds your name for the assistant, ChatGPT, Grok, Telegram, notifications, sign-in and updates. Providers, Workspace, Skills, MCP and Add-ons each load on first visit. Skills and MCP need the host extensions `pilot.skills` and `pilot.mcp`.' },
+      { id: 'settings', label: 'Settings', body: 'Account holds your name for the assistant, ChatGPT, Grok, notifications, sign-in and updates. Providers, Workspace, Skills, MCP and Add-ons each load on first visit. Skills and MCP need the host extensions `pilot.skills` and `pilot.mcp`.' },
       { id: 'routines', label: 'Routines', body: 'Manages routines for one chat or lists routines across chats.' }
     ] }
   ]
@@ -84,11 +84,10 @@ export const files = [
         { name: 'Composer.svelte', note: 'Send, steer and stop' },
         { name: 'Sidebar.svelte', note: 'Chat list, search and marks' },
         { name: 'SidePanel.svelte', note: 'Right sidebar and the tabs of add-ons' },
-        { name: 'workspace-extensions.svelte.ts', note: 'UI modules, add-ons and host capabilities' },
+        { name: 'workspace-extensions.svelte.ts', note: 'Page parts of add-ons and host capabilities' },
         { name: 'Selection.svelte', note: 'Actions for selected text' }
       ] },
-      { name: 'extensions/', kind: 'dir', note: 'Prompt Starters, Eclipse and the Discourse form' },
-      { name: 'addons/notes/', kind: 'dir', note: 'The page part of the Notes add-on' }
+      { name: 'addons/', kind: 'dir', note: 'The page parts of Eclipse and Notes' }
     ] },
     { name: 'public/', open: true, children: [
       { name: 'manifest.webmanifest', note: 'App name, scope and icons' },
@@ -127,7 +126,7 @@ You leave half a sentence in one chat and open another. When you return, `App.sv
 
 The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If one of them fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
 
-App imports startup extensions during initialization. On mount it requests `models`, `agent`, `conversations`, `providers/openai/status`, and `access` under `/api/v1/` at the build’s base path. Once they and the extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. Then it asks for `extensions`, the capabilities of the host, and `addons`. The page part of an [add-on](/handbook/add-ons/) can join a workspace that is already open. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
+App imports Eclipse and Notes during initialization if they were on at your last visit. On mount it requests `models`, `agent`, `conversations`, `providers/openai/status`, and `access` under `/api/v1/` at the build’s base path. Once all of that is ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. Then it asks for `extensions`, the capabilities of the host, and `addons`. The page part of any other [add-on](/handbook/add-ons/) joins the open workspace. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
 On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If you opened a sign-in link, App takes its code out of the address bar and signs in with it. Other startup failures offer **Retry connection**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
@@ -210,10 +209,9 @@ The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width,
 
 Pilot asks mobile browsers to resize the page when the keyboard opens. In a composer up to 38rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
+`appearance-init.js` applies `pilot.appearance` before Svelte starts. The first visit opens in Starship Dawn. Choose **System** to follow your device. With Eclipse on, **UI font** and **Chat font** both start with Instrument Sans. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/addons/eclipse/appearance/preferences.ts" />
 
-`appearance-init.js` applies `pilot.appearance` before Svelte starts. With Eclipse enabled the first visit opens in Starship Dawn. Choose **System** to follow your device. **UI font** and **Chat font** both start with Instrument Sans. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
-
-Under **Settings → Add-ons → Included with Pilot**, turning off Eclipse or Prompt starters sets `pilot.disabledExtension:<base>:<id>` to `1` in this browser and takes effect on reload. Turning on the Discourse or Logbook form sets `pilot.enabledExtension:<base>:<id>` to `1` immediately. Reversing either choice removes its key. An add-on such as Notes is on or off for the whole host. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/Addons.svelte" />
+The host saves which add-ons are on, so a switch in **Settings → Add-ons** counts in every browser. `pilot.addons` only remembers whether Eclipse and Notes were on at your last visit. They can then load with the page, before you sign in. <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/lib/Addons.svelte" />
 
 </DeepDive>
 
@@ -347,7 +345,7 @@ In browsers that can install Pilot, the manifest gives the app a name, icons, a 
 
 If the browser can’t reach the host when you open the installed app, the worker shows “Can’t reach Pilot” with a **Try again** link. This fallback applies only to a GET navigation to the exact launch URL. <Source file="packages/web/public/sw.js" />
 
-Where would you add a button that fills the message box? An [add-on](/handbook/add-ons/) can bring one to a running Pilot. [Extending the UI](/handbook/extending-the-ui/) follows the components that are part of the build.
+Where would you add a button that fills the message box? [Extending the UI](/handbook/extending-the-ui/) shows how an add-on brings one to a running Pilot.
 
 <Recap>
 

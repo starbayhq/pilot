@@ -12,7 +12,7 @@ export const checkout = [
         {name: 'index.ts', note: 'Runtime and message rules', body: 'Start at `createRuntime()` for startup and `submit()` for a send.'},
         {name: 'contracts.ts', note: 'Shared shapes and helpers', body: 'Look here for `ConversationSnapshot` or `messageLimit`.'},
         {name: 'chat.ts', note: 'Defines the saved chat record'},
-        {name: 'direct-messages.ts', note: 'Telegram chats, receipts and replies'},
+        {name: 'direct-messages.ts', note: 'Chats, receipts and replies for a messenger such as Telegram'},
         {name: 'jobs.ts', note: 'Rules for a job', body: '`job-retry.ts` tries again after a failure that passes, such as an overloaded provider.'},
         {name: 'unread.ts', note: 'Remembers which results you haven’t seen'},
         {name: 'view.ts', note: 'Turns saved state into views'}
@@ -22,12 +22,12 @@ export const checkout = [
     {name: 'server/', layer: 'server', note: 'HTTP and host adapters', children: [
       {name: 'src/', open: true, children: [
         {name: 'main.ts', note: 'Service entry point'},
-        {name: 'start.mjs', note: 'Selects how to load the host'},
+        {name: 'start.mjs', note: 'Runs a command such as service, or starts the host'},
         {name: 'host.ts', note: 'Opens the runtime and HTTP server'},
         {name: 'app.ts', note: 'Assembles the routes', body: 'Look here for message handlers and the route modules they sit beside.'},
         {name: 'request-guards.ts', note: 'Checks host, Origin, session and body size'},
         {name: 'provider-login.ts', note: 'ChatGPT sign-in and its routes'},
-        {name: 'telegram-connection.ts', note: 'Telegram setup routes and polling'},
+        {name: 'messengers.ts', note: 'Alerts and messages through add-ons such as Telegram'},
         {name: 'routine-routes.ts', note: 'Scheduling routes and their JSON schemas'},
         {name: 'conversation-events.ts', note: 'Snapshots, deltas and stream cleanup'},
         {name: 'config.ts', note: 'Reads operator settings'},
@@ -50,11 +50,9 @@ export const checkout = [
       {name: 'src/', open: true, children: [
         {name: 'main.ts', note: 'Mounts the app'},
         {name: 'App.svelte', note: 'Layout and dialogs', body: 'App creates ChatWorkspace. Follow send() and #select() in lib/chat-workspace.svelte.ts.'},
-        {name: 'addons/', children: [{name: 'notes/', kind: 'dir', note: 'The editor of the Notes add-on'}]},
-        {name: 'extensions/', note: 'Bundled UI extensions', children: [
-          {name: 'prompt-starters/', kind: 'dir', note: 'Editable prompts'},
-          {name: 'eclipse/', kind: 'dir', note: 'New chat panel, palettes and fonts'},
-          {name: 'discourse/', kind: 'dir', note: 'Forum setup form, loaded on demand'}
+        {name: 'addons/', note: 'Page parts that are built with Pilot', children: [
+          {name: 'eclipse/', kind: 'dir', note: 'New chat panel, fonts and layout'},
+          {name: 'notes/', kind: 'dir', note: 'The editor of the Notes add-on'}
         ]},
         {name: 'lib/', note: 'Components and client helpers', children: [
           {name: 'chat-workspace.svelte.ts', note: 'Selects chats and coordinates sends'},
@@ -63,7 +61,7 @@ export const checkout = [
           {name: 'SidePanel.svelte', note: 'The tabs and links on the right'},
           {name: 'Addons.svelte', note: 'The Settings → Add-ons panel'},
           {name: 'DeveloperWorkspace.svelte', note: 'The Settings → Workspace panel'},
-          {name: 'McpAdd.svelte', note: 'Logbook and the general MCP setup form'},
+          {name: 'McpAdd.svelte', note: 'The form for a new MCP server'},
           {name: 'workspace-choice.ts', note: 'Location options, remembered projects and Docker shell hint'}
         ]}
       ]},
@@ -73,7 +71,10 @@ export const checkout = [
   {name: 'addons/', note: 'Add-ons that come with Pilot', children: [
     {name: 'goal/', kind: 'dir', note: 'Works toward a goal over several replies'},
     {name: 'notes/', kind: 'dir', note: 'HTTP routes and SQLite storage for Notes'},
-    {name: 'palettes/', kind: 'dir', note: 'Color themes without code'}
+    {name: 'palettes/', kind: 'dir', note: 'Color themes without code'},
+    {name: 'prompt-starters/', kind: 'dir', note: 'Editable prompts below an empty message box'},
+    {name: 'routines/', kind: 'dir', note: 'The switch for a feature in core', body: 'Other features, such as plans and questions, have a folder like this too. It has only an `addon.json`.'},
+    {name: 'telegram/', kind: 'dir', note: 'The bot and its form in Settings'}
   ]},
   {name: 'agents/', kind: 'dir', note: 'The shared chat.md instructions'},
   {name: 'patches/', kind: 'dir', note: 'Changes to Pi Durable, Pi AI and Chord'},
@@ -81,13 +82,10 @@ export const checkout = [
   {name: 'branding/', kind: 'dir', note: 'Logo sources and the export script'},
   {name: 'docs/', kind: 'dir', note: 'Operator guides and decisions'},
   {name: 'deploy/', note: 'Deployment examples', children: [{name: 'linux/', kind: 'dir', note: 'Caddy and systemd files'}]},
-  {name: 'examples/', note: 'Code to read or adapt', children: [{name: 'tools/', children: [{name: 'clock.mjs', note: 'A host tool example'}]}]},
   {name: 'scripts/', note: 'Project utilities', children: [
     {name: 'first-start.mjs', note: 'Installs dependencies, builds Pilot and starts it'},
     {name: 'install.sh', note: 'What the install line runs'},
-    {name: 'release.ts', note: 'Packs the archive that people download'},
-    {name: 'telegram-id.mjs', note: 'Finds your Telegram user ID'},
-    {name: 'ui-extension.mjs', note: 'Manages external UI extensions'}
+    {name: 'release.ts', note: 'Packs the archive that people download'}
   ]},
   {name: 'tests/', note: 'Across package boundaries', children: [
     {name: 'browser/', kind: 'dir', note: 'Browser flows'},
@@ -194,7 +192,7 @@ The browser’s `apiPath()` prefixes routes with the build’s base URL and `api
 | A route accepting a request | `packages/server/src/app.ts`. Scheduling routes live in `routine-routes.ts` beside it |
 | Shared HTTP checks and event frames | `packages/server/src/request-guards.ts` and `conversation-events.ts` |
 | A rule for accepting a message | `packages/core/src/index.ts`, at `admission()` |
-| A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `receiveDirectMessage()` in `packages/core/src/direct-messages.ts` chooses the chat and saves the receipt and reply task. |
+| A question sent from [Telegram](/handbook/telegram/) | `addons/telegram/bot.mjs` receives the update. `receiveDirectMessage()` in `packages/core/src/direct-messages.ts` chooses the chat and saves the receipt and reply task. |
 | The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
 | The chat screen | `packages/web/src/App.svelte` assembles the right sidebar. Look in `lib/SidePanel.svelte` for tab navigation and `lib/SideTasks.svelte` for the calls behind a line of activity. |
 | A branch or Markdown export | `branch()` in `packages/core/src/index.ts` and `chatExport()` in `packages/core/src/chat-export.ts` |
@@ -224,9 +222,11 @@ Read `config.example.toml` for an example. Follow the fallback in `loadConfig()`
 
 </Aside>
 
-<DeepDive title="Why a host module can change which files run">
+<DeepDive title="What runs before the host">
 
-The server bundle starts in `start.mjs`. If the operator explicitly enables a configured host module, startup imports the source version of `host.ts`. A host module imports the installed Pi packages. Loading the host from source lets both use the same Pi registry for signals. A Pilot from the install line comes without the source, so there it asks you to make an [add-on](/handbook/add-ons/) instead. An add-on gets Pi from Pilot and runs in either. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/addons.ts" />
+The server bundle starts in `start.mjs`. It turns on Node’s compile cache when the cache folder belongs to you and nobody else can write to it. On a Mac, it leaves the cache off. Then it reads the settings and looks for a command. `addon`, `service` and `sign-in` do their work and exit. Without one of them, it imports `host.ts` and starts Pilot. <Source file="packages/server/src/start.mjs" />
+
+The build puts Pi inside the bundle. An [add-on](/handbook/add-ons/) stays outside, and hooks from a second copy of Pi would do nothing. So `addons.ts` hands it the parts of Pi that Pilot uses. <Source file="packages/server/vite.config.ts" /> <Source file="packages/server/src/addons.ts" />
 
 To find the three changesets Pilot applies to Pi at install time, look under `patchedDependencies` in `pnpm-workspace.yaml`. The files in `patches/` cover Pi Durable’s runtime, Pi AI’s requests and ChatGPT sign-in, and how deeply saved data can nest. [What Pi gives you](/handbook/what-pi-gives-you/) explains how they affect a chat. <Source file="pnpm-workspace.yaml" />
 
