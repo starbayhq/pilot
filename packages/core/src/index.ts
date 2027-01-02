@@ -1819,7 +1819,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           // A lost create reply may resolve to a chat another tab has already changed.
           const row = summary(conv.id, meta, agent, workspaceStatus(meta));
           if (meta.interactive !== undefined || row.workspaceUnavailable || target.model !== row.model
-            || target.thinkingLevel !== row.thinkingLevel || target.yolo !== !!row.yolo
+            || (target.thinkingLevel ?? providers.defaultThinkingLevel(target.model!) ?? null) !== row.thinkingLevel || target.yolo !== !!row.yolo
             || (target.offline !== undefined && target.offline !== !!row.offline)) {
             throw submissionConflict('The chat changed. Review it before sending again.');
           }

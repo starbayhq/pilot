@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
@@ -32,6 +33,14 @@ it('rejects stale settings without changing the model or title', async () => {
   await runtime.configure(id, { model: second, expectedModel: first });
   await expect(runtime.configure(id, { expectedModel: first, model: first, title: 'Stale' })).rejects.toMatchObject({ status: 409 });
   expect(await runtime.get(id)).toMatchObject({ title: 'Original', model: second });
+});
+
+it('starts a chat at the default thinking level when the first message leaves it open', async () => {
+  const { a } = providers();
+  a.setResponses([done()]);
+  const runtime = await open();
+  const { snapshot } = await runtime.submit({ model: first, thinkingLevel: null, yolo: false }, 'start', randomUUID());
+  expect(snapshot).toMatchObject({ model: first, thinkingLevel: 'medium' });
 });
 
 it('continues a finished child on the current provider and clears an old thinking level after restart', async () => {
