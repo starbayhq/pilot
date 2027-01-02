@@ -50,7 +50,9 @@ test('hands over a job, keeps at it until the check passes, and offers the chang
     await expect(start).toBeDisabled();
     await check.fill('npm test');
     await setup.getByRole('combobox', { name: 'Time limit' }).selectOption('12 hours');
+    await setup.getByRole('combobox', { name: 'Cost limit' }).selectOption('$5');
     await setup.getByRole('checkbox', { name: /without asking/ }).check();
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/job-setup.png' });
     await start.click();
 
     const line = page.locator('.job-line');
@@ -59,7 +61,8 @@ test('hands over a job, keeps at it until the check passes, and offers the chang
     await expect(page.getByText('The check has not passed yet. Pilot keeps working.')).toBeVisible();
     gate.resolve(run('fix'));
     await expect(page.getByText('Fixed the parser.')).toBeVisible();
-    await expect(line).toContainText('Job done · check passed');
+    await expect(line).toContainText('Job done · check passed · under a minute');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/job-done.png' });
     expect(calls).toEqual(['npm test', 'fix', 'npm test']);
     await line.getByRole('button', { name: 'Review changes' }).click();
     const panel = page.getByRole('tabpanel', { name: 'Changes' });
@@ -75,7 +78,8 @@ test('hands over a job, keeps at it until the check passes, and offers the chang
     await message.fill('/job');
     await message.press('Enter');
     await expect(check).toHaveValue('npm test');
-    await expect(setup.getByRole('combobox')).toHaveValue('720');
+    await expect(setup.getByRole('combobox', { name: 'Time limit' })).toHaveValue('720');
+    await expect(setup.getByRole('combobox', { name: 'Cost limit' })).toHaveValue('5');
     await expect(setup.getByRole('checkbox')).not.toBeChecked();
     await page.reload();
     await expect(check).toHaveValue('npm test');

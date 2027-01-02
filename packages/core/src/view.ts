@@ -426,7 +426,7 @@ export function snapshot(
       };
     }) }),
     ...(meta.plan && { plan: meta.plan }),
-    ...(job && { job: { check: job.check, until: meta.deadline, ...(job.yoloScope && { trusted: true as const }), ...(job.result && { result: job.result }),
+    ...(job && { job: { check: job.check, until: meta.deadline, ...(job.yoloScope && { trusted: true as const }), ...(job.result && { result: job.result, cost: job.cost, ms: job.ms, ...(job.budget?.spent && job.result !== 'passed' && { overBudget: true as const }) }),
       ...(job.retry?.at && !live.run && { retryAt: job.retry.at }) } }),
     partial: contentText(partial?.content ?? []),
     ...(searches?.length && { liveSearches: searches }),

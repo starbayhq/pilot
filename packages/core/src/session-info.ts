@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
-import { CompactionEntry, ResetEntry, UsageDoc, type Conversation, type EntryId, type EntryRecord, type UsageState } from '@earendil-works/pi-durable';
+import { CompactionEntry, ResetEntry, UsageDoc, type Conversation, type ConversationId, type EntryId, type EntryRecord, type Tx, type UsageState } from '@earendil-works/pi-durable';
 import { createCacheRebilledEstimate, type BillingLookup, type RecordedModel } from './cache-rebilled.ts';
 import { Chat } from './chat.ts';
 import type { SessionInfo } from './contracts.ts';
@@ -39,6 +39,13 @@ function usageTotals(usage: UsageState) {
     totals.cost += item.cost.total;
   }
   return totals;
+}
+
+/** What a chat and its delegated tasks have cost so far. */
+export async function chatCost(tx: Tx, id: ConversationId) {
+  const chats = [id, ...((await tx.doc(Chat, id)).delegations ?? []).map(task => task.child)];
+  const costs = await Promise.all(chats.map(async chat => usageTotals(await tx.doc(UsageDoc, chat)).cost));
+  return costs.reduce((sum, cost) => sum + cost);
 }
 
 function usageRow(item: UsageState['models'][string]) {

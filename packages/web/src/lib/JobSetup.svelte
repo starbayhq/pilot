@@ -2,12 +2,14 @@
   import { onMount } from 'svelte';
   import type { JobInput } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
-  import { jobLimits } from './jobs';
+  import { costLimits, jobLimits } from './jobs';
 
-  let { job, trusts, disabled, hint, copyOf, copy, update, separate, cancel }: {
+  let { job, trusts, priced, disabled, hint, copyOf, copy, update, separate, cancel }: {
     job: JobInput;
     /** The chat’s tools run without asking in any case. */
     trusts: boolean;
+    /** Pilot knows what the model costs. */
+    priced: boolean;
     disabled: boolean;
     hint?: string;
     /** The project, if this new chat can work in a copy of it. */
@@ -34,6 +36,14 @@
       {#each jobLimits as [minutes, label]}<option value={minutes}>{label}</option>{/each}
     </select></span>
   </label>
+  {#if priced}
+    <label class="limit">Cost limit
+      <span class="select-wrap"><select value={job.dollars ?? ''} onchange={event => update({ ...job, dollars: Number(event.currentTarget.value) || undefined })}>
+        <option value="">None</option>
+        {#each costLimits as dollars}<option value={dollars}>${dollars}</option>{/each}
+      </select></span>
+    </label>
+  {/if}
   {#if !trusts}
     <label class="trust"><input type="checkbox" checked={!!job.trusted} onchange={event => update({ ...job, trusted: event.currentTarget.checked || undefined })}/>
       Edit files and run commands without asking, until the job ends</label>

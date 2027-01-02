@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, type WorkspaceLocation, workspaceLocations } from '@starbayhq/pilot-core/contracts';
-import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, nullable, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
@@ -99,7 +99,7 @@ const copySetup = compileRequest(obj({ command: boundedText(0, 2000) }));
 const projectFolder = compileRequest(obj({ path: boundedText(1, 4096) }));
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const assistantName = compileRequest(obj({ assistantName: str() }));
-const job = opt(obj({ check: boundedText(1, 1000, true), minutes: int({ minimum: 1, maximum: 1440 }), trusted: opt(bool()) }));
+const job = opt(obj({ check: boundedText(1, 1000, true), minutes: int({ minimum: 1, maximum: 1440 }), trusted: opt(bool()), dollars: opt(num({ minimum: 0.01, maximum: 1000 })) }));
 const conversation = compileRequest(obj({
   ...conversationFields, autoTitle: opt(bool()), requestId: opt(uuid),
   firstMessage: opt(obj({ text: str(), timezone: opt(timezone), allowQuestions: opt(bool()), job }))

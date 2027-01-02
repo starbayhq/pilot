@@ -552,12 +552,17 @@ export type ChatCompaction = {
   taskId: string; trigger: CompactionTrigger; blocking: boolean; attempt: number; retry?: RetrySchedule;
 };
 /** A job for the next reply: the command that shows when it is done, the longest it may take, and whether it may act without asking. */
-export type JobInput = { check: string; minutes: number; trusted?: boolean };
+/** `dollars`: what the work may cost, where the price of the model is known. */
+export type JobInput = { check: string; minutes: number; trusted?: boolean; dollars?: number };
 /**
  * The job of the newest reply. `result` is absent while it works and after it was stopped or ran out of time. A job that is
  * `waiting` goes on when a background command ends. One with `retryAt` failed because of its provider and tries again then.
  */
-export type ChatJob = { check: string; trusted?: true; until: number; result?: 'passed' | 'open' | 'waiting'; retryAt?: number };
+export type ChatJob = { check: string; trusted?: true; until: number; result?: 'passed' | 'open' | 'waiting'; retryAt?: number;
+  /** With a result: what the job had cost by then, and how long it had taken. */
+  cost?: number; ms?: number;
+  /** It ended because of its cost limit. */
+  overBudget?: true };
 export interface ConversationSnapshot extends ConversationSummary {
   branchedFrom?: { id: string; messageId: string };
   contextWindow: { used: number; limit: number | null; source: 'reported' | 'estimated' };

@@ -37,7 +37,7 @@ import {
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
 import { chatExport } from './chat-export.ts';
-import { createSessionInfoReader } from './session-info.ts';
+import { chatCost, createSessionInfoReader } from './session-info.ts';
 import { createTranscriptIndex } from './transcript-search.ts';
 import { findArtifact } from './web-artifacts.ts';
 import { AdmissionBusy, RuntimeError } from './errors.ts';
@@ -1628,15 +1628,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       else delete meta.question;
       // This chat's summary can be older than the tool.
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
+      const cost = job || activeJob(meta)?.budget?.spent ? await chatCost(tx, conv.id) : 0;
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       // Telegram, which sends no request ID, delivers the reply there.
       if (draft.requestId) await expectResult(tx, conv.id, id);
       if (!resume && !continued) {
         meta.reply = id;
-        if (job) meta.job = { reply: id, check: job.check, limitMs: job.limitMs, ...(job.trusted && { yoloScope: projectScope(meta) }) };
+        if (job) meta.job = { reply: id, check: job.check, limitMs: job.limitMs, started: { at: clock.now(), cost },
+          ...(job.dollars && { budget: { dollars: job.dollars, until: cost + job.dollars } }), ...(job.trusted && { yoloScope: projectScope(meta) }) };
         else delete meta.job;
       } else if (activeJob(meta) && !retry) {
-        // It works again, for as long as at first.
+        // It works again, for as long as at first. So does its money, if that had run out.
+        const { budget } = meta.job!;
+        if (budget?.spent) meta.job!.budget = { dollars: budget.dollars, until: cost + budget.dollars };
         delete meta.job!.result;
         delete meta.job!.notices;
       }

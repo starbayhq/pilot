@@ -15,7 +15,7 @@ import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
 import { BackgroundJobEnd } from './background-jobs.ts';
-import { activeJob, continueJob, jobSection } from './jobs.ts';
+import { activeJob, continueJob, jobSection, overBudget } from './jobs.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
 import { routineTime, withRequestTime } from './request-time.ts';
@@ -329,7 +329,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           if (job) delete job.result;
           if (run?.turns === 0) delete chat.closeoutRun;
           // The same command again can wait for something or work through a list. Only the usual limit ends that.
-          const stuck = chat.closeoutRun || (rounds >= 10 && !shell);
+          const stuck = chat.closeoutRun || (rounds >= 10 && !shell) || await overBudget(tx, id);
           // Reserve a final answer while preserving one usable round for a one-round run.
           const available = maxTurns && run?.taskId === api.taskId ? stuck ? 0 : Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run && available !== undefined && available <= 0) chat.closeoutRun = run.taskId;
@@ -424,7 +424,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if (!job && (!notice || last)) return;
         const first = (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.first;
         if (first === undefined) return;
-        const open = job && await continueJob(harness(), api, first, last, awaitsJob, ctx);
+        const open = job && await continueJob(harness(), api, first, last, () => api.now(), awaitsJob, ctx);
         if (open) return { kind: 'continue', continue: [open] };
         if (!notice || last) return;
         // The saved request itself shows that this run has had one, so a crash cannot leave a record without the request.

@@ -26,7 +26,8 @@ function project(...replies: Reply[]) {
       if (command === 'slow') await waitForAbort(ctx.abortSignal);
       if (command === 'fix') fixed = true;
       if (command === 'break') fixed = false;
-      return { isError: command === check && !fixed, output: [{ type: 'text', text: 'Output.' }] };
+      return { isError: command === check && !fixed, output: [{ type: 'text', text: 'Output.' }],
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: .25 } } };
     }
   }), defineTool({
     name: 'read', description: 'Read a file.', parameters: obj({ path: str() }), replay: 'safe',
@@ -96,6 +97,22 @@ it('records how a job ended when Pilot asks for the final answer', async () => {
   expect(state.job).toMatchObject({ result: 'open' });
 });
 
+it('ends a job at its cost limit with an answer, and gives a resumed one as much again', async () => {
+  const { calls, requests, options } = project(run('look'), run('look again'), say('I ran out of money.'), run('fix'), run(check), say('Fixed.'));
+  const runtime = await open(options);
+  const { id } = await runtime.create({ yolo: true });
+  await runtime.submit(id, 'Fix the bug.', 'one', { job: { check, minutes: 60, dollars: .5 } });
+  const ended = await settled(runtime, id);
+  expect(calls).toEqual(['look', 'look again']);
+  expect(getCurrentTools(requests[2])).toEqual([]);
+  expect(ended.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'I ran out of money.' });
+  expect(ended.job).toMatchObject({ result: 'open', overBudget: true, cost: .5, ms: expect.any(Number) });
+  await runtime.resume(id, ended.resumableRunId!);
+  const state = await settled(runtime, id);
+  expect(state.job).toMatchObject({ result: 'passed', cost: 1 });
+  expect(state.job).not.toHaveProperty('overBudget');
+});
+
 it('goes on with a job after a restart', async () => {
   const { calls, options } = project(run('change'), say('Done.'), run('fix'), run(check), say('Fixed.'));
   let requests = 0;
@@ -153,7 +170,7 @@ it('asks again in a resumed job once the owner has turned approvals on', async (
   await runtime.configure(id, { yolo: false });
   await runtime.resume(id, stopped.resumableRunId!);
   await decide(runtime, id, true);
-  expect((await settled(runtime, id)).job).toEqual({ check, until: expect.any(Number), result: 'passed' });
+  expect((await settled(runtime, id)).job).toMatchObject({ check, until: expect.any(Number), result: 'passed' });
   expect(calls).toEqual(['slow', 'fix', check]);
 });
 

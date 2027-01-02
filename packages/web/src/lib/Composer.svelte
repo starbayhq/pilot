@@ -82,7 +82,7 @@
   let messageLength = $derived(prompt.length + fileLength + (prompt && fileLength ? 2 : 0));
   let tooLong = $derived(lengthWarning(messageLength));
   let responseStatus = $derived(current?.status === 'stopped' ? describeStoppedResponse(delegations) :
-    current?.status === 'idle' && current.resumableRunId && lastReply?.text && !lastReply.outputLimited
+    current?.status === 'idle' && current.resumableRunId && lastReply?.text && !lastReply.outputLimited && !current.job?.overBudget
       ? describeRunError('turn limit') :
     current?.status === 'failed' && !current.error ? 'Response failed' : '');
   // A run that reached its time limit failed with an error. A run the user stopped has none.
@@ -379,7 +379,7 @@
     <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !draft.job && !loadingFiles && !busy }]}
       onsubmit={event => { event.preventDefault(); void send(); }} onpointerdowncapture={startPress} onclickcapture={guardPress}>
       {#if draft.job && !pending?.preview}
-        <JobSetup job={draft.job} trusts={!!yolo} disabled={busy} hint={jobHint} copyOf={runtime.canCopy ? project : undefined} copy={draft.copy}
+        <JobSetup job={draft.job} trusts={!!yolo} priced={!activeModel?.billing} disabled={busy} hint={jobHint} copyOf={runtime.canCopy ? project : undefined} copy={draft.copy}
           separate={copy => runtime.updateDraft({ ...draft, copy })}
           update={job => runtime.updateDraft({ ...draft, job })} cancel={() => { runtime.updateDraft({ ...draft, job: undefined }); focus(); }}/>
       {/if}

@@ -1,9 +1,10 @@
 import type { Context } from '@earendil-works/chord/context';
-import { section, type Cursor, type EntryId, type Harness, type HookApi } from '@earendil-works/pi-durable';
+import { section, type ConversationId, type Cursor, type EntryId, type Harness, type HookApi, type Tx } from '@earendil-works/pi-durable';
 import { historyTool } from './chat-history.ts';
-import { Chat, type Metadata } from './chat.ts';
+import { Chat, delegateParentId, type Metadata } from './chat.ts';
 import { planTool, publicWebSearchTool, type JobInput } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
+import { chatCost } from './session-info.ts';
 import { noticeText, transcriptPageSize, type Notice } from './view.ts';
 import { projectReaders } from './workspace-approval.ts';
 
@@ -25,11 +26,19 @@ export function autoApproved(meta: Metadata) {
   return meta.yoloScope ?? (job?.result ? undefined : job?.yoloScope);
 }
 
-export function jobFrom({ check, minutes, trusted }: JobInput) {
+export function jobFrom({ check, minutes, trusted, dollars }: JobInput) {
   const command = check.trim();
   if (!command || command.length > 1000 || command.includes('\0')) throw new RuntimeError(400, 'Enter a command of up to 1,000 characters that shows when the job is done.');
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new RuntimeError(400, 'Choose a time limit of up to 24 hours.');
-  return { check: command, limitMs: minutes * 60_000, trusted: !!trusted };
+  if (dollars !== undefined && !(dollars > 0 && dollars <= 1000)) throw new RuntimeError(400, 'Choose a cost limit of up to $1,000.');
+  return { check: command, limitMs: minutes * 60_000, trusted: !!trusted, dollars };
+}
+
+/** Whether the job that this chat or delegated task works on has used up its money. */
+export async function overBudget(tx: Tx, id: ConversationId) {
+  const chat = await delegateParentId(tx, id) ?? id, budget = activeJob(await tx.doc(Chat, chat))?.budget;
+  if (!budget || await chatCost(tx, chat) < budget.until) return false;
+  return budget.spent = true;
 }
 
 /** Whether a call runs the owner's own command, as written and in the project folder. */
@@ -77,7 +86,7 @@ async function progress(job: { check: string }, first: EntryId, api: HookApi, ct
 }
 
 /** Sends the model back to work, or records how the job ended. `last`: this answer ends the reply in any case. */
-export async function continueJob(harness: Harness, api: HookApi, first: EntryId, last: boolean,
+export async function continueJob(harness: Harness, api: HookApi, first: EntryId, last: boolean, now: () => number,
   awaitsJob: (chat: string) => Promise<boolean>, ctx: Context): Promise<Notice | undefined> {
   const job = activeJob(await api.snapshot(Chat, api.conversationId, ctx));
   if (!job) return;
@@ -88,7 +97,12 @@ export async function continueJob(harness: Harness, api: HookApi, first: EntryId
     const current = activeJob(await tx.doc(Chat, api.conversationId));
     if (!current) return;
     if (goOn) current.notices = (current.notices ?? 0) + 1;
-    else current.result = state === 'passed' ? 'passed' : waiting ? 'waiting' : 'open';
+    else {
+      current.result = state === 'passed' ? 'passed' : waiting ? 'waiting' : 'open';
+      if (!current.started) return; // From an older version
+      current.cost = await chatCost(tx, api.conversationId) - current.started.cost;
+      current.ms = now() - current.started.at;
+    }
   }, ctx);
   if (goOn) return { type: 'text', notice: reminder, text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n'
     + 'The job is not done: the check has not succeeded since your last change. Continue the work and run exactly this with bash, without working_dir:\n' + job.check

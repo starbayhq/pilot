@@ -84,13 +84,13 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [x] **Ask for permission once, at the start.** The owner can let a job edit files and run commands without asking. This ends with the job.
 
-- [ ] **Limit what a job may cost.** The time limit is the only one so far.
+- [x] **Limit what a job may cost.** The limit counts delegated tasks, and the job ends with an answer. [How to use it](docs/using-pilot.md#jobs)
 
 - [x] **Work in a separate copy.** A job, or any new chat in an opened folder, can work in a Git worktree of its own. **Changes** moves the result over and deletes the copy. [How copies work](docs/using-pilot.md#work-in-a-separate-copy)
 
 - [x] **Get a new copy ready to run.** It lacks ignored files such as `node_modules` and `.env`. The owner can name a command for each folder, such as `pnpm install`, that runs in every new copy. [How copies work](docs/using-pilot.md#work-in-a-separate-copy)
 
-- [ ] **Show the result on one card.** A line above the message box shows whether the check passed and opens the changes, where **Undo** is. Still missing: what the job cost and how long it took.
+- [x] **Show the result in one place.** A line above the message box shows whether the check passed, how long the job took and what it cost, and opens the changes, where **Undo** is.
 
 - [x] **Continue when a usage limit resets.** A plan such as ChatGPT’s can run out in the middle of the night. The job then waits and goes on by itself, also after an outage. [How it works](docs/using-pilot.md#when-a-plan-runs-out-during-a-job)
 
