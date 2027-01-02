@@ -21,6 +21,7 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
     import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
     import { join } from 'node:path';
+    import timers from 'node:timers/promises';
     const directory = ${JSON.stringify(directory)}, working = ${JSON.stringify(join(directory, cwd))};
     function replace(path) {
       renameSync(path, path + '-before');
@@ -28,8 +29,11 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
       writeFileSync(join(working, 'marker'), 'replacement');
     }
     if (${JSON.stringify(operation)} === 'listProjects') {
-      const realpath = fs.realpath;
+      const { realpath, access } = fs, delay = timers.setTimeout, opened = Promise.withResolvers();
       fs.realpath = path => path === working ? new Promise(() => {}) : realpath(path);
+      // The time limit starts once the healthy folder is open, however long this machine takes for that.
+      fs.access = async (...args) => { await access(...args); if (args[0] === join(directory, 'site')) opened.resolve(); };
+      timers.setTimeout = async (...args) => { await opened.promise; return delay(...args); };
     } else if (${JSON.stringify(race)} === 'before-pin') {
       const realpath = fs.realpath;
       let matches = 0;

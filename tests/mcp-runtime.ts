@@ -1,6 +1,8 @@
 import { mkdtempDisposable } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import { afterEach, vi } from 'vitest';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 import { type McpServer } from '../packages/server/src/mcp-config.ts';
@@ -26,6 +28,14 @@ afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();
   vi.unstubAllEnvs();
 });
+
+/** Pilot checks arguments for half a second at most. A busy machine can hold up any check that long. */
+export function checkWithoutLimit() {
+  const run = vm.runInNewContext;
+  const use = (check: typeof run) => { vm.runInNewContext = check; syncBuiltinESMExports(); };
+  use((code, context) => run(code, context));
+  return { [Symbol.dispose]: () => use(run) };
+}
 
 export const limit = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
 

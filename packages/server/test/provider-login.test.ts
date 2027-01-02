@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { Server, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -48,8 +49,21 @@ async function fixture() {
     }
     throw new Error('Unexpected network call in OAuth fixture.');
   });
-  const loopbackFetch = globalThis.fetch;
+  const realFetch = globalThis.fetch;
   vi.stubGlobal('fetch', transport);
+  // Another test run or a Codex sign-in on this machine can hold Pi's fixed port, so its listener gets a free one.
+  let callbackServer: Server;
+  const listen = Server.prototype.listen;
+  const listening = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args: unknown[]) {
+    expect(args.slice(0, 2)).toEqual([1455, '127.0.0.1']);
+    callbackServer = this;
+    return Reflect.apply(listen, this, [0, ...args.slice(1)]);
+  });
+  const loopbackFetch = (url: URL, init?: RequestInit) => {
+    const address = new URL(url);
+    address.port = String((callbackServer.address() as AddressInfo).port);
+    return realFetch(address, init);
+  };
   const runtime = await createRuntime({ dataDir: dir });
   const app = createApp({ dataDir: dir, origin, runtime, token, shutdown: shutdown.signal });
   const request = (cookie: string, method: string, path: string, data?: unknown, from = origin) => app.request(api + path, {
@@ -60,6 +74,7 @@ async function fixture() {
     shutdown.abort();
     await app.closeProviderLogin();
     await runtime.close();
+    listening.mockRestore();
     vi.unstubAllGlobals();
     await rm(dir, { recursive: true, force: true });
   });
@@ -71,7 +86,7 @@ async function fixture() {
     const result = await request(owner, 'POST', provider + '/login', data);
     expect(result.status).toBe(202);
     const id = (await result.json()).attempt.id;
-    await vi.waitFor(async () => expect((await state()).attempt.status).toBe('ready'));
+    await vi.waitFor(async () => expect((await state()).attempt.status).toBe('ready'), 5000);
     const url = new URL((await state()).attempt.url);
     const path = provider + '/login/' + id;
     const send = (callback: string) => request(owner, 'POST', path + '/callback', { callback });

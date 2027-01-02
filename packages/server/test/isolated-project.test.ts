@@ -23,7 +23,10 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it('installs the enabled Docker tools behind the approval gate, which exempts reading and searching', async () => {
+it('installs the enabled Docker tools behind the approval gate, which exempts reading and searching', async ({ signal }) => {
+  // The rules have 1.5 seconds. A busy machine can need longer to start the worker that reads them.
+  const timeout = AbortSignal.timeout;
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => timeout(ms === 1500 ? 30_000 : ms));
   const project = await loadWorkspaceLocations({ dataDir: root, enabledExtensions, projectShell: { ...projectShell, allow_git_clone: true } });
   expect(project.workspaceApproval.locations.settings()).toMatchObject({ enabled: [], defaultLocation: null });
   expect(docker).not.toHaveBeenCalled();
@@ -62,7 +65,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
     await runtime.submit(id, 'Change the notes.', 'approval-gate');
     const asked: string[] = [];
     const decided = new Set<string>();
-    for await (const view of runtime.watch(id, AbortSignal.timeout(10_000))) {
+    for await (const view of runtime.watch(id, signal)) {
       for (const tool of view.liveTools) {
         if (!tool.approval || decided.has(tool.approval.taskId)) continue;
         decided.add(tool.approval.taskId);
@@ -106,14 +109,16 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       expect(await updated('off')).not.toContain('The rules of this project');
       // Bash has no network here. Without web access, a clone must not reach it either.
       offered = [];
-      await runtime.submit((await runtime.create({ offline: true })).id, 'Change the notes.', 'offline');
-      await vi.waitFor(() => expect(offered).toContain('bash'));
+      const offline = await runtime.create({ offline: true });
+      await runtime.submit(offline.id, 'Change the notes.', 'offline');
+      await approvalOrIdle(runtime, offline.id);
+      expect(offered).toContain('bash');
       expect(offered).not.toContain('git_clone');
       return;
     }
     throw new Error('The project run did not finish.');
   } finally { await runtime.close(); }
-});
+}, 60_000);
 
 it('searches and reads public documentation in an offline Docker chat with only the initial rules lookup', async () => {
   const enabled = [...enabledExtensions, 'pilot.public-web'];

@@ -108,7 +108,7 @@ esac`, { mode: 0o700 });
   // A failure in one chat ends the calls of the others.
   const other = await runtime.create({ project: 'app', yolo: true });
   const build = run(other.id, 'bash', { command: 'build' }, { failed: true });
-  await vi.waitFor(() => expect(existsSync(join(dataDir, 'building'))).toBe(true));
+  await vi.waitFor(() => expect(existsSync(join(dataDir, 'building'))).toBe(true), 5000);
   expect(await run(id, 'write', { path: 'note', content: 'saved' }, { failed: true })).toContain('before retrying');
   expect((await runtime.get(id)).workspaceUnavailable).toBe(true);
   expect(await build).toContain('before retrying');
@@ -219,7 +219,7 @@ localTest('returns the output of a command whose detached process keeps its outp
   expect(pid).toBeGreaterThan(1);
   expect((await runtime.get(id)).status).toBe('idle');
   expect(await run(id, 'bash', { command: 'kill -KILL $$' }, { failed: true })).toContain('exited with code 137');
-}, 30_000);
+}, 60_000);
 
 localTest('refuses an approved write when its file changed or appeared while the request waited, also across a restart', async () => {
   await open();
@@ -305,7 +305,7 @@ localTest('persists the YOLO default and applies it only when creating eligible 
   expect((await create({})).yolo).toBeUndefined();
   expect(await create(inherited)).toMatchObject({ id: auto.id, yolo: true });
   expect((await request('POST', '/conversations', { ...inherited, yolo: false })).status).toBe(409);
-});
+}, 60_000);
 
 localTest('starts new chats of a chosen project without web access, on every device and also when a create is retried', async () => {
   await open();
@@ -335,7 +335,7 @@ localTest('starts new chats of a chosen project without web access, on every dev
   // The first message goes to the chat that the user was shown, not to one with other access.
   const message = { ...secret, model: first.model, thinkingLevel: first.thinkingLevel, yolo: false, offline: false, requestId: inherited, firstMessage: { text: 'Hello' } };
   expect((await request('POST', '/conversations', message)).status).toBe(409);
-});
+}, 60_000);
 
 localTest('refuses an unreachable SSH location without saving it or redirecting a chat to a replaced local directory', async () => {
   await open();
@@ -355,9 +355,9 @@ localTest('refuses an unreachable SSH location without saving it or redirecting 
   expect((await save(['local'], 'local')).status).toBe(200);
   await runtime.create({ location: 'local', project: 'Example' });
   expect(await runtime.get(chat.id)).toMatchObject({ location: 'local', project: 'Example', workspaceUnavailable: true });
-}, 30_000);
+}, 60_000);
 
-localTest('keeps the local project bound after failure and stop, and revokes it when the directory changes', async () => {
+localTest('keeps the local project bound after failure and stop, and revokes it when the directory changes', async ({ signal }) => {
   await open();
   expect((await save(['local'], 'local')).status).toBe(200);
   const chat = await runtime.create({ project: 'Example', yolo: true });
@@ -368,7 +368,7 @@ localTest('keeps the local project bound after failure and stop, and revokes it 
   expect(timedOut).toContain('timed out after 1 second.');
 
   const observer = await runtime.create({ project: 'Example' });
-  const updates = runtime.watch(observer.id, AbortSignal.timeout(5000));
+  const updates = runtime.watch(observer.id, signal);
   expect((await updates.next()).value).toMatchObject({ id: observer.id });
   const lostProject = (async () => {
     for await (const state of updates) if (state.workspaceUnavailable) return state;
@@ -385,7 +385,7 @@ localTest('keeps the local project bound after failure and stop, and revokes it 
   expect(runtime.workspaceSettings!.locations.find(item => item.id === 'local')?.error).toContain('projects directory changed');
   expect((await save(['local'], 'local')).status).toBe(200);
   expect(await runtime.create({ project: 'After' })).toMatchObject({ location: 'local' });
-}, 30_000);
+}, 60_000);
 
 localTest('runs local project commands independently of the Pilot service build mode', async () => {
   vi.stubEnv('NODE_ENV', 'production');
@@ -399,7 +399,7 @@ localTest('runs local project commands independently of the Pilot service build 
     expect(output).toContain('unset\nproduction');
     expect(process.env.NODE_ENV).toBe('production');
   } finally { vi.unstubAllEnvs(); }
-});
+}, 60_000);
 
 localTest('passes only project settings to local foreground and background commands', async () => {
   const shared = { HOME: dataDir, LANG: 'C', XDG_RUNTIME_DIR: dataDir, DOCKER_HOST: 'unix://' + join(dataDir, 'docker.sock') };
@@ -419,7 +419,7 @@ localTest('passes only project settings to local foreground and background comma
     expect(JSON.parse(job.outputTail)).toEqual(shared);
     for (const name of privateNames) expect(process.env[name]).toBe('service-only');
   } finally { vi.unstubAllEnvs(); }
-}, 30_000);
+}, 60_000);
 
 localTest('disabling local execution terminates a running foreground process', async () => {
   await open();
@@ -431,7 +431,7 @@ localTest('disabling local execution terminates a running foreground process', a
   expect((await save([], null)).status).toBe(200);
   await settled(chat.id);
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' })), 5000);
-}, 30_000);
+}, 60_000);
 
 localTest('approves and starts a local job, then inspects and stops it from another chat after restart', async () => {
   await open();
@@ -470,7 +470,7 @@ localTest('approves and starts a local job, then inspects and stops it from anot
   expect(reply).toMatchObject(reply.stopRequested
     ? { id, final: false, verify: 'background_jobs' } : { id, state: 'stopped' });
   await waitForJob(second.id, id, { state: 'stopped', outputTail: 'building\n' });
-}, 30_000);
+}, 60_000);
 
 localTest('preserves the exit code and bounded tail of local jobs and enforces their lifetime', async () => {
   await open();
@@ -500,7 +500,7 @@ localTest('preserves the exit code and bounded tail of local jobs and enforces t
 
   const expired = JSON.parse(await run(chat, 'bash_background', { command: 'exec sleep 30', timeout: 1 }));
   await waitForJob(chat, expired.id, { state: 'timed-out' });
-}, 30_000);
+}, 60_000);
 
 // Requires a preloaded node:22-bookworm-slim image. Publish only to a random loopback port.
 const dockerTest = it.skipIf(!localSupported || process.env.PILOT_TEST_LOCAL_DOCKER !== '1');
@@ -609,4 +609,4 @@ localTest('switches an existing chat through the API and confines file tools to 
   expect(await run(id, 'grep', { path: 'example.txt', pattern: 'original', glob: '*.md' })).toBe('No matches.');
   expect(await run(id, 'find', { pattern: '*.txt' })).toBe('example.txt');
   expect(runtime.workspaceSettings?.defaultLocation).toBe('local');
-}, 30_000);
+}, 60_000);

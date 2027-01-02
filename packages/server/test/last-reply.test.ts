@@ -34,7 +34,7 @@ const shown = ({ files }: ProjectChanges) => files.map(({ path, lines }) => [pat
 const saved = async () => {
   expect(JSON.parse(await readFile(join(dataDir, 'changes', id, 'reply.json'), 'utf8')).after).toBeDefined();
 };
-const ended = () => vi.waitFor(saved, { timeout: 5000 });
+const ended = () => vi.waitFor(saved, { timeout: 20_000 });
 
 async function open() {
   runtime = await openWorkspace(dataDir);
@@ -89,7 +89,7 @@ localTest('shows only what the last reply changed, also by a command, and leaves
   await runtime.configure(id, { location: 'none', workspaceRevision: 0 });
   await runtime.configure(id, { location: 'local', project: 'site', workspaceRevision: 1 });
   expect(await runtime.projectChanges(id, 2, AbortSignal.timeout(8000), { view: 'chat' })).toMatchObject({ unavailable: true });
-}, 20_000);
+}, 60_000);
 
 localTest('keeps each patch with its file when a directory replaces a file or a patch is too large', async () => {
   await repository();
@@ -110,7 +110,7 @@ localTest('keeps each patch with its file when a directory replaces a file or a 
   await run(id, 'bash', { command: 'printf "%02100000d" 1 > two.txt; ln -s two.txt link; git add link' });
   await ended();
   expect(await reply()).toEqual({ files: [], omitted: true });
-}, 20_000);
+}, 60_000);
 
 localTest('detects edits with the same size and modification time as the staged file', async () => {
   await repository();
@@ -152,7 +152,7 @@ localTest('shows what changed since the chat first changed a file, across replie
   await run(id, 'edit', { path: 'one.txt', edits: [{ oldText: 'one', newText: 'other' }] });
   await ended();
   expect(shown(await chat())).toEqual([['one.txt', '-one', '+other']]);
-}, 20_000);
+}, 60_000);
 
 localTest('starts at the first change after approval, follows a running reply and says when a hidden file changed', async () => {
   await repository();
@@ -162,7 +162,7 @@ localTest('starts at the first change after approval, follows a running reply an
   expect(existsSync(join(dataDir, 'changes'))).toBe(false);
   await file('two.txt', 'typed while Pilot waited\n');
   await runtime.approveWorkspace(id, taskId, true, park);
-  await vi.waitFor(() => expect(existsSync(join(project, 'ignored/started'))).toBe(true), { timeout: 5000 });
+  await vi.waitFor(() => expect(existsSync(join(project, 'ignored/started'))).toBe(true), { timeout: 20_000 });
   const running = await reply();
   expect(shown(running)).toEqual([['one.txt', '-one', '+two']]);
   expect(running.omitted).toBe(true);
@@ -172,7 +172,7 @@ localTest('starts at the first change after approval, follows a running reply an
   const done = await reply();
   expect(shown(done)).toEqual([['one.txt', '-one', '+three']]);
   expect(done.omitted).toBe(true);
-}, 20_000);
+}, 60_000);
 
 localTest('runs the tool and says so when it cannot save the project first', async () => {
   await repository();
@@ -183,7 +183,7 @@ localTest('runs the tool and says so when it cannot save the project first', asy
   await rm(join(project, '.git'), { recursive: true });
   await run(id, 'bash', { command: 'echo two > one.txt' });
   expect(await reply()).toMatchObject({ files: [], noGit: true });
-}, 20_000);
+}, 60_000);
 
 localTest('includes a delegated command through completion and keeps late approvals out of newer replies', async () => {
   await repository();
@@ -192,7 +192,7 @@ localTest('includes a delegated command through completion and keeps late approv
     return (await runtime.get(id)).delegations!.at(-1)!.conversationId;
   };
   const first = await delegate('echo started > one.txt; until [ -e ignored ]; do sleep .05; done; echo finished > one.txt');
-  await vi.waitFor(async () => expect(await readFile(join(project, 'one.txt'), 'utf8')).toBe('started\n'), { timeout: 5000 });
+  await vi.waitFor(async () => expect(await readFile(join(project, 'one.txt'), 'utf8')).toBe('started\n'), { timeout: 20_000 });
   expect(shown(await reply())).toEqual([['one.txt', '-one', '+started']]);
   await file('ignored', '');
   await settled(first);
@@ -211,7 +211,7 @@ localTest('includes a delegated command through completion and keeps late approv
   await settled(second);
   expect(shown(await reply())).toEqual([['two.txt', '-two', '+new']]);
   expect(shown(await chat())).toEqual([['one.txt', '-one', '+late'], ['two.txt', '-two', '+new']]);
-}, 20_000);
+}, 60_000);
 
 localTest('undoes what the last reply did to files, and nothing else', async () => {
   await repository();
@@ -253,7 +253,7 @@ localTest('undoes what the last reply did to files, and nothing else', async () 
   expect(await reply()).toEqual({ files: [], omitted: false });
   // The next reply starts from here, and the whole chat shows only what is different from its start.
   expect(shown(await chat())).toEqual([['one.txt', '-one', '-mine', '+typed after the undo']]);
-}, 20_000);
+}, 60_000);
 
 localTest('finishes an undo that stopped halfway and refuses one that is out of date', async () => {
   await repository();
@@ -284,7 +284,7 @@ localTest('finishes an undo that stopped halfway and refuses one that is out of 
   await runtime.configure(id, { archived: true });
   await expect(runtime.undoReply(id, 0, seen)).rejects.toThrow('Restore this chat');
   expect(await read('one.txt')).toBe('again\n');
-}, 20_000);
+}, 60_000);
 
 localTest('keeps line endings, and leaves alone what it cannot bring back exactly', async () => {
   await repository();
@@ -317,7 +317,7 @@ localTest('keeps line endings, and leaves alone what it cannot bring back exactl
   await ended();
   await undo();
   expect([await read('windows.txt'), await read('unix.txt')]).toEqual(['a\r\n', 'a\n']);
-}, 20_000);
+}, 60_000);
 
 localTest('undoes swapped files and folders, but never follows a link or touches skipped files', async () => {
   await repository();
@@ -344,7 +344,7 @@ localTest('undoes swapped files and folders, but never follows a link or touches
   expect(await Promise.all(['one.txt', odd, 'two.txt/kept', '.env'].map(read))).toEqual(['one\n', 'odd\n', 'mine\n', 'KEY=2\n']);
   expect([await readdir(outside), await readFile(join(outside, 'linked.txt'), 'utf8')]).toEqual([['linked.txt'], 'new\n']);
   expect(['link', 'large'].map(name => existsSync(join(project, name)))).toEqual([true, true]);
-}, 20_000);
+}, 60_000);
 
 localTest('changes nothing when it cannot prepare every file, and waits for delegated work', async () => {
   await repository();
@@ -375,7 +375,7 @@ localTest('changes nothing when it cannot prepare every file, and waits for dele
   await ended();
   await undo();
   expect(await read('one.txt')).toBe('changed\n');
-}, 20_000);
+}, 60_000);
 
 localTest('offers the view through the API of a signed-in browser', async () => {
   await repository();
@@ -405,4 +405,4 @@ localTest('offers the view through the API of a signed-in browser', async () => 
   const zipped = await request(path, { headers });
   expect(zipped.headers.get('Content-Encoding')).toBe('gzip');
   expect(shown(JSON.parse(gunzipSync(await zipped.bytes()).toString()))).toEqual([['one.txt', '-one', '+' + large]]);
-}, 20_000);
+}, 60_000);

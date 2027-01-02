@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { createRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type ConversationSnapshot } from '@starbayhq/pilot-core';
 import { handoverIntro } from '@starbayhq/pilot-core/contracts';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { expect, it, vi } from 'vitest';
-import { approvalOrIdle, lastMessage, settled } from './faux.ts';
+import { approvalOrIdle, lastMessage, settled, waitForChat } from './faux.ts';
 import { loadConfig } from '../packages/server/src/config.ts';
 import { publicWebExtension } from '../packages/server/src/public-web.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
@@ -16,7 +16,7 @@ import * as privateFile from '../packages/server/src/private-file.ts';
 import { redBmp } from '../packages/server/test/image-fixtures.ts';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
-import { cleanup, discover, limit, open, picture } from './mcp-runtime.ts';
+import { checkWithoutLimit, cleanup, discover, limit, open, picture } from './mcp-runtime.ts';
 
 it('loads an explicitly configured mcp.* extension module without an MCP config', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
@@ -211,15 +211,12 @@ it.each(['parent', 'task', 'earlier chat', 'lookup first', 'page first', 'page b
     try {
       const { id } = await runtime.create({ yolo: true });
       await runtime.submit(id, user === 'earlier chat' ? handoverIntro + '\n\n> See ' + url : 'Check the guide.', 'guide');
-      const { chat, tool: { name, approval } } = await vi.waitUntil(async () => {
-        const { delegations = [], liveTools } = await runtime.get(id);
-        expect(reader).not.toHaveBeenCalled();
-        const [worker] = delegations;
-        const tool = user === 'parent' ? worker?.approvals?.[0] : liveTools.find(t => t.approval);
-        return tool && { chat: user === 'parent' ? worker.conversationId : id, tool };
-      }, 5000);
+      const pending = (s: ConversationSnapshot) => user === 'parent' ? s.delegations?.[0]?.approvals?.[0] : s.liveTools.find(t => t.approval);
+      const state = await waitForChat(runtime, id, s => !!pending(s));
+      const { name, approval } = pending(state)!, chat = user === 'parent' ? state.delegations![0].conversationId : id;
+      expect(reader).not.toHaveBeenCalled();
       expect((await runtime.get(chat)).yolo).toBe(true);
-      await expect.poll(() => server.calls).toHaveLength(user === 'earlier chat' || change ? 0 : 1);
+      await expect.poll(() => server.calls, { timeout: 5000 }).toHaveLength(user === 'earlier chat' || change ? 0 : 1);
       expect(name).toBe('read_url');
       expect(approval!.arguments).toContain(url);
       await runtime.approveWorkspace(chat, approval!.taskId, false, approval!.park);
@@ -450,6 +447,7 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
     expect(docs.tools![0]).toMatchObject({ description: half.toWellFormed(), parameters: gpt[0].parameters });
     // Anthropic refuses a field name such as `$filter`.
     expect(claude).toEqual([expect.objectContaining({ name: modelTool, input_schema: gpt[0].parameters })]);
+    using _unlimited = checkWithoutLimit();
     const prepare = extensions[0].tools![0].prepareArguments!;
     expect(prepare({ topic: 'all', id: '7' })).toEqual({ topic: 'all', id: 7 });
     for (const args of [{ topic: 'guide' }, { topic: '-', tags: [] }]) expect(() => prepare(args)).toThrow('Validation failed');
@@ -1092,11 +1090,23 @@ it('opens a fresh session just once after an expired session refuses a read', as
 });
 
 it('finishes the other read before reconnecting once for two expired requests', async () => {
-  // Waiting for the other read must not use up the time of the two that try again.
-  const server = await serveMcp({ responseDelay: method => method === 'tools/call' ? 400 : 0 });
+  const server = await serveMcp();
   cleanup.push(server.close);
-  const [extension] = await discover([{ name: 'docs', url: server.url + '/expire-reads', timeout: .75 }]);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/expire-reads', timeout: 30 }]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  cleanup.push(async () => { vi.useRealTimers(); });
   const topics = ['slow', 'a', 'b'];
+  // The slow read ends 20 seconds after the other two expired. Their next answers take 20 seconds each.
+  // Waiting for the other read must not use up the time of the two that try again.
+  const expired = Promise.withResolvers<void>(), connect = globalThis.fetch;
+  let answers = 0;
+  using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const response = await connect(url, init);
+    const topic = init?.body && JSON.parse(String(init.body)).params?.arguments?.topic;
+    if (topic === 'slow') await expired.promise;
+    else if (topic && ++answers > 1) { vi.advanceTimersByTime(20_000); expired.resolve(); }
+    return response;
+  });
   const replies = await Promise.all(topics.map(topic => extension.tools![0].execute({ topic }, { conversationId: 1 } as never, {} as never)));
   expect(replies.map(r => r.output)).toEqual(topics.map(topic => [{ type: 'text', text: 'Documentation: ' + topic }]));
   expect(server.requests.filter(r => r.method === 'initialize')).toHaveLength(2);
@@ -1221,7 +1231,7 @@ it.each([
     'the server returned a private credential. Check the server before trying again.'],
   ['repeats a key in an address', { content: [{ type: 'text', text: 'GET /v1?key=Zm9v%2BYmFy%2FcXV4Zm9vYmFycXV4Zm9vYmFycXV4%3D' }] },
     { headers: { 'X-Api-Key': 'Zm9v+YmFy/cXV4Zm9vYmFycXV4Zm9vYmFycXV4=' } }, 'the server returned a private credential. Check the server before trying again.'],
-  ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
+  ['gets lost after a possible change', { responseDelay: (method: string) => { if (method === 'tools/call') vi.advanceTimersByTime(30_000); return 0; }, annotations: {} }, {},
     'request timed out. Check the server or increase its "timeout" setting (in seconds). The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
     'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings.'],
@@ -1236,11 +1246,13 @@ it.each([
   cleanup.push(server.close);
   const mcp = await open([parseMcpServer('docs', { url: server.url + '/mcp', ...settings })]);
   await mcp.start();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  cleanup.push(async () => { vi.useRealTimers(); });
   await expect(mcp.extensions()[0].tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
   if ('callError' in fixture) expect(mcp.issues()).toEqual([]);
 });
 
-it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
+it('keeps the whole text of a PDF and of an answer from Logbook', async ({ signal }) => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   // Close to the limits: 48 KiB of other text, and 32,768 characters over twelve pages.
   const line = 'x'.repeat(50);
@@ -1263,7 +1275,7 @@ it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
     try {
       const { id } = await runtime.create({});
       await runtime.submit(id, 'Read the PDF.', 'mcp-long-pdf');
-      expect((await settled(runtime, id, 12_000)).status).toBe('idle');
+      expect((await settled(runtime, id, signal)).status).toBe('idle');
       expect(seen).not.toContain('truncated');
       expect(seen.split(line)).toHaveLength(12 * 53 + 1);
       expect(seen.match(/\[image\]/g)).toHaveLength(12);
@@ -1274,7 +1286,7 @@ it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
   } finally {
     await server.close();
   }
-}, 20_000);
+}, 60_000);
 
 it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['write', undefined, true]] as const)(
   'cancels an in-flight %s MCP tool call', async (_label, stateless, write) => {
@@ -1299,7 +1311,7 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
       await expect.poll(calls, { timeout: 5000 }).toHaveLength(write ? 1 : 3);
       if (!write) {
         // Two siblings finish on the same connection while the first response stream stays open.
-        await expect.poll(async () => (await runtime.get(id)).messages.filter(m => m.role === 'tool' && !m.failed)).toHaveLength(2);
+        await waitForChat(runtime, id, s => s.messages.filter(m => m.role === 'tool' && !m.failed).length === 2);
       }
       const requestId = calls()[0].id;
       expect(requestId).toBeDefined();

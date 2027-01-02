@@ -168,7 +168,7 @@ it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the o
   if (how === 'starts again') {
     write(2, { id: 321, username: 'second' }, (await link(owner)).message);
     written.resolve();
-    await vi.waitFor(() => expect(telegram.status(owner)).toMatchObject({ connected: true, account: '@second' }));
+    await vi.waitFor(() => expect(telegram.status(owner)).toMatchObject({ connected: true, account: '@second' }), 5000);
     expect(telegram.messenger.destination).toBe('telegram:dm:123456789:321');
     expect(JSON.parse(await readFile(join(directory, 'telegram.json'), 'utf8'))).toMatchObject({ userId: 321 });
     write(3, { id: 456 }, 'Is this still mine?');

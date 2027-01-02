@@ -178,7 +178,8 @@ it('lets a routine create notes and correct only its own in the folders the owne
       : fauxAssistantMessage(fauxToolCall('mcp__logbook__' + tool, args), { stopReason: 'toolUse' }) });
   try {
     const { id } = await runtime.create({ yolo: true });
-    const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Update', schedule: { kind: 'cron', expression: '0 8 * * *', timezone: 'UTC' } });
+    // 29 February: only the test may start this routine.
+    const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Update', schedule: { kind: 'cron', expression: '0 8 29 2 *', timezone: 'UTC' } });
     let count = 0;
     async function run(name: string, input: Args, chat = id) {
       tool = name;
@@ -262,7 +263,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
     expect(decision.name).toBe('mcp__logbook__edit');
     await runtime.approveWorkspace(task.conversationId, decision.approval.taskId, false, decision.approval.park);
   } finally { await runtime.close(); await mcp.close(); }
-}, 30_000);
+}, 60_000);
 
 it('scopes folders to the Logbook address, keeps them across key changes and ignores a damaged file', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
@@ -283,7 +284,7 @@ it('scopes folders to the Logbook address, keeps them across key changes and ign
   expect(restarted.list()[0].newNotes?.folders).toEqual([]);
   await expect(restarted.change('logbook', { logbookFolder })).rejects.toMatchObject({ status: 409 });
   // Tools that arrive while the runtime opens, before start(), would not reach it.
-  await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'));
+  await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'), 5000);
   const runtime = await createRuntime({ dataDir: dir.path, extensions: restarted.extensions(),
     mockResponse: () => fauxAssistantMessage(fauxToolCall('mcp__logbook__write', { path: 'Daily/news.md', text: 'News' }), { stopReason: 'toolUse' }) });
   try {
@@ -294,7 +295,7 @@ it('scopes folders to the Logbook address, keeps them across key changes and ign
     expect(pending?.logbookFolder?.folder).toBe('Daily');
     // Even though this folder is allowed on the original server, the other server's decision cannot authorize it.
     await restarted.change('logbook', { entry });
-    await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'));
+    await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'), 5000);
     const stale = (await runtime.get(id)).liveTools[0].approval!;
     expect(stale.stale).toBe(true);
     expect(stale.logbookFolder).toBeUndefined();

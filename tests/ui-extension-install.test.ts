@@ -130,4 +130,4 @@ it('bundles only explicitly enabled Git revisions across installs, updates and r
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
-}, 120_000);
+}, 300_000);

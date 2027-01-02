@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
-import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { expect, it, vi } from 'vitest';
 import { approvalOrIdle, lastMessage, settled, waitForChat } from './faux.ts';
 import { loadConfig } from '../packages/server/src/config.ts';
@@ -18,30 +17,40 @@ import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { finishMcpEntry, readMcpInput } from '../packages/web/src/lib/mcp-entry.ts';
-import { folders, modelTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
-import { cleanup, discover, limit, open, picture } from './mcp-runtime.ts';
+import { folders, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
+import { checkWithoutLimit, cleanup, discover, limit, open, picture } from './mcp-runtime.ts';
+
+/** Lets a test decide when the time limits of MCP requests pass, however slow the machine is. A chat needs a clock that also runs by itself. */
+function fakeDeadlines(shouldAdvanceTime = false) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime });
+  cleanup.push(async () => { vi.useRealTimers(); });
+}
 
 it('ends even an HTTP call that keeps reporting progress', async () => {
   const server = await serveMcp({ holdFirstCall: true });
   cleanup.push(server.close);
-  const [extension] = await discover([{ name: 'docs', url: server.url, timeout: 0.3 }]);
-  const details = vi.fn(async () => {});
+  const [extension] = await discover([{ name: 'docs', url: server.url, timeout: 30 }]);
+  fakeDeadlines();
+  // Each update arrives in time to extend the limit of 30 seconds, until ten times that has passed.
+  const details = vi.fn(async () => { vi.advanceTimersByTime(25_000); });
   const call = extension.tools![0].execute({ topic: 'progress' }, { details } as never, {} as never);
   await expect(call).rejects.toThrow('request timed out');
-  expect(details.mock.calls.length).toBeGreaterThan(1);
-  expect(details.mock.calls.length).toBeLessThanOrEqual(6);
-}, 8000);
+  expect(details).toHaveBeenCalledTimes(300 / 25);
+});
 
 it('shares the stateless timeout across connection setup and tool execution', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   let slow = false;
   const server = await serveMcp({
     stateless: 'explicit-only',
-    responseDelay: method => slow && (method === 'server/discover' || method === 'tools/call') ? 650 : 0
+    responseDelay: method => {
+      if (slow && (method === 'server/discover' || method === 'tools/call')) vi.advanceTimersByTime(20_000);
+      return 0;
+    }
   });
   try {
     const path = await writeMcpConfig(root.path, {
-      docs: { url: server.url + '/mcp', protocol: '2026-07-28', timeout: 1 }
+      docs: { url: server.url + '/mcp', protocol: '2026-07-28', timeout: 30 }
     });
     const config = await loadConfig(path);
     await mkdir(config.dataDir, { mode: 0o700 });
@@ -50,23 +59,11 @@ it('shares the stateless timeout across connection setup and tool execution', as
     await cache.close();
     const restored = await loadMcpExtensions(config.dataDir, config.mcpServers);
     cleanup.push(restored.close);
-    const extensions = restored.extensions();
+    const tool = restored.extensions()[0].tools![0];
+    fakeDeadlines();
     slow = true;
-    const runtime = await createRuntime({
-      ...config,
-      mockResponse: ctx => ctx.messages.some(message => message.role === 'toolResult')
-        ? fauxAssistantMessage('Finished.')
-        : fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'slow' }), { stopReason: 'toolUse' })
-    }, async () => ({ agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' }, extensions }));
-    try {
-      const { id } = await runtime.create({});
-      await runtime.submit(id, 'Look up a page.', 'mcp-deadline');
-      await expect.poll(async () => (await runtime.get(id)).messages.find(message => message.role === 'tool'), { timeout: 5000 })
-        .toMatchObject({ name: modelTool, failed: true, text: expect.stringContaining('request timed out') });
-      expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(1);
-    } finally {
-      await runtime.close();
-    }
+    await expect(tool.execute({ topic: 'slow' }, { conversationId: 1 } as never, {} as never)).rejects.toThrow('request timed out');
+    expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(1);
   } finally {
     await server.close();
   }
@@ -145,27 +142,32 @@ it('disconnects a server flooding the connection with progress updates', async (
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
   const { work } = await folders(dir.path);
   const [ext] = await discover([parseMcpServer('docs', program(work))]);
+  fakeDeadlines();
   const details = vi.fn(async () => {});
   await expect(ext.tools![0].execute({ action: 'flood' }, { details } as never, {} as never)).rejects.toThrow('too many progress');
   expect(details).toHaveBeenCalledOnce();
 });
 
-it('replaces live progress on every device, extending the idle timeout without copying progress into the answer', async () => {
+it('replaces live progress on every device, extending the idle timeout without copying progress into the answer', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
   const { data, work } = await folders(dir.path);
-  const extensions = await discover([parseMcpServer('docs', { ...program(work), timeout: 1.4 })]);
+  const extensions = await discover([parseMcpServer('docs', { ...program(work), timeout: 60 })]);
   const runtime = await createRuntime({ dataDir: data, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
     mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : fauxAssistantMessage(fauxToolCall('mcp__docs__read', { action: 'progress' }), { stopReason: 'toolUse' }) });
   try {
     const { id } = await runtime.create();
+    fakeDeadlines(true);
     await runtime.submit(id, 'Start.', 'progress');
     const seen = new Set<string>();
-    for await (const view of runtime.watch(id, AbortSignal.timeout(7000))) {
+    for await (const view of runtime.watch(id, signal)) {
       const output = view.liveTools[0]?.output;
-      if (output) {
+      if (output && !seen.has(output)) {
         seen.add(output);
         if (seen.size === 1) expect((await runtime.get(id)).liveTools[0]?.output).toBe(output);
+        // Three pauses within the limit take longer than the limit together.
+        vi.advanceTimersByTime(45_000);
+        await writeFile(join(work, 'seen-' + seen.size), '');
       }
       if (view.status === 'running') continue;
       expect(view.liveTools).toEqual([]);
@@ -429,8 +431,11 @@ it('gives up on arguments that a server’s schema makes too slow to check', asy
   cleanup.push(server.close);
   const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
   const prepare = (topic: string, other = 'a') => tools![0].prepareArguments!({ topic, other });
-  expect(prepare('aaa')).toEqual({ topic: 'aaa', other: 'a' });
-  expect(() => prepare('b')).toThrow('Validation failed');
+  {
+    using _unlimited = checkWithoutLimit();
+    expect(prepare('aaa')).toEqual({ topic: 'aaa', other: 'a' });
+    expect(() => prepare('b')).toThrow('Validation failed');
+  }
   const endless = 'a'.repeat(40) + '!';
   expect(() => prepare(endless)).toThrow('too long to check');
   expect(() => prepare('a', endless)).toThrow('too long to check');
@@ -440,15 +445,17 @@ it('gives up on arguments that a server’s schema makes too slow to check', asy
   const pages = (value: string) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => ['page' + i, { value }]));
   const wide = await serveMcp({ content: [{ type: 'text', text: JSON.stringify(pages('a')) }], structuredContent: pages('b') });
   cleanup.push(many.close, wide.close);
-  const start = performance.now();
+  const start = process.threadCpuUsage();
   const [long] = await discover([{ name: 'many', url: many.url + '/mcp' }]);
   // Every turn of a chat reads and saves these again.
   expect(long.tools![0].description).toHaveLength(32_768);
   expect(long.tools![0].parameters).toEqual({ type: 'object', properties: {} });
   const [ext] = await discover([{ name: 'wide', url: wide.url + '/mcp' }]);
   await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
-  expect(performance.now() - start).toBeLessThan(4000);
-});
+  // The time this thread worked, however long it waited for a processor.
+  const { user, system } = process.threadCpuUsage(start);
+  expect((user + system) / 1000).toBeLessThan(4000);
+}, 60_000);
 
 it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {
   let lists = 0, unread = 0;

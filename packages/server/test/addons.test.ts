@@ -51,12 +51,13 @@ async function host() {
       const next = script.shift() ?? fauxAssistantMessage('Done.');
       return typeof next === 'function' ? next(options?.signal) : next;
     } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, createAddonTools(data, addons), ...addons.extensions()] }));
-    addons.start(runtime.installExtension);
+    const installed = Promise.withResolvers<void>();
+    addons.start(extension => { runtime.installExtension(extension); installed.resolve(); });
     const close = async () => { addons.close(); await runtime.close(); };
     onTestFinished(close);
     const { id } = await runtime.create({});
     return {
-      addons, routes, runtime, id, close, skills,
+      addons, routes, runtime, id, close, skills, installed: installed.promise,
       async ask(text = 'Go on.', chat = id) {
         requests.length = 0;
         await runtime.submit(chat, text, crypto.randomUUID());
@@ -87,7 +88,8 @@ it('adds, updates, turns off and removes an add-on while a chat is open', async 
   await write('my-echo', { 'server.mjs': echo('one') });
   expect(await command('add', 'my-echo')).toMatch(/^Added The my-echo\./);
   // The running Pilot notices by itself.
-  await vi.waitFor(async () => { expect(pilot.addons.extensions()).toHaveLength(1); });
+  await pilot.installed;
+  expect(pilot.addons.extensions()).toHaveLength(1);
   script.push(call('my_echo__say', {}));
   const first = await pilot.ask();
   expect(first.tools).toContain('my_echo__say');

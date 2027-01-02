@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -63,16 +63,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     const send = params => console.log(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params }));
     const progressToken = params._meta?.progressToken;
     if (action === 'flood') {
-      send({ progressToken, progress: 0 });
-      for (let i = 1; i < 2000; i++) send({ progressToken: 'wrong', progress: i });
+      for (let i = 0; i < 100; i++) send({ progressToken, progress: i, message: 'burst' });
+      for (let i = 100; i < 2000; i++) send({ progressToken: 'wrong', progress: i });
       reply({ content: [] });
       continue;
     }
     send({ progressToken: 'wrong', progress: 999 });
     send({ progressToken, progress: 1, total: 3, message: 'Reading\n' + process.env.KEY + '\u202E' + ' more'.repeat(100) });
-    for (let i = 0; i < 100; i++) send({ progressToken, progress: i, message: 'burst' });
-    for (const progress of [2, 3]) { await delay(550); send({ progressToken, progress, total: 3 }); }
-    await delay(550);
+    for (const progress of [2, 3, 4]) {
+      while (!existsSync('seen-' + (progress - 1))) await delay(10);
+      if (progress < 4) send({ progressToken, progress, total: 3 });
+    }
   }
   if (action === 'change') console.log(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' }));
   if (action === 'add') {

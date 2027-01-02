@@ -481,12 +481,8 @@ it('answers only the current form and keeps web replays idempotent across restar
   expect(created.status).toBe(201);
   const { snapshot: { id } } = await created.json();
   const path = '/conversations/' + id + '/answers';
-  const questionId = await vi.waitFor(async () => {
-    const state = await runtime.get(id);
-    expect(state.pendingQuestionId).toBeDefined();
-    expect(state.messages.at(-1)).toMatchObject({ id: state.pendingQuestionId, questions });
-    return state.pendingQuestionId;
-  });
+  const { pendingQuestionId: questionId, messages } = await waitForChat(runtime, id, s => s.pendingQuestionId !== undefined);
+  expect(messages.at(-1)).toMatchObject({ id: questionId, questions });
   const reply = { questionId, expectedModel: body.model, workspaceRevision: 0, answers: [2] };
   expect((await app.request(prefix + path, { method: 'POST', headers: { Origin: origin } })).status).toBe(401);
   for (const invalid of [{ answers: [] }, { answers: [0] }, { answers: [true] }, { answers: [' '] }, { questionId: '1x0' },
@@ -1142,7 +1138,8 @@ it.each([
   }
 );
 
-const report = { name: 'Report', prompt: 'Report.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
+// 29 February: a routine that comes due while a test runs starts its chat.
+const report = { name: 'Report', prompt: 'Report.', schedule: { kind: 'cron', expression: '0 9 29 2 *', timezone: 'UTC' } } as const;
 
 it('omits completed one-offs and empty chats only when asked for listed routines', async () => {
   const done = { ...report, id: '1', revision: 2, state: 'finished', nextRunAt: null,
@@ -1212,7 +1209,7 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   const other = await runtime.create();
   const routes = '/conversations/' + id + '/routines';
   const definition = { name: '🌱'.repeat(80), prompt: 'Report the current status.',
-    schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'Asia/Kolkata' } };
+    schedule: { kind: 'cron', expression: '0 9 29 2 *', timezone: 'Asia/Kolkata' } };
   expect((await request('GET', '/routines', undefined, { Cookie: '' })).status).toBe(401);
   expect(await (await request('GET', '/routines')).json()).toEqual([]);
   expect((await request('GET', routes, undefined, { Cookie: '' })).status).toBe(401);
@@ -1223,7 +1220,7 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   expect((await request('POST', routes, { ...definition, schedule: { ...definition.schedule, timezone: 'unknown' } })).status).toBe(400);
   expect((await request('POST', routes, { ...definition, prompt: '   ' })).status).toBe(400);
   const input = { ...definition, id: crypto.randomUUID(), name: `  ${definition.name}  `,
-    schedule: { ...definition.schedule, expression: '  0 9 * * 1-5  ', timezone: '  Asia/Kolkata  ' } };
+    schedule: { ...definition.schedule, expression: '  0 9 29 2 *  ', timezone: '  Asia/Kolkata  ' } };
   const expired = { ...input, expectedNextRunAt: 1 };
   const late = await request('POST', routes, expired);
   expect([late.status, await late.json()]).toMatchObject([409, { code: 'routine_schedule_conflict' }]);
@@ -1307,7 +1304,7 @@ it.each([
 
 it('keeps a saved time visible when the host no longer knows its timezone', async () => {
   const { id: conversationId } = await runtime.create();
-  const schedule = { kind: 'cron' as const, expression: '0 9 * * *', timezone: 'America/Bogota' };
+  const schedule = { kind: 'cron' as const, expression: '0 9 29 2 *', timezone: 'America/Bogota' };
   const { id, revision, nextRunAt } = await runtime.routines.create(conversationId, { ...report, schedule });
   cookie = await signIn(app);
   const convert = Temporal.Instant.prototype.toZonedDateTimeISO;
@@ -1467,11 +1464,8 @@ it('lists no routines for a delegated child and refuses to manage them there', a
   });
   const parent = await runtime.create({});
   await runtime.submit(parent.id, 'Delegate a review.', 'delegate');
-  let child: string | undefined;
-  await vi.waitFor(async () => {
-    child = (await runtime.get(parent.id)).messages.find(m => m.delegation)?.delegation?.conversationId;
-    expect(child).toBeDefined();
-  });
+  const { messages } = await waitForChat(runtime, parent.id, s => s.messages.some(m => m.delegation));
+  const child = messages.find(m => m.delegation)!.delegation!.conversationId;
   const routes = '/conversations/' + child + '/routines';
   expect(await (await request('GET', routes)).json()).toEqual([]);
   const created = await request('POST', routes, report);

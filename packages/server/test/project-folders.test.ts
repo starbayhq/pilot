@@ -178,7 +178,7 @@ localTest('uses files outside the project after approval or in YOLO mode, but ne
   await mkdir(join(home, 'pilot', '.git'));
   expect((await run(id, 'grep', { pattern: 'needle', path: join(home, 'pilot') })).trim()).toBe(join(home, 'pilot', 'readme.txt') + ':1:needle');
   expect(await readFile(secret, 'utf8')).toBe('needle secret');
-}, 60_000);
+}, 120_000);
 
 localTest('refuses folders that would expose Pilot’s data or the whole home folder', async () => {
   await open();

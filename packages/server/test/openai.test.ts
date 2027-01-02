@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
+import { waitForChat } from '../../../tests/faux.ts';
 
-it('streams through Pi AI’s OpenAI Responses adapter and persists a model change', async () => {
+it('streams through Pi AI’s OpenAI Responses adapter and persists a model change', async ({ signal }) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'pilot-provider-'));
   const apiKey = 'sk-offline-test-fixture';
   vi.stubEnv('OPENAI_API_KEY', apiKey);
@@ -55,14 +56,12 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
     await runtime.submit(id, 'Hello', 'openai-adapter-test', { attachments: ['test-image'], prepare: async () => [{
       id: 'test-image', name: 'pixel.png', mimeType: 'image/png', parts: [{ type: 'image', mimeType: 'image/png', data: imageData }]
     }] });
-    const signal = AbortSignal.timeout(3000);
     for await (const view of runtime.watch(id, signal)) {
       expect(JSON.stringify(view)).not.toContain(apiKey);
       if (view.partial === 'It') release.resolve();
       if (view.status === 'failed') throw new Error('OpenAI adapter run failed: ' + view.error);
       if (view.messages.some(m => m.role === 'assistant') && view.status === 'idle') break;
     }
-    expect(signal.aborted).toBe(false);
     expect(efforts).toEqual(['high']);
     const result = await runtime.get(id);
     expect(result.messages.at(-1)?.text).toBe('It works.');
@@ -79,11 +78,7 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
     const reopened = await runtime.configure(id, { model: 'openai/' + model, thinkingLevel: 'low' });
     expect(reopened.thinkingLevel).toBe('low');
     await runtime.submit(id, 'Continue.', 'continue-after-switch');
-    const continuation = AbortSignal.timeout(3000);
-    for await (const view of runtime.watch(id, continuation)) {
-      if (view.status === 'idle' && view.messages.length === 4) break;
-    }
-    expect(continuation.aborted).toBe(false);
+    await waitForChat(runtime, id, view => view.status === 'idle' && view.messages.length === 4, signal);
     expect(efforts).toEqual(['high', 'low']);
     expect((await runtime.configure(id, { thinkingLevel: null })).thinkingLevel).toBeNull();
   } finally {

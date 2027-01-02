@@ -13,6 +13,9 @@ import { attach, config, creates, docker, imageId, mockWorkspace } from './fixtu
 
 vi.mock('node:child_process', async () => (await import('./fixtures/docker.ts')).childProcess);
 
+// Many of these start processes, which takes much longer next to other work.
+vi.setConfig({ testTimeout: 60_000 });
+
 let root: string;
 beforeEach(async () => { root = await mockWorkspace(); });
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -62,7 +65,7 @@ it('runs the file tools and the search in a worker and sends the request over st
   expect(attach.mock.calls.map(([args]) => args.slice(0, 3))).toEqual(Array(6).fill(['start', '--attach', '--interactive']));
 });
 
-it('delivers immutable text and binary files through the authenticated chat', async () => {
+it('delivers immutable text and binary files through the authenticated chat', async ({ signal }) => {
   const filename = 'corrección.patch';
   const patch = Buffer.from('--- a/demo.txt\n+++ b/demo.txt\n@@ -1 +1 @@\n-before\n+after\n');
   await mkdir(join(root, '.git'));
@@ -89,7 +92,7 @@ it('delivers immutable text and binary files through the authenticated chat', as
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Publish these files.', 'publish');
-    const state = await settled(runtime, id, 8000);
+    const state = await settled(runtime, id, signal);
     const results = state.messages.filter(msg => msg.name === 'publish_file');
     expect(results.map(msg => msg.failed)).toEqual([false, true, true, true, true, true, false]);
     expect(results[5].text).toContain('smaller');

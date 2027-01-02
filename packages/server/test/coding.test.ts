@@ -6,11 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
+import { settled } from '../../../tests/faux.ts';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
 import { projectSearch, searchWorker } from '../src/coding-search.ts';
 import { png } from './image-fixtures.ts';
+
+// Each call starts a process, which takes much longer next to other work.
+vi.setConfig({ testTimeout: 60_000 });
 
 let root: string;
 let project: string;
@@ -39,10 +43,9 @@ async function run(calls: ReturnType<typeof fauxToolCall>[]) {
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Use the project tools.', 'coding-test');
-    for await (const view of runtime.watch(id, AbortSignal.timeout(4500))) {
-      if (view.status === 'idle') return { offered, results: view.messages.filter(msg => msg.role === 'tool') };
-    }
-    throw new Error('The project tools did not finish.');
+    const view = await settled(runtime, id, 30_000);
+    expect(view.status).toBe('idle');
+    return { offered, results: view.messages.filter(msg => msg.role === 'tool') };
   } finally { await runtime.close(); }
 }
 
@@ -157,7 +160,7 @@ it('handles many stars in an ignore rule, and too many rules, without stalling',
   await writeFile(join(project, '.gitignore'), 'a*'.repeat(12) + 'b\n');
   for (const file of [name, name + 'b']) await writeFile(join(project, file), '');
   const find = () => JSON.parse(execFileSync(process.execPath, [fileURLToPath(searchWorker), '{"mode":"find","glob":"*"}'],
-    { cwd: project, encoding: 'utf8', timeout: 5000 })).text;
+    { cwd: project, encoding: 'utf8', timeout: 30_000 })).text;
   expect(find()).toBe(name);
   await writeFile(join(project, '.gitignore'), 'b\n'.repeat(1_000_000));
   expect(find()).toContain('1 entry could not be read.');
