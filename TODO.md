@@ -68,7 +68,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Bring a term-llm setup along.** Settings copies the skills you choose and fills in its MCP servers for review. [Skills](docs/using-pilot.md#skills) · [MCP servers](docs/using-pilot.md#mcp-servers)
 
-- [ ] **Connect to `term-llm serve mcp`.** Test it, then document it, so that Pilot can use tools such as image generation without code of its own.
+- [ ] **Make pictures.** An add-on that creates and changes them with a key that is already in Pilot. Pi can do this with OpenRouter; other providers need a request of their own. `term-llm serve mcp` is no way to get them: Pilot connects to it, but it returns only the path of a picture, and its other tools are in Pilot already.
 
 - [x] **Notify in the browser when a reply is done or needs an answer.** [Guide](docs/using-pilot.md)
 
