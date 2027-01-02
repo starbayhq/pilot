@@ -6,8 +6,8 @@ import type { ProjectCommit } from '@starbayhq/pilot-core/contracts';
 type Run = (ctx: Context, script: string, ...args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
 const maxFiles = 500;
 
-// The owner asks for each commit and push, so Git reads its usual configuration and runs the hooks of the repository, as in a
-// terminal. Nobody can answer a question there. `git` passes its options on to hooks, so a command that runs them goes without.
+// The owner asks for each draft, commit and push, so Git reads its usual configuration and runs the hooks of the repository, as in
+// a terminal. Nobody can answer a question there. `git` passes its options on to hooks, so a command that runs them goes without.
 const git = `export LC_ALL=C GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
 git() { command git --no-optional-locks --literal-pathspecs -c core.fsmonitor=false "$@"; }
 [ "$(git rev-parse --show-toplevel 2> /dev/null)" = "$(pwd -P)" ] || exit 3
@@ -34,31 +34,57 @@ if [ -n "$branch" ] && [ -n "$remote" ] && git rev-parse --verify --quiet HEAD >
 fi
 printf '%s\\n' "$branch" "$remote" "$url" "$base" "$commits" "$open"
 git status --porcelain -z --no-renames --untracked-files=all | head -c 200000`;
-// What the commit would hold: the last one and the chosen files, whatever else is staged.
-const describeChanges = git + `
-index=$(mktemp)
-trap 'rm -f "$index"' EXIT
+// Puts the last commit and the chosen files into an index of its own, so a commit that is refused or stopped leaves the real one
+// alone. A file that left the real index is a removal: what is on disk under its name is not for Git. It takes exact names only,
+// because a folder that took the place of a file can hold files that nobody chose.
+const chooseFiles = `
 base=$(git rev-parse --verify --quiet HEAD || git hash-object -t tree /dev/null)
+index=$(mktemp) || exit 1
+trap 'rm -f "$index" "$index.lock"' EXIT
+git diff --cached --name-only --no-renames --diff-filter=D -z "$base" -- "$@" > "$index" || exit 1
+left=//
+while IFS= read -r -d '' path; do left+="$path//"; done < "$index"
+gone=() kept=() missing=()
+for path; do
+  if [[ $left == *"//$path//"* ]]; then gone+=("$path"); continue; fi
+  kept+=("$path")
+  [ -e "$path" ] || [ -L "$path" ] || missing+=("$path")
+done
+rm "$index"
+cp -p "$(git rev-parse --git-path index)" "$index" 2> /dev/null
 export GIT_INDEX_FILE="$index"
-rm -f "$index"
-git read-tree "$base" && git add --all -- "$@" || exit 1
+git read-tree --reset "$base" || exit 1
+[ \${#missing[@]} = 0 ] || git ls-files --error-unmatch -- "\${missing[@]}" > /dev/null || exit 1
+[ \${#gone[@]} = 0 ] || printf '%s\\0' "\${gone[@]}" | git update-index --force-remove -z --stdin || exit 1
+[ \${#kept[@]} = 0 ] || printf '%s\\0' "\${kept[@]}" | git update-index --add --remove --replace -z --stdin || exit 1
+`;
+// A deleted file goes without its text: the one that left the index can still be on disk, unchanged and private.
+const describeChanges = git + chooseFiles + `
 echo '<recent_subjects>'
 git log -12 --format=%s 2> /dev/null
 echo '</recent_subjects>'
 echo '<changes>'
 git diff --cached --no-ext-diff --no-textconv --stat=100 "$base"
-git diff --cached --no-ext-diff --no-textconv "$base" | head -c 60000
+git diff --cached --no-ext-diff --no-textconv --irreversible-delete "$base" | head -c 60000
 echo
 echo '</changes>'`;
-// Git commits a new file by its name only once the index knows it.
+// The real index gets what was committed afterwards, with files that a hook added. Otherwise it would take them for removed, and the
+// next commit would do so. That needs the lock of the index. Git allows no commit of chosen files in the middle of a merge.
 const commitFiles = git + `
 message=$1; shift
-new=()
-while IFS= read -r -d '' path; do new+=("$path"); done < <(git ls-files --others --exclude-standard -z -- "$@")
-[ \${#new[@]} = 0 ] || git add --intent-to-add -- "\${new[@]}" || exit 1
-if command git commit --quiet --only --message="$message" -- "\${@/#/:(literal)}" >&2; then git rev-parse --short HEAD; exit; fi
-[ \${#new[@]} = 0 ] || git rm --cached --quiet --force -- "\${new[@]}"
-exit 1`;
+for name in MERGE_HEAD CHERRY_PICK_HEAD; do
+  ! git rev-parse --verify --quiet "$name" > /dev/null || { echo 'Git is in the middle of a merge or a cherry-pick. Finish or abort that first.' >&2; exit 1; }
+done
+lock=$(git rev-parse --git-path index.lock)
+[ ! -e "$lock" ] || { echo "$lock exists, so another Git command is running here or was stopped halfway. If none is running, delete that file." >&2; exit 1; }
+(` + chooseFiles + `command git commit --quiet --message="$message" >&2) || exit 1
+files=("$@")
+while IFS= read -r -d '' path; do files+=("$path"); done < <(git diff-tree --root --no-commit-id --name-only --no-renames -r -z HEAD)
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  if git reset --quiet -- "\${files[@]}" 2> /dev/null; then git rev-parse --short HEAD; exit; fi
+  sleep 0.5
+done
+exit 5`;
 const pushBranch = git + target + `
 [ -n "$branch" ] && [ -n "$remote" ] || exit 4
 follow=--set-upstream
@@ -91,11 +117,13 @@ export function projectGit(run: Run): NonNullable<WorkspaceBinding['git']> {
       const entries = stdout.slice(lines.join('\n').length + 1).split('\0');
       // The last one is empty, or cut off.
       const omitted = !!entries.pop() || entries.length > maxFiles;
-      const files: ProjectCommit['files'] = [];
+      const files: ProjectCommit['files'] = [], seen = new Set<string>();
       for (const entry of entries.slice(0, maxFiles)) {
         const state = entry.slice(0, 2), path = entry.slice(3);
         // Git lists a repository inside this one as a folder. A staged file that is gone again leaves nothing to commit.
-        if (!path || path.endsWith('/') || path.includes('\uFFFD') || state === 'AD') continue;
+        // One that left the index but not the disk comes twice, as deleted and then as new.
+        if (!path || path.endsWith('/') || path.includes('\uFFFD') || state === 'AD' || seen.has(path)) continue;
+        seen.add(path);
         files.push({ path, change: /U|AA|DD/.test(state) ? 'conflict' : status[(state[1] === ' ' ? state[0] : state[1]) as keyof typeof status] ?? 'changed' });
       }
       const page = open && pullRequestPage(url, base, branch);
@@ -110,6 +138,7 @@ export function projectGit(run: Run): NonNullable<WorkspaceBinding['git']> {
     async commit(files, message, ctx) {
       const { code, stdout, stderr } = await run(ctx, commitFiles, message, ...files);
       if (!code) return { id: stdout.trim() };
+      if (code === 5) throw new RuntimeError(409, 'The commit was made, but another Git command kept the index locked. Ask Pilot to run “git reset” here before you commit again, or these files can show as deleted.');
       if (/Author identity unknown|Please tell me who you are/.test(stderr)) {
         throw new RuntimeError(409, 'Git doesn’t know who you are yet. Ask Pilot in this chat to set your name and email for Git, then commit again.');
       }

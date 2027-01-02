@@ -434,11 +434,13 @@ Pilot retries transient failures for about a minute within the response deadline
 
 **Changes** can [commit and push](using-pilot.md#work-in-a-project) on **This machine** and an **SSH machine**. Unlike the list of changes, these actions use the Git configuration of the account that runs the project’s commands, and the hooks of the repository. Each may take up to five minutes. A commit takes the whole of each chosen file. Up to 500 files are on offer at once.
 
+A file that Git no longer tracks, such as after `git rm --cached .env`, is committed as deleted and stays on disk. Its content goes neither into the commit nor to the model. If a commit is refused or interrupted, what you had staged stays as it was. Pilot doesn’t commit while `.git/index.lock` exists. Delete that file only if no Git command is running.
+
 To push, Git uses the saved credentials and the SSH configuration of that account. It can’t ask for a password, and it doesn’t get `SSH_AUTH_SOCK`. To use an SSH agent, name its socket with `IdentityAgent` in `~/.ssh/config`. The agent may then ask for approval on that machine. On a server, a deploy key or a credential helper does the job. Commits signed with an SSH key need the key file or an agent that works without `SSH_AUTH_SOCK`.
 
 Pilot pushes to `branch.<name>.pushRemote`, `remote.pushDefault` or the remote that the branch follows, in that order, and otherwise to `origin`. The link to a pull request appears once the branch there is ahead of the remote’s default branch, for `github.com`, `codeberg.org` and hosts whose name starts with `github.` or `gitlab.`. It goes by what Git last saw there. Run `git fetch` to bring that up to date.
 
-**Draft message** sends the chat’s model up to 60,000 bytes of the changes in the chosen files, the last 12 commit subjects, the project’s `AGENTS.md` or `CLAUDE.md` and the latest messages of the chat.
+**Draft message** sends the chat’s model up to 60,000 bytes of the changes in the chosen files, only the names of deleted ones, the last 12 commit subjects, the project’s `AGENTS.md` or `CLAUDE.md` and the latest messages of the chat.
 
 ## MCP tools
 

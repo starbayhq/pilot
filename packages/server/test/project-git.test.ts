@@ -7,7 +7,7 @@ import type { PilotRuntime } from '@starbayhq/pilot-core';
 import type { ProjectCommit } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
-import { pullRequestPage } from '../src/project-git.ts';
+import { projectGit, pullRequestPage } from '../src/project-git.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
 
 const origin = 'http://localhost', token = 'project-git-test';
@@ -107,6 +107,49 @@ localTest('runs the hooks of the repository, and changes nothing if one of them 
   expect(await commit(['one.txt'])).toMatchObject({ status: 409, body: { error: expect.stringContaining('Git doesn’t know who you are yet') } });
   expect(await commit(['missing.txt'])).toMatchObject({ status: 409, body: { error: expect.stringContaining('missing.txt') } });
   expect(await git('status', '--porcelain')).toBe(before);
+});
+
+localTest('commits a file that left the index as deleted, and reads nothing of what is still on disk', async () => {
+  await write('.env', 'KEY=old-secret\n');
+  await git('add', '.env');
+  await git('commit', '-qm', 'env');
+  await write('.env', 'KEY=real-secret\n');
+  await write('three.txt', 'staged\n');
+  await git('add', 'three.txt');
+  await git('rm', '-q', '--cached', '.env', 'one.txt');
+  await write('.gitignore', 'ignored\n.env\n');
+  // A folder in the place of a chosen file brings in nothing either.
+  await rm(join(site, 'two.txt'));
+  await mkdir(join(site, 'two.txt'));
+  await write('two.txt/private', 'KEY=real-secret\n');
+  const { files } = await status();
+  expect(files).toEqual([{ path: '.env', change: 'deleted' }, { path: '.gitignore', change: 'changed' }, { path: 'one.txt', change: 'deleted' },
+    { path: 'three.txt', change: 'changed' }, { path: 'two.txt', change: 'deleted' }, { path: 'two.txt/private', change: 'new' }]);
+
+  const chosen = ['.env', '.gitignore', 'one.txt', 'two.txt'];
+  const draft = await projectGit(async (_, script, ...args) => ({ code: 0, ...await promisify(execFile)('bash', ['-c', script, 'bash', ...args], { cwd: site }) }))
+    .describe(chosen, {} as never);
+  expect(draft).toContain('.env');
+  expect(draft).not.toContain('secret');
+  expect((await commit(chosen)).status).toBe(200);
+  expect((await git('show', '--format=', '--name-status')).split('\n')).toEqual(['D\t.env', 'M\t.gitignore', 'D\tone.txt', 'D\ttwo.txt']);
+  expect(await git('cat-file', '--batch-all-objects', '--batch')).not.toContain('real-secret');
+  expect(await git('status', '--porcelain')).toBe('M  three.txt\n?? one.txt\n?? two.txt/');
+  expect(await readFile(join(site, '.env'), 'utf8')).toBe('KEY=real-secret\n');
+});
+
+localTest('leaves no lock behind when a commit is killed, and keeps what a hook adds', async () => {
+  await write('one.txt', 'changed\n');
+  await write('new.txt', 'new\n');
+  const before = await git('status', '--porcelain');
+  const hook = join(site, '.git/hooks/pre-commit');
+  await writeFile(hook, '#!/bin/sh\nkill -9 0\n', { mode: 0o755 });
+  expect((await commit(['one.txt', 'new.txt'])).status).toBe(409);
+  expect(await git('status', '--porcelain')).toBe(before);
+  await writeFile(hook, '#!/bin/sh\necho made > made.txt\ngit add made.txt\n');
+  expect((await commit(['one.txt', 'new.txt'])).status).toBe(200);
+  expect((await git('show', '--format=', '--name-status')).split('\n')).toEqual(['A\tmade.txt', 'A\tnew.txt', 'M\tone.txt']);
+  expect(await git('status', '--porcelain')).toBe('');
 });
 
 localTest('makes the first commit, and shows conflicts', async () => {
