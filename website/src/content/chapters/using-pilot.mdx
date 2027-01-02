@@ -64,7 +64,7 @@ Choose **Chat options → Save as Markdown** or enter `/export`. The file includ
 
 ## Bring the finding into your next question
 
-“Each of the 48 tests downloads the price list.” Select it and choose **Quote**. Pilot puts the passage above your draft, leaving room for your question underneath. **Save note** keeps the passage in **Notes** with a link to the message. Pilot sends a note to a model only when you put it into a message. <Source file="packages/web/src/lib/Selection.svelte" /> <Source file="docs/using-pilot.md" />
+“Each of the 48 tests downloads the price list.” Select it and choose **Quote**. Pilot puts the passage above your draft. **Save note** keeps the passage in **Notes** with a link to the message. Pilot sends a note to a model only when you put it into a message. <Source file="packages/web/src/lib/Selection.svelte" /> <Source file="docs/using-pilot.md" />
 
 To go on in a fresh chat, choose **Handover for a new chat** in an empty **Ask** tab. Review the question and press **Ask**. **Use in new chat** quotes any side answer in an unsent draft. It keeps the project, model and reasoning effort, with web access and YOLO off. <Source file="packages/web/src/lib/SideQuestion.svelte" /> <Source file="packages/web/src/App.svelte" />
 
@@ -72,7 +72,7 @@ To go on in a fresh chat, choose **Handover for a new chat** in an empty **Ask**
 
 Below the quote, write “Could we download the list once in `beforeAll`? Check whether any of those tests change the data.” You’ll need a [model](/handbook/agent-and-models/) that can use tools and a [workspace](/handbook/three-ways-to-reach-a-project/) with access to `pantry`. The workspace is beside the title, or beside the model in a new chat. To name a file, type `@` and pick it from the list. <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
-Click the model name to open **Runtime**. Pilot asks before switching a saved chat to another online provider. Setting [**Web access**](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) to **Off in this chat** removes web lookups. Earlier messages, files and tool results can still go to the provider. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
+Enter `/model` to [search the models](/handbook/agent-and-models/#find-a-model-in-the-list), or click the model name to open **Runtime**. Pilot asks before switching a saved chat to another online provider. Setting [**Web access**](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) to **Off in this chat** removes web lookups. Earlier messages, files and tool results can still go to the provider. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 Choose **Attach files** or drop a log into the chat. Check for private details first. Pilot asks before it sends a text that seems to contain an API key. The model gets a short log whole. Of one that doesn’t fit in a message, it gets the start and the end and can read the rest. A PDF shows **Page text only** or **Page text and images**, depending on the model. [Files in, artifacts out](/handbook/files-and-artifacts/) covers the limits. <Source file="packages/web/src/lib/attachments.ts" /> <Source file="packages/web/src/lib/secrets.ts" />
 
@@ -146,7 +146,7 @@ Above the chat list, **Needs attention** lists chats with approvals, questions, 
 
 A reply or failure counts as read once its own end has been on your screen. Until then it stays in the list. Choose the chat there to go to the first thing you missed. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
 
-**Mark all read** clears replies and failures on all your devices. Approvals and questions stay until you deal with them. To hear about all of these while you do something else, choose **Turn on notifications** in **Settings → Account**. On a phone, or without an open Pilot tab, [Telegram](/handbook/telegram/) can tell you instead. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/notifications.svelte.ts" />
+**Mark all read** clears replies and failures on all your devices. Approvals and questions stay until you deal with them. To hear about all of these while you do something else, choose **Turn on notifications** in **Settings → Account**. Without an open Pilot tab, the add-on [Telegram](/handbook/telegram/) can tell you. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/notifications.svelte.ts" />
 
 ### Let Pilot repeat the check
 

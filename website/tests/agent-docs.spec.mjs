@@ -37,7 +37,7 @@ test('the CLI reference matches the pinned Pilot manifest', () => {
   expect(bin).toBeUndefined();
   expect(cli).toContain(engines.node);
   expect(cli).toContain(packageManager.split('@')[1]);
-  for (const name of ['dev', 'build', 'start', 'check', 'test', 'test:e2e', 'spike', 'brand', 'ui-extension']) {
+  for (const name of ['dev', 'build', 'start', 'check', 'test', 'test:e2e', 'spike', 'brand', 'addon', 'service', 'sign-in']) {
     expect(scripts[name], name).toBeTruthy();
     expect(cli).toContain('pnpm ' + name);
   }
@@ -61,7 +61,8 @@ test('Markdown keeps usable examples, diagrams, deep dives, sources and API tabl
   expect(intro).toContain(`${pilot.repo}/blob/${pilot.commit}/packages/server/src/host.ts`);
   expect(intro).toContain(origin + '/handbook/agent-and-models');
   const shots = [...markdown('mcp-tools').matchAll(/!\[.+?\]\(([^)]+)\)/g)];
-  expect(shots).toHaveLength(3);
+  const pictures = readFileSync('src/content/chapters/mcp-tools.mdx', 'utf8').match(/<McpScreenshot\b/g) ?? [];
+  expect(shots).toHaveLength(pictures.length);
   for (const [, src] of shots) {
     expect(new URL(src).origin).toBe(origin);
     expect(existsSync('dist' + new URL(src).pathname)).toBe(true);

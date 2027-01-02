@@ -147,19 +147,9 @@ export const dataTree: TreeNode[] = [{
         stored('recovery-code', 'Present during recovery enrollment'),
       ],
     },
-    stored('chatgpt-auth.json', 'OAuth mode', 'This file holds the device ID, OAuth credential and discovered model list.'),
+    stored('chatgpt-auth.json', 'ChatGPT connection', 'This file holds the device ID, OAuth credential and discovered model list.'),
     stored('workspace-settings.json', 'Workspace preferences', 'Stores enabled locations, the default location and whether new workspace chats start in YOLO mode.'),
     { name: 'projects/', kind: 'dir', layer: 'store', note: 'Project folders for This machine' },
-  ],
-}];
-
-export const uploadTree: TreeNode[] = [{
-  ...dataTree[0],
-  children: [
-    { ...uploadFolder, open: true },
-    { name: 'extensions/', open: true, layer: 'store', note: '', children: [
-      { name: '<name>/', kind: 'dir', layer: 'store', note: 'Private state for a host module that exports a factory' },
-    ] },
   ],
 }];
 

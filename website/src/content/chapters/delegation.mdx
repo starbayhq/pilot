@@ -53,7 +53,7 @@ A handoff to an independent conversation is called <Term id="delegation">delegat
 
 The default host list includes `pilot.delegate`. At first the model sees only `delegate`. Starting the first assignment reveals `delegation_status`, `wait_delegate`, `continue_delegate` and `cancel_delegate`. These work with or without a project. OpenCode Go chats have no delegation tools. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
-Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled` list, to disable delegation. <Source file="packages/server/src/config.ts" />
+**Delegated tasks** in **Settings → Add-ons** turns delegation off and on for everyone. To leave it out for good, put `pilot.delegate` in `extensions.disabled` or omit it from a strict `enabled` list. Settings then has no switch for it. <Source file="packages/server/src/builtins.ts" /> <Source file="config.example.toml" />
 
 <Callout type="key" title="The child has its own lifetime">
 

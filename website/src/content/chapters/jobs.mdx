@@ -97,7 +97,7 @@ If you go on working in `pantry` meanwhile, you and the job would edit the same 
 
 You can choose this in a new chat on **This machine**, for [a folder you opened](/handbook/the-development-workspace/#the-first-send-opens-a-real-directory) that is a Git repository with at least one commit. The choice is also there for ordinary messages, under the workspace name. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/src/project-copies.ts" />
 
-The copy starts at your last commit. It lacks your uncommitted work and everything Git ignores, such as `node_modules` and `.env`. To add those to every new copy, open **Settings → Workspace**, choose **Set up new copies…** under the folder and save a command. <Source file="packages/web/src/lib/CopySetup.svelte" />
+The copy starts at your last commit. It lacks your uncommitted work and everything Git ignores, such as `node_modules` and `.env`. To add those to every new copy, open **Settings → Workspace**, choose **Set up new copies…** under the folder and save a command. In passkey mode, you confirm it with your passkey. <Source file="packages/web/src/lib/CopySetup.svelte" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 ```sh title="An example setup command"
 cp "$PILOT_ORIGINAL/.env" . && pnpm install

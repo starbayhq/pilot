@@ -77,7 +77,7 @@ export const parts: Part[] = [
   },
   {
     id: 'abilities', numeral: 'V', title: 'What Pilot can do',
-    blurb: 'Models and tools, delegated work, shared files, scheduled prompts, Telegram messages and chat search.'
+    blurb: 'Models, tools and add-ons, delegated work, shared files, scheduled prompts, Telegram messages and chat search.'
   },
   {
     id: 'projects', numeral: 'VI', title: 'Where Pilot works',
@@ -112,7 +112,7 @@ export const chapters: Chapter[] = [
       'packages/web/src/App.svelte',
       'packages/core/src/models.ts',
       'packages/web/src/lib/WorkspacePicker.svelte',
-      'packages/web/src/extensions/eclipse/Home.svelte'
+      'packages/web/src/addons/eclipse/Home.svelte'
     ]
   },
   {
@@ -373,28 +373,27 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'extending-the-ui', part: 'workspace', title: 'Extending the UI', level: 'intermediate',
-    summary: 'What an add-on can’t do in the page: Svelte components built with Pilot, CSS themes and your own client. See how Notes and Eclipse fit in.',
+    summary: 'What an add-on can change in the page, how Notes and Eclipse are built with Pilot, and how to write your own client.',
     sources: [
+      'docs/customization.md',
       'packages/web/src/lib/load-ui-extensions.ts',
       'packages/web/src/lib/workspace-extensions.svelte.ts',
       'packages/web/src/lib/AppearancePicker.svelte',
-      'packages/web/test/base-colors.test.ts',
       'packages/web/src/addons/notes/',
       'addons/notes/server.mjs',
       'packages/web/src/lib/Selection.svelte',
       'packages/web/src/lib/default-commands.ts',
-      'packages/web/src/extensions/eclipse/',
-      'scripts/ui-extension.mjs',
-      'packages/web/src/extensions/prompt-starters/',
+      'packages/web/src/addons/eclipse/',
+      'addons/prompt-starters/web.js',
       'packages/web/src/lib/ui-extensions.ts',
-      'packages/web/src/lib/extension-preferences.ts'
+      'packages/web/src/lib/addon-page.ts'
     ]
   },
 
   // V · What Pilot can do
   {
     slug: 'agent-and-models', part: 'abilities', title: 'The agent and its models', level: 'beginner',
-    summary: 'Shared Markdown instructions, skills, model providers in Settings, saved model choices, ChatGPT sign-in and thinking levels.',
+    summary: 'Shared Markdown instructions, skills, a provider with your key, your own model server, saved model choices, ChatGPT sign-in and thinking levels.',
     sources: [
       'agents/chat.md',
       'packages/core/src/agent.ts',
@@ -402,6 +401,8 @@ export const chapters: Chapter[] = [
       'packages/core/src/models.ts',
       'packages/core/src/api-models.ts',
       'packages/web/src/lib/ModelProviders.svelte',
+      'packages/web/src/lib/ModelList.svelte',
+      'addons/model-servers/server.mjs',
       'packages/server/src/skills.ts',
       'packages/core/src/chatgpt-session.ts',
       'packages/core/src/credentials.ts',
@@ -429,7 +430,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'tools-and-extensions', part: 'abilities', title: 'Tools and extensions', level: 'intermediate',
-    summary: 'How tools reach the model, who may call them, when a host module beats an add-on, and how hosted search and public-web tools work.',
+    summary: 'How tools reach the model, who may call them, which switches turn them off, and how hosted search and public-web tools work.',
     sources: [
       'packages/server/src/config.ts',
       'packages/server/src/builtins.ts',
@@ -442,7 +443,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/search-metadata.ts',
       'packages/core/src/workspace-approval.ts',
       'packages/server/src/public-web.ts',
-      'examples/tools/clock.mjs'
+      'packages/server/src/clock.ts'
     ]
   },
   {
@@ -450,10 +451,10 @@ export const chapters: Chapter[] = [
     summary: 'Connect Discourse, Logbook or another MCP server. See what it can reach and when Pilot asks first.',
     sources: [
       'packages/web/src/lib/McpServers.svelte',
-      'packages/web/src/extensions/discourse/McpDiscourse.svelte',
+      'addons/discourse/web.js',
+      'addons/discourse/server.mjs',
       'packages/web/src/lib/mcp-entry.ts',
       'packages/web/src/lib/McpAdd.svelte',
-      'packages/server/src/mcp-discourse.ts',
       'packages/server/src/mcp-oauth.ts',
       'packages/server/src/mcp-confine.ts',
       'packages/server/src/mcp.ts',
@@ -461,7 +462,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/mcp-connections.ts',
       'packages/server/src/mcp-config.ts',
       'packages/server/src/term-llm.ts',
-      'packages/server/src/logbook.ts',
+      'addons/logbook/server.mjs',
       'tests/mcp.test.ts',
       'tests/mcp-signin.test.ts'
     ]
@@ -521,16 +522,16 @@ export const chapters: Chapter[] = [
     slug: 'telegram', part: 'abilities', title: 'Telegram', level: 'intermediate',
     summary: 'Connect a bot that tells you when a task you left has ended or needs you, ask it questions, and send scheduled answers to a channel.',
     sources: [
-      'packages/web/src/lib/TelegramSetup.svelte',
-      'packages/server/src/telegram-connection.ts',
-      'packages/server/src/telegram.ts',
+      'addons/telegram/web.js',
+      'addons/telegram/server.mjs',
+      'addons/telegram/bot.mjs',
+      'packages/server/src/messengers.ts',
       'packages/core/src/direct-messages.ts',
       'packages/core/src/routine-notifications.ts',
       'packages/core/src/message-delivery.ts',
       'packages/core/src/index.ts',
       'packages/core/src/owner-alerts.ts',
-      'packages/server/test/telegram.test.ts',
-      'packages/server/src/config.ts'
+      'packages/server/test/telegram.test.ts'
     ]
   },
   {
@@ -674,7 +675,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/questions.ts',
       'packages/server/src/mcp-config.ts',
       'docs/server.md',
-      'scripts/telegram-id.mjs',
+      'packages/web/src/lib/Addons.svelte',
       'packages/server/src/workspace-locations.ts'
     ]
   },
@@ -767,7 +768,6 @@ export const chapters: Chapter[] = [
       'packages/core/src/questions.ts',
       'packages/core/src/api-models.ts',
       'packages/server/src/provider-login.ts',
-      'packages/server/src/telegram-connection.ts',
       'packages/server/src/routine-routes.ts',
       'packages/server/src/conversation-events.ts',
       'packages/core/src/unread.ts',

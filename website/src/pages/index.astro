@@ -49,7 +49,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Close the tab. <br />It keeps working.</h2>
         <p>Pilot runs on your machine. It saves each step in a database, so even if the server restarts, Pilot can pick up an unfinished reply.</p>
-        <p>When you come back, <strong>Needs attention</strong> lists the replies you haven’t seen and the chats that wait for you. If you connect your own Telegram bot, it tells you sooner.</p>
+        <p>When you come back, <strong>Needs attention</strong> lists the replies you haven’t seen and the chats that wait for you. If you turn on the add-on for Telegram, your own bot tells you sooner.</p>
         <p>We test this by stopping the server in the middle of a reply and again during a tool call.</p>
         <p><a href={pagePath('durable-by-default')}>How a reply survives a restart</a></p>
       </div>
@@ -96,7 +96,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Your machine, your model</h2>
         <p>Pilot stores your chats and uploads on your machine. Your question and the material Pilot reads to answer it go to the model provider you choose.</p>
-        <p>Use your ChatGPT, Grok or OpenCode Go plan, or an API key for Claude, OpenAI, Gemini, DeepSeek, Fireworks or OpenRouter. You can switch in the middle of a chat.</p>
+        <p>Use your ChatGPT, Grok or OpenCode Go plan, or an API key for Claude, OpenAI, Gemini, DeepSeek, Fireworks or OpenRouter. You can switch in the middle of a chat. Open models work too, through Fireworks and OpenRouter or on <a href={pagePath('agent-and-models') + '#use-your-own-model-server'}>your own model server</a>, such as Ollama.</p>
         <p>For private work, <a href={pagePath('tools-and-extensions') + '#a-chat-can-go-without-the-web'}>turn web access off</a> in a chat, or for new chats in a project. Pilot then has no web search or page reading there, and only the connected tools you choose to keep. The model provider still gets the chat.</p>
         <p><a href={pagePath('the-security-model')}>What Pilot protects, and what it can’t</a></p>
       </div>
@@ -108,7 +108,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
         <div class="words">
           <h2>Make it yours</h2>
           <p>Is something missing? Ask for it: “Make me an add-on that shows today’s weather beside the chat.” Pilot writes it and shows you the code. Once you approve, it’s there. Nothing has to be built or restarted.</p>
-          <p>An add-on can be a tool, a command, a panel, a theme or instructions for your kind of work. It is one folder, so you can send it to a colleague or keep it in Git. Pilot’s own notes, nine of the themes above and <strong>Goal</strong> are made the same way. This is the part of Goal that adds its command.</p>
+          <p>An add-on can be a tool, a command, a panel, a theme or instructions for your kind of work. It can also bring models. It is one folder, so you can send it to a colleague or keep it in Git. Notes, Telegram, nine of the themes above and <strong>Goal</strong> come with Pilot and are made the same way. This is the part of Goal that adds its command.</p>
           <p>You can also connect <a href={pagePath('mcp-tools') + '#connect-a-discourse-forum'}>a Discourse forum</a>, <a href={pagePath('mcp-tools') + '#connect-logbook'}>Logbook</a> or <a href={pagePath('mcp-tools') + '#add-a-server-by-name'}>another MCP server</a>.</p>
           <p><a href={pagePath('add-ons')}>How add-ons work</a></p>
         </div>
@@ -132,10 +132,10 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div>
         <Commands />
         <ol class="steps">
-          <li>Choose <strong>Connect ChatGPT</strong> below the message box, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
+          <li>Choose <strong>Connect ChatGPT</strong> below the message box, or <a href={pagePath('agent-and-models') + '#set-up-a-provider-with-a-key'}>set up a model with an API key</a>.</li>
           <li>Ask “How does a passkey work?”</li>
           <li>Come back to <code>http://127.0.0.1:1969</code> whenever you like. You stay signed in. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
-          <li>Want phone alerts? In <strong>Settings</strong>, choose <a href={pagePath('telegram') + '#you-connect-your-own-bot-in-settings'}><strong>Set up Telegram</strong></a>.</li>
+          <li>Want phone alerts? Turn on <a href={pagePath('telegram')}><strong>Telegram</strong></a> in <strong>Settings → Add-ons</strong>.</li>
         </ol>
       </div>
     </section>

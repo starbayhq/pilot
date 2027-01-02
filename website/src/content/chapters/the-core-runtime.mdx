@@ -77,7 +77,7 @@ You press Send in a chat that looks idle. Somewhere else, a timer is about to en
 
 ## The runtime takes ownership before opening the store
 
-The server calls `createRuntime()` with settings and a callback that loads the host’s instructions and extensions. Core first takes an exclusive lock on `owner.sqlite` in the data directory. It holds that lock while it runs the callback and opens `durable.sqlite` through Pi Durable. A second process pointing at the same data directory fails before it can start scheduling there. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/store-lock.ts" />
+The server calls `createRuntime()` with settings and a callback that loads the host’s instructions, add-ons and extensions. Core first takes an exclusive lock on `owner.sqlite` in the data directory. It holds that lock while it runs the callback and opens `durable.sqlite` through Pi Durable. A second process with the same data directory fails before it can start scheduling. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/store-lock.ts" />
 
 
 A text-only first Send asks Core to create the chat and admit the message in separate commits. `createConversation()` saves the requested <Term id="workspace-location">location</Term> or the owner’s default in `pilot.chat`, with a project name and scope where applicable. For an idle chat, `switchWorkspace()` can [change the location](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) and reconfigure its tools. Both paths open project folders outside the transaction and recheck the binding before saving. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
@@ -94,10 +94,12 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 | Review a project | `projectChanges`, `projectFiles`, `projectFile`, `undoReply`, `projectCommit`, `draftCommit`, `commitProject`, `pushProject` |
 | Manage project folders and copies | `browseFolders`, `openFolder`, `copyFolder`, `setFolderSetup`, `moveFolder`, `removeFolder` |
 | Schedule prompts | `list`, `listAll`, `create`, `edit`, `setPaused`, `remove`, `run` on `routines` |
-| Accept a private message from the host’s Telegram receiver | `receiveDirectMessage` in `direct-messages.ts` opens the [bot’s chat](/handbook/telegram/) and saves a reply task with the incoming message’s receipt. <Source file="packages/core/src/direct-messages.ts" /> |
+| Accept a private message from a messenger, such as the add-on [Telegram](/handbook/telegram/) | `receiveDirectMessage` in `direct-messages.ts` opens the chat of that messenger and saves a reply task with the incoming message’s receipt. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/server/src/messengers.ts" /> |
 | Tell which chats need you | `activity`, `read` |
 | Handle approval | `approveWorkspace` |
 | Add the tools of an [MCP server](/handbook/mcp-tools/) that answers late, or of an [add-on](/handbook/add-ons/) | `installExtension` |
+| Change the models that add-ons bring | `setModelProviders` |
+| Estimate what an extension’s tools add to each request | `toolTokens` |
 | Read or change the owner’s workspace settings | `workspaceSettings`, `setWorkspaceSettings` |
 | Manage the lifecycle | `drain`, `close`, `closed` |
 
@@ -105,7 +107,7 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 
 `openRuntime()` checks the runtime limits, installs extensions and validates agent settings against the model registry before opening the harness. On a clean stop the host first calls `drain()`, which refuses new work and gives running tools and replies up to 15 seconds. Closing clears deadline timers and waits for the admission queue, transcript searches and pending workspace settings changes before closing the harness. Cleanup then unsubscribes from location updates, closes the search index and model registry, and releases the lock. [Durable by default](/handbook/durable-by-default/) covers what Pi Durable recovers. <Source file="packages/core/src/index.ts" />
 
-The optional web features enter the runtime through separate paths. When `pilot.public-web` is enabled, the host callback supplies tools for fallback search with Exa and page reads with Jina Reader. Core installs `pilot.web-search` separately when enabled. Its generation hook can add hosted search to a compatible provider request when the chat’s host grants it. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/hosted-search.ts" />
+**Web search** in **Settings → Add-ons** covers two extensions, which enter the runtime through separate paths. When `pilot.public-web` is enabled, the host callback supplies tools for fallback search with Exa and page reads with Jina Reader. Core installs `pilot.web-search` separately when enabled. Its generation hook can add hosted search to a compatible provider request when the chat’s host grants it. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/hosted-search.ts" />
 
 
 </DeepDive>

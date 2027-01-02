@@ -15,23 +15,27 @@ export const modelPaths = {
   columns: [
     { id: 'echo', label: 'Local echo', layer: 'pi' },
     { id: 'chatgpt', label: 'ChatGPT or Grok', layer: 'outside' },
-    { id: 'api', label: 'Provider API', layer: 'outside' }
+    { id: 'api', label: 'Provider API', layer: 'outside' },
+    { id: 'own', label: 'Your own server', layer: 'devbox' }
   ],
   rows: [
     { label: 'How to set it up', cells: {
       echo: 'Available at startup.',
       chatgpt: 'Connect the account in Settings.',
-      api: 'Add a key and choose models in Settings, or list them in the host’s configuration.'
+      api: 'Add a key and choose models in Settings, or list them in the host’s configuration.',
+      own: 'Turn on Model servers in Settings and enter the address.'
     } },
-    { label: 'What the picker shows', cells: {
+    { label: 'What the list shows', cells: {
       echo: 'Local echo.',
       chatgpt: 'ChatGPT models available to this account that Pi supports, or Pi’s list of Grok models.',
-      api: 'The models you chose for this provider.'
+      api: 'The models you chose for this provider.',
+      own: 'The models you chose on this server.'
     } },
     { label: 'Where the input goes', cells: {
       echo: 'The Pilot host.',
       chatgpt: 'OpenAI or xAI, using the connected plan.',
-      api: 'The selected provider, using the key saved in Settings or the host’s own.'
+      api: 'The selected provider, using the key saved in Settings or the host’s own.',
+      own: 'The server at that address.'
     } }
   ]
 };
@@ -87,7 +91,7 @@ Open a new chat and ask Pilot to investigate a bug, research a question, or revi
 
 - Find the instruction file and understand which settings it can change.
 - Separate host capabilities from a conversation’s saved model and workspace.
-- Choose a model and reasoning effort.
+- Set up a provider with a key or your own model server, and find a model in the list.
 - Follow ChatGPT sign-in from the browser back to the host.
 
 </Learn>
@@ -98,7 +102,7 @@ Open a new chat and ask Pilot to investigate a bug, research a question, or revi
   <Explorer id="agent-settings" title="From host configuration to a chat" root={{
     id: 'host', label: 'Pilot host', kind: 'process', layer: 'server', children: [
       { id: 'instructions', label: 'agents/chat.md', kind: 'file', layer: 'store', body: 'Plain Markdown instructions read by loadAgent. The file supplies instructions for the model.' },
-      { id: 'tools', label: 'Enabled extensions', kind: 'folder', layer: 'server', body: 'The host list controls available capabilities. Workspace tools also need a current binding.' },
+      { id: 'tools', label: 'Enabled extensions', kind: 'folder', layer: 'server', body: 'The host’s list and the switches in Settings decide which tools there are. Workspace tools also need a current binding.' },
       { id: 'chat', label: 'Saved conversation', kind: 'folder', layer: 'core', children: [
         { id: 'agent', label: 'pi.agent', kind: 'file', layer: 'pi', body: 'Instructions, selected extensions, model, thinking level, and turn cap.' },
         { id: 'meta', label: 'pilot.chat', kind: 'file', layer: 'store', body: 'Title, deadline, workspace binding, and delegated task records.' }
@@ -113,15 +117,12 @@ The bundled instructions explain how to handle evidence, cite sources and treat 
 
 <Aside>
 
-If the file you name is missing, Pilot doesn’t start. To choose another model, open **Runtime**. <Source file="packages/core/src/agent.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+If the file you name is missing, Pilot doesn’t start. <Source file="packages/core/src/agent.ts" />
 
 </Aside>
 
-The host starts with default capabilities. `extensions.add` and `extensions.disabled` customize them. `extensions.enabled` selects an exact allowlist instead. Project tools also depend on the workspace for this run and the operations it supports. [Tools and extensions](/handbook/tools-and-extensions/) follows that selection into a model request. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+**Settings → Add-ons** turns groups of tools on and off, and [the configuration](/handbook/configuration/#extensions-and-their-backends) can leave them out for good. Project tools also depend on the workspace for this run. [Tools and extensions](/handbook/tools-and-extensions/) follows that selection into a model request. <Source file="packages/web/src/lib/Addons.svelte" /> <Source file="packages/core/src/index.ts" />
 
-Core’s `grants()` adds a few lines about [delegation](/handbook/delegation/) and scheduling. A request for a daily report then becomes one of Pilot’s **Routines**, unless you ask for an external scheduler. <Source file="packages/core/src/index.ts" />
-
-For each model request, `createTurnContext()` supplies details about the workspace, model and thinking level. A saved browser time zone gives the model a default for dates and times. A zone you specify takes precedence. [Routines](/handbook/routines/) explains how a schedule keeps its own zone. <Source file="packages/core/src/turn-budget.ts" />
 
 <Callout type="try" title="Read the instructions you are changing">
 
@@ -131,7 +132,7 @@ Open [`agents/chat.md`](https://github.com/starbayhq/pilot/blob/main/agents/chat
 
 ## A skill teaches one kind of work
 
-The text of `agents/chat.md` goes with every request. A <Term id="skill">skill</Term> holds instructions for one kind of work, such as your weekly review. Open **Settings → Skills** and choose **New skill**. If the tab is missing, check that the host enables `pilot.skills`. Give it a name of up to 64 characters. Say in the first line when to use it. The model sees that line in every chat, and is told to read the rest with `read_skill` when a request fits. To be sure, name the skill in your message. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/Skills.svelte" /> <Source file="packages/server/src/skills.ts" />
+The text of `agents/chat.md` goes with every request. A <Term id="skill">skill</Term> holds instructions for one kind of work, such as your weekly review. Open **Settings → Skills** and choose **New skill**. If the tab is missing, turn on **Skills** in **Settings → Add-ons**. Give it a name of up to 64 characters. Say in the first line when to use it. The model sees that line in every chat, and is told to read the rest with `read_skill` when a request fits. To be sure, name the skill in your message. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/Skills.svelte" /> <Source file="packages/server/src/skills.ts" />
 
 If term-llm, Claude Code or another agent on Pilot’s computer already has skills, **Copy from other agents** lists them. Pilot looks in `~/.config/term-llm/skills`, `~/.agents/skills` and `~/.claude/skills`. Choose the ones you trust, because the model follows a skill like your own words, and select **Copy skills**. The copies are yours to edit, and the originals stay as they are. <Source file="packages/web/src/lib/Skills.svelte" /> <Source file="packages/server/src/skills.ts" />
 
@@ -147,7 +148,7 @@ Your skills are folders under `skills/` in Pilot’s data directory. A `descript
 
 <Callout type="key" title="Each chat keeps its own choices">
 
-Each chat saves its model, thinking level, and workspace binding. Editing the shared instructions does not move a chat to another project or select a different model. <Source file="packages/core/src/index.ts" />
+Editing the shared instructions does not move a chat to another project or select a different model. <Source file="packages/core/src/index.ts" />
 
 </Callout>
 
@@ -155,7 +156,11 @@ Click the model name in the composer to open **Runtime** and choose the model an
 
 Restart Pilot after editing your instruction file or `config.toml`. Each new run refreshes instructions, tools and the turn cap. Saved chats keep their model and thinking level. With [project tools](/handbook/three-ways-to-reach-a-project/), the model also receives the rules and the list of skills from the project’s top folder, without a restart. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
-<DeepDive title="The settings a direct runtime caller can supply">
+<DeepDive title="What the model gets besides the instruction file">
+
+Core’s `grants()` adds a few lines about [delegation](/handbook/delegation/) and scheduling. A request for a daily report then becomes one of Pilot’s **Routines**, unless you ask for an external scheduler. <Source file="packages/core/src/index.ts" />
+
+For each model request, `createTurnContext()` supplies details about the workspace, model and thinking level. A saved browser time zone gives the model a default for dates and times. A zone you specify takes precedence. [Routines](/handbook/routines/) explains how a schedule keeps its own zone. <Source file="packages/core/src/turn-budget.ts" />
 
 Pi writes a full prompt baseline after a compaction or a reset. On a later request it appends a system entry only for a section or a tool declaration that changed. The same sections and tools in another order send nothing. <Source repo="pi" file="packages/durable/README.md" />
 
@@ -175,47 +180,55 @@ When you switch an existing chat to a different remote provider, **Runtime** ask
 
 A draft remembers its model. If another tab switches models, the composer asks you to confirm the destination before sending. If the model is unavailable, choose another. A fresh send carries `expectedModel` so a change while the request is in flight gets HTTP 409. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/message-delivery.ts" />
 
-## The model picker shows what this host can use
+## The model list shows what this host can use
 
-<Figure caption="Compare the setup and the destination of a message. OpenAI models come from either ChatGPT or the OpenAI API." wide>
-  <Compare id="model-paths" title="Three ways to get a reply" {...modelPaths} />
+<Figure caption="Compare the setup and the destination of a message. You can use OpenAI’s models through a ChatGPT plan, the OpenAI API or both." wide>
+  <Compare id="model-paths" title="Four ways to get a reply" {...modelPaths} />
 </Figure>
 
 Start with **Local echo** to see the chat work with no provider account. It sends back the text of your last user message after the prefix `Local echo:`, from inside the host process. Pilot gives each choice in its <Term id="model-registry">model registry</Term> an address of the form `provider/modelId`, so the ID for Local echo is `faux/faux-1`. <Source file="packages/core/src/models.ts" />
 
-For a model behind an API key, open **Settings → Providers**. Choose **Set up** beside OpenRouter, Fireworks, Anthropic, Google Gemini, OpenCode Go or DeepSeek and enter the key. Find models with **Browse models**, then choose **Save changes**. They appear in Runtime without a restart. **Test connection** sends a short prompt, which the provider may charge for. Everyone signed in to this Pilot shares the connection and its balance. <Source file="packages/web/src/lib/ModelProviders.svelte" /> <Source file="packages/core/src/api-models.ts" />
+### Set up a provider with a key
 
-The host’s configuration can do the same. List models under `runtime.api_models` and put each key in the server environment, or a 1Password reference in the variable with `_REF` after its name. **Disconnect** in Settings overrides the host until you choose **Restore server settings**. <Source file="config.example.toml" /> <Source file="packages/core/src/api-models.ts" />
+1. Open **Settings → Providers** and choose **Set up** beside Anthropic, DeepSeek, Fireworks, Google Gemini, OpenAI API, OpenCode Go or OpenRouter.
+2. Enter your key. A few good models are ticked already.
+3. To offer others, type a name in **Search models** and tick them. Each one shows its price and context window.
+4. Choose **Save**. Pilot sends a short prompt with the new key and tells you whether the model answers. The provider may charge for it.
 
-| Provider | Example ID | Environment variable |
-| --- | --- | --- |
-| Anthropic | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
-| Fireworks | `fireworks/auto` | `FIREWORKS_API_KEY` |
-| Google Gemini | `google/gemini-3.5-flash` | `GEMINI_API_KEY` |
-| OpenCode Go | `opencode-go/kimi-k3` | `OPENCODE_API_KEY` |
-| OpenRouter | `openrouter/anthropic/claude-sonnet-4.6` | `OPENROUTER_API_KEY` |
+The models are in Runtime at once. The list comes with Pilot, so a search contacts nobody. OpenRouter and Fireworks also offer open models, such as DeepSeek and GLM. Everyone signed in to this Pilot shares the connection and its balance. <Source file="packages/web/src/lib/ModelProviders.svelte" /> <Source file="packages/core/src/api-models.ts" />
 
-Two setups need `config.toml`. `runtime.openai_model` with `OPENAI_API_KEY` makes that model the only OpenAI entry in the picker and turns off ChatGPT sign-in. `[[runtime.providers]]` adds your own server with an OpenAI-compatible API, such as a gateway at work. <Source file="packages/core/src/models.ts" /> <Source file="config.example.toml" />
+To keep a key out of Pilot’s data, put it in the server environment and [list the models in `config.toml`](/handbook/configuration/#listener-storage-instructions-and-runtime). **Disconnect** in Settings overrides the host until you choose **Restore server settings**. <Source file="config.example.toml" /> <Source file="packages/core/src/api-models.ts" />
+
+### Find a model in the list
+
+Open **Runtime** and choose **Model**, or enter `/model`. The list has a heading for each provider. Type part of a name: `gpt6 sol` finds GPT-6.2 Sol. **Add models** at the end opens **Settings → Providers**. <Source file="packages/web/src/lib/ModelList.svelte" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+
+### Use your own model server
+
+The add-on **Model servers** connects Ollama, LM Studio, llama.cpp, vLLM or a gateway at work. Turn it on in **Settings → Add-ons**. Enter the server’s address as Pilot’s computer sees it, such as `http://127.0.0.1:11434` for Ollama, and choose **Find models**. Tick a model, check its context window and choose **Save**. Pilot needs 8,192 tokens, and 32,000 or more work much better. Models that can’t use tools aren’t offered. <Source file="addons/model-servers/web.js" /> <Source file="docs/server.md" />
+
+The whole conversation goes to that server. An `http://` address on another computer isn’t encrypted, so use one only in a network you trust. <Source file="addons/model-servers/web.js" />
+
+### Know which model a new chat gets
 
 **OpenCode Go** needs a paid plan and an explicit choice in a chat you drive. Pause any routines before switching to it. The chat cannot run schedules or delegate work on this model. **Check usage** in Runtime shows the five-hour, weekly and monthly limits. <Source file="packages/web/src/lib/OpenCodeUsage.svelte" /> <Source file="packages/core/src/index.ts" />
 
-If you leave the choice to the host, Pilot tries ChatGPT first, then the models in `config.toml`, a connected Grok plan and the providers from Settings. It never picks OpenCode Go. Local echo is the fallback. `model` under `[agent]` sets a default of your own. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/host.ts" />
+If you leave the choice to the host, Pilot tries ChatGPT first, then the models in `config.toml`, a connected Grok plan, the providers from Settings and your own servers. It never picks OpenCode Go. Local echo is the fallback. `model` under `[agent]` sets a default of your own. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/host.ts" />
 
-For a reasoning model, open **Thinking** in Runtime settings. A <Term id="thinking-level">thinking level</Term> tells Pi what effort to request for the model’s reasoning. The picker offers the levels the current model supports, plus **Auto**, which leaves the choice to Pi. If you switch models, Pilot keeps an explicit level when the new model supports it and falls back to Auto otherwise. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+For a reasoning model, open **Thinking** in Runtime. A <Term id="thinking-level">thinking level</Term> tells Pi what effort to request. Models start at **Medium** or the next level up that they have. If you switch models, Pilot keeps your level when the new model supports it and uses the new model’s default otherwise. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/models.ts" />
 
-ChatGPT model access can change after sign-in. Opening **Runtime** in ChatGPT mode asks the host for the current choices. The host serves its saved list while it checks for changes in the background when the list is stale. A later read picks up new models and thinking levels. If a saved chat’s model disappears from the list, select an available model before sending again. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/core/src/models.ts" />
-
-<Aside>
-
-Auto is stored as `null`. **Off**, where offered, is the explicit level `off`. <Source file="packages/core/src/index.ts" />
-
-</Aside>
 
 <DeepDive title="How the registry validates model choices and reasoning levels">
 
-Each API model needs the matching key and a supported ID from the pinned Pi catalog. A Claude subscription token cannot serve as the API key. If a provider’s setup is wrong, Settings says **Needs attention** and the others keep working. Keys from Settings go into `providers-auth.json` in the data directory, readable only by Pilot’s system user and not encrypted. <Source file="packages/core/src/api-models.ts" /> An existing `providers-auth.json`, `grok-auth.json` or, in ChatGPT mode, `chatgpt-auth.json` that Pilot cannot open, parse, or validate fails startup. <Source file="packages/core/src/credentials.ts" />
+Each API model needs the matching key and a supported ID from the pinned Pi catalog. A Claude subscription token cannot serve as the API key. If a provider’s setup is wrong, Settings says **Needs attention** and the others keep working. Keys from Settings go into `providers-auth.json` in the data directory, readable only by Pilot’s system user and not encrypted. <Source file="packages/core/src/api-models.ts" /> An existing `providers-auth.json`, `grok-auth.json` or `chatgpt-auth.json` that Pilot cannot open, parse, or validate fails startup. <Source file="packages/core/src/credentials.ts" />
 
-The order of defaults lives in `defaultModel()`. API-key mode leaves the saved ChatGPT connection untouched on disk. Switching back lets Pilot read it again. <Source file="packages/core/src/models.ts" />
+The order of defaults lives in `defaultModel()`. Models of the OpenAI API have IDs with `openai-api/`, and those of a ChatGPT plan have `openai/`. The two can’t be mixed up, so you can use both. If the default belongs to an add-on or a provider that you disconnect, it stays the default until you bring it back or choose another. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/index.ts" />
+
+[Model servers](#use-your-own-model-server) saves addresses and keys in a private file in the data directory. For Ollama it makes a copy of the model with the context window you chose. The copy uses the same files and takes no extra space. An add-on can also [bring models from any other service](/handbook/add-ons/). <Source file="addons/model-servers/server.mjs" /> <Source file="packages/server/src/model-provider.ts" />
+
+The models of a ChatGPT plan can change after sign-in. Opening **Runtime** makes the host check for changes in the background when its saved list is stale. If a saved chat’s model disappears from the list, select another before sending again. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/core/src/models.ts" />
+
+In the API, a thinking level of `null` asks for the model’s default. **Off**, where offered, is the explicit level `off`. <Source file="packages/core/src/index.ts" />
 
 If you disconnect ChatGPT mid-reply, a fresh send to that busy chat gets HTTP 409. Once the chat is idle, admission looks up its saved `provider/modelId` and returns 400 if that model is unavailable. A separate lookup, `recordedModel()`, can still retrieve catalog information such as the old model’s context window after its credential disappears. <Source file="packages/core/test/chatgpt.test.ts" /> <Source file="packages/core/src/models.ts" />
 
@@ -245,7 +258,7 @@ Choose a saved connection to sign in again or select **Use a different account**
 
 <DeepDive title="How the host checks and saves the connection">
 
-`providerLogin()` allows one live attempt and exposes its details only to the owning session. The attempt has a 10-minute timeout and ends on cancellation, session closure, or host shutdown. `mountProviderLogin()` registers the routes under `/api/v1/providers/openai`. `POST /login` starts the attempt and `POST /login/:id/callback` submits the pasted link. In OpenAI API-key mode the start and disconnect routes return HTTP 409. In ChatGPT mode sign-in requires `PI_OAUTH_CALLBACK_HOST` to be unset or `127.0.0.1`. <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/models.ts" />
+`providerLogin()` allows one live attempt and exposes its details only to the owning session. The attempt has a 10-minute timeout and ends on cancellation, session closure, or host shutdown. `mountProviderLogin()` registers the routes under `/api/v1/providers/openai`. `POST /login` starts the attempt and `POST /login/:id/callback` submits the pasted link. Sign-in requires `PI_OAUTH_CALLBACK_HOST` to be unset or `127.0.0.1`. <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/models.ts" />
 
 Pi waits for either the loopback listener or the manual prompt. The pasted link must match the callback address and the attempt’s state and carry one nonblank code. A new connection requires a `client_id`. For a saved connection Pilot can supply the registered ID, and any ID on the link must match. <Source file="packages/core/src/chatgpt-callback.ts" />
 
@@ -267,6 +280,7 @@ When Pilot sees a capability such as `read`, where did that capability come from
 
 - Pilot loads one plain Markdown instruction file. The host enables tools. Each chat keeps its model and workspace.
 - A skill holds instructions for one kind of work. Write it in Settings, copy it from another agent or keep it in a project.
+- A key goes into **Settings → Providers**. Your own model server belongs to the add-on **Model servers**.
 - Check the account in Runtime. Switching providers can send earlier messages and files to the new provider.
 - ChatGPT sign-in returns through loopback on the host or through the checked return link you paste into Pilot.
 

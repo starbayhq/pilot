@@ -1,6 +1,6 @@
 /**
  * The 11 palettes that come with Pilot. The values are the ones in addons/palettes/themes and
- * packages/web/src/extensions/eclipse/themes in Pilot's repository.
+ * packages/web/src/lib/appearance.css in Pilot's repository.
  */
 const list = [
   { name: 'Catppuccin', scheme: 'dark', background: '#1e1e2e', text: '#cdd6f4', colors: ['#89b4fa', '#f38ba8', '#f9e2af', '#a6e3a1', '#94e2d5', '#89b4fa', '#f5c2e7'] },

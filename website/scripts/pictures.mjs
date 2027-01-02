@@ -69,16 +69,19 @@ const agent = {
   locations: [{ id: 'local', projects, canCreateProjects: true, folders: [{ name: 'pantry', directory: '/home/you/code/pantry' }] }],
   routineServiceChecks: true
 };
-// Most palettes and the Notes panel come with add-ons.
-const themeFiles = join(repo, 'addons/palettes/themes');
+// The add-ons that come with this Pilot, as its server lists them. They bring nine palettes, the welcome screen, Notes and Discourse.
+const addonFiles = join(repo, 'addons'), themeFiles = join(addonFiles, 'palettes/themes');
 const themes = await Promise.all((await readdir(themeFiles)).map(async file => (
   { id: 'palettes.' + file.replace('.json', ''), ...JSON.parse(await readFile(join(themeFiles, file), 'utf8')) })));
+const addons = await Promise.all((await readdir(addonFiles)).sort().map(async id => {
+  const { name, description, on = false } = JSON.parse(await readFile(join(addonFiles, id, 'addon.json'), 'utf8'));
+  const files = await readdir(join(addonFiles, id));
+  return { id, name, description, source: 'Pilot', on, version: '1', ...on && files.includes('web.js') && { web: true },
+    // The page has Eclipse built in. Any other folder without files of its own switches a feature of the server.
+    ...files.length === 1 && id !== 'eclipse' && { feature: true }, ...id === 'palettes' && { themes } };
+}));
 const common = {
-  addons: [
-    { id: 'palettes', name: 'Palettes', description: 'More themes.', source: 'Pilot', on: true, themes },
-    { id: 'notes', name: 'Notes', description: 'Keeps Markdown notes beside the chat.', source: 'Pilot', on: true }
-  ],
-  access: { mode: 'token' }, 'providers/openai/status': { enabled: false, connected: false },
+  addons, access: { mode: 'token' }, 'providers/openai/status': { connected: false },
   extensions: ['pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.plan', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.clock',
     'pilot.web-search', 'pilot.public-web', 'pilot.attachments', 'pilot.skills', 'pilot.add-ons', 'pilot.other-chats', 'pilot.mcp', 'pilot.coding', 'pilot.bash']
 };
@@ -100,11 +103,12 @@ const answers = {
 };
 
 const settings = {
-  ...answers, telegram: { connected: false }, 'mcp/servers': { servers: [] }, 'login-start': {}
+  ...answers, addons: addons.map(addon => addon.id === 'discourse' ? { ...addon, on: true, web: true } : addon),
+  'mcp/servers': { servers: [] }, 'login-start': {}
 };
 const connected = {
   ...settings, 'mcp/servers': { servers: [{
-    name: 'discourse', source: 'settings', kind: 'web', target: 'https://forum.example/mcp', discourse: 'read', connectedForum: 'https://forum.example', state: 'ready',
+    name: 'discourse', source: 'settings', kind: 'web', target: 'https://forum.example/mcp', scope: 'mcp:profile:read mcp:content:read', state: 'ready',
     tools: ['Search', 'Read topic'].map(title => ({ name: title, title, asks: false }))
   }] }
 };
@@ -143,11 +147,12 @@ const travel = {
       { messageId: '7.0', artifact: { id: '7', conversationId: trip.id, kind: 'file', title: 'Itinerary.pdf' }, timestamp: minutes(3) },
       { messageId: '1.0', index: 0, attachment: timetable, timestamp: minutes(18) }
     ],
-    notes: [
-      { path: 'Travel/Trip plan.md', saved: true, timestamp: minutes(2) },
-      { path: 'Travel/Packing list.md', saved: false, timestamp: minutes(16) }
-    ],
-    topics: [{ url: 'https://forum.example.org/t/42', title: topic }]
+    links: [
+      ...[['Trip plan', true, 2], ['Packing list', false, 16]].map(([title, saved, ago]) => ({
+        url: 'https://notes.example.org/' + encodeURIComponent(title), title, heading: 'Notes in Logbook', folder: 'Travel', saved, timestamp: minutes(ago)
+      })),
+      { url: 'https://forum.example.org/t/42', title: topic, timestamp: minutes(15) }
+    ]
   }
 };
 
@@ -220,6 +225,8 @@ async function take(browser, { file, palette, options, view, start, forum, job }
     const request = route.request();
     if (!request.url().startsWith(url) || request.method() !== 'GET') return route.abort();
     const path = request.url().slice(url.length);
+    const [, addon, name] = path.match(/^api\/v1\/addons\/([a-z-]+)\/1\/([\w.-]+)$/) ?? [];
+    if (addon) return route.fulfill({ path: join(addonFiles, addon, name) });
     if (path.startsWith('api/v1/')) {
       const json = responses[path.slice('api/v1/'.length)];
       if (!json) throw new Error(`Missing fixture for ${path}`);
@@ -227,7 +234,8 @@ async function take(browser, { file, palette, options, view, start, forum, job }
     }
     return route.fulfill({ path: join(client, request.isNavigationRequest() ? 'index.html' : path) });
   });
-  const theme = (palette.id.startsWith('starship-') ? 'eclipse-' : 'palettes.') + palette.id;
+  // Starship Day and Starship Dawn are Pilot's own colors, so they have no ID.
+  const theme = palette.id.startsWith('starship-') ? '' : 'palettes.' + palette.id;
   await page.addInitScript(({ base, palette, theme, view, sidebar, last, snapshot }) => {
     const { scheme } = palette;
     localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: theme }));
@@ -248,31 +256,34 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   }, { base, palette, theme, view, sidebar, last: note.id, snapshot });
 
   await page.goto(url + 'chats/' + (options === gallery || job ? 'new' : snapshot.id));
-  await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
+  await expect(page.locator('html')).toHaveAttribute('data-scheme', palette.scheme);
+  if (theme) await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
+  else await expect(page.locator('html')).not.toHaveAttribute('data-palette');
   if (forum) {
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');
     await page.keyboard.press('Enter');
-    await page.getByRole('tab', { name: 'Add-ons' }).click();
-    await page.getByRole('checkbox', { name: 'Discourse' }).check();
-    await page.getByRole('tab', { name: 'MCP' }).click();
     if (forum === 'ready') {
+      await page.getByRole('tab', { name: 'MCP' }).click();
       await page.locator('details', { hasText: 'forum.example' }).locator('summary').click();
       await expect(page.getByText('Read topic')).toBeVisible();
       await page.locator('details', { hasText: 'forum.example' }).evaluate(el => el.scrollIntoView({ block: 'start' }));
     } else {
-      await page.getByRole('button', { name: 'Discourse' }).click();
+      await page.getByRole('tab', { name: 'Add-ons' }).click();
+      const connect = page.getByRole('button', { name: 'Connect', exact: true });
       await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
-      await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
-      // Keep both action buttons in the frame.
-      await page.getByRole('tabpanel', { name: 'MCP' }).evaluate((el, top) => el.scrollTop = top, options.isMobile ? 1000 : 17);
+      await expect(page.getByText('Pilot connects to https://forum.example', { exact: true })).toBeVisible();
+      await expect(connect).toBeEnabled();
+      // Start at the switch. On a phone, keep the button in the frame instead.
+      if (options.isMobile) await connect.evaluate(el => el.scrollIntoView({ block: 'end' }));
+      else await page.locator('label', { has: page.getByRole('checkbox', { name: 'Discourse' }) }).evaluate(el => el.scrollIntoView({ block: 'start' }));
     }
   } else if (sidebar) {
     if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
     const panel = page.locator('#side-panel');
     if (view === '/files') {
       await expect(panel.getByRole('heading', { name: 'Files in this chat' })).toBeVisible();
-      await expect(panel.getByText(topic)).toBeVisible();
-      await expect(panel.getByRole('link', { name: 'Open Logbook' })).toBeInViewport();
+      await expect(panel.getByRole('heading', { name: 'Notes in Logbook' })).toBeVisible();
+      await expect(panel.getByText(topic)).toBeInViewport();
     } else {
       await panel.locator('summary').filter({ hasText: 'rail.example.org' }).click();
       await expect(panel.getByText('Arguments')).toBeVisible();

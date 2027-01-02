@@ -1,6 +1,6 @@
 ---
 /**
- * The real app with an invented chat, in all 11 palettes of Eclipse. `pnpm pictures` takes the pictures.
+ * The real app with an invented chat, in the 11 palettes that come with Pilot. `pnpm pictures` takes the pictures.
  * A phone gets a picture of Pilot on a phone. Without JavaScript you see the palette that belongs to your theme.
  */
 import type { ImageMetadata } from 'astro';
@@ -59,7 +59,7 @@ const alt = 'Pilot compares test times and asks to run the tests again. On a wid
     </picture>
   </div>
   <fieldset hidden>
-    <legend>An example chat in Pilot. Try the eleven palettes included with <strong>Eclipse</strong>.</legend>
+    <legend>An example chat in Pilot. Try the eleven palettes that come with it.</legend>
     <div>
       {pictures.map(({ id, name, src, srcset, small, background, text, colors, scheme }) =>
         <label style={{

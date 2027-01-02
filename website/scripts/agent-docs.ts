@@ -15,12 +15,12 @@ function directory(base: URL) {
   const entry = (slug: string, name: string, summary: string) => `- [${name}](${new URL(markdown(slug), base)}): ${summary}`;
   return [
     '# Starbay Pilot',
-    '> Pilot is an open-source AI agent you run on your computer or server. The handbook covers the web workspace, server, HTTP API and extensions.',
+    '> Pilot is an open-source AI agent you run on your computer or server. The handbook covers the web workspace, server, HTTP API and add-ons.',
     revision,
     'Run project commands with pnpm from the Pilot checkout. Pilot has no general-purpose `pilot` executable. For automation, see the HTTP API in Reference.',
     '## Command line and documentation',
     [
-      entry('cli', 'CLI and project commands', 'Install the pinned revision, start and check the server, run tests and manage UI extensions.'),
+      entry('cli', 'CLI and project commands', 'Install the pinned revision, start and check the server, run tests and manage add-ons.'),
       entry('glossary', 'Glossary', 'Definitions and links to the chapters that introduce them.'),
       `- [Full handbook](${new URL('/llms-full.txt', base)}): All chapters, commands and definitions in one large file.`
     ].join('\n'),

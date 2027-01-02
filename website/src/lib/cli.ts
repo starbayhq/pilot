@@ -50,7 +50,7 @@ pnpm build && pnpm start
 \`\`\`
 
 - For a [deployment](${chapter('deployment')}) under \`/ai/\`, build with \`pnpm build --base=/ai/\` and preserve the prefix at the proxy. The health check moves to \`/ai/healthz\`.
-- Pilot uses defaults if \`config.toml\` is absent. See [config.example.toml](${inPilot('config.example.toml')}). To select an existing file, use \`PILOT_CONFIG=/etc/pilot/config.toml pnpm start\`. Relative data and instruction paths start beside that file. Set API keys in the host environment. Restart after [configuration](${chapter('configuration')}) changes.
+- Pilot uses defaults if \`config.toml\` is absent. See [config.example.toml](${inPilot('config.example.toml')}). To select an existing file, use \`PILOT_CONFIG=/etc/pilot/config.toml pnpm start\`. Relative data and instruction paths start beside that file. Set API keys in **Settings → Providers** or in the host environment. Restart after [configuration](${chapter('configuration')}) changes.
 - Keep \`storage.data_dir\` (default \`./data\`) private. It holds chats and credentials. Run one host per directory. Stop it before a [backup](${chapter('when-things-go-wrong')}).
 - Enable [project locations](${chapter('three-ways-to-reach-a-project')}) in **Settings → Workspace**. Commands you [approve](${chapter('approvals-and-yolo')}) on **This machine** run as the host user and can read those files.
 
@@ -69,21 +69,14 @@ pnpm test:e2e
 
 These commands leave out the homepage and this handbook in \`website/\`. That folder has its own lockfile and [commands](${inPilot('website/README.md')}).
 
-## Manage UI extensions
+## Change the page
 
-An [add-on](${chapter('add-ons')}) can change the page too and needs no build. Use a UI extension only for what an add-on can’t do, such as another layout.
+An [add-on](${chapter('add-ons')}) can change the page without a build. [Extending the UI](${chapter('extending-the-ui')}) lists the places it can use.
 
-Replace the placeholders with the extension ID, its local Git checkout and the full commit ID you reviewed. A UI extension runs with your signed-in browser access. Its imports can expose files readable by the build account.
+If you change the client in \`packages/web\` itself, run \`pnpm --filter @starbayhq/pilot-web build\` with your \`--base\`, if you have one. Reload the page. You don’t need to restart the server.
 
-- Enable, update or roll back with \`pnpm ui-extension enable <id> <checkout> <full-commit>\`.
-- Disable with \`pnpm ui-extension disable <id>\`. Use **Settings → Add-ons** for the ones that come with Pilot.
-- After either CLI change, run \`pnpm --filter @starbayhq/pilot-web build\` with the deployed base path, or wait for the development watcher. Reload the page.
+## Draw the brand assets
 
-[Extension installer](${inPilot('scripts/ui-extension.mjs')}) · [Extending the UI](${chapter('extending-the-ui')})
-
-## Other project tools
-
-- Before enabling a [Telegram](${chapter('telegram')}) receiver, send the bot a private \`/start\`. With \`PILOT_TELEGRAM_BOT_TOKEN\` in the environment, run [\`node scripts/telegram-id.mjs\`](${inPilot('scripts/telegram-id.mjs')}). It reads pending updates from Telegram. Use only the ID matching your message’s UTC time.
-- \`pnpm brand\` regenerates [brand assets](${inPilot('branding/README.md')}) using \`rsvg-convert\`. To check SVG exports without writing, run \`node branding/generate.mjs --svg-only --check\`.
+\`pnpm brand\` regenerates [brand assets](${inPilot('branding/README.md')}) using \`rsvg-convert\`. To check SVG exports without writing, run \`node branding/generate.mjs --svg-only --check\`.
 `;
 }

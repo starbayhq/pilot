@@ -231,7 +231,7 @@ Ask Pilot to attach the saved `status.txt` and it can call `publish_file` with t
 
 <Aside>
 
-A symbolic link redirects a path. A hard link gives the same file another name. The file helper declines symlinks and regular files with multiple hard links. <Source file="packages/server/src/project-files.mjs" />
+A symbolic link redirects a path. A hard link gives the same file another name. The file helper follows neither. For a symlink that stays in the project, the error names the real path. For a file with several hard links, it tells the model to use Bash. <Source file="packages/server/src/project-files.mjs" />
 
 </Aside>
 
@@ -245,7 +245,7 @@ The file helper refuses paths with a `.git` component and caps reads, writes, an
 
 `projectCoding()` rejects blank paths, NUL bytes and paths over 4 KiB at every location. It also refuses a leading `~/` or a path ending in `/`, `/.` or `/..`. For Docker, Pilot sends a path relative to `/workspace` to `project-files.mjs`. The helper accepts up to 1 MiB of input JSON for reads and 6 MiB plus 64 KiB for writes and edits. It rejects the project root, paths outside it and any `.git` component. Reads return base64. Writes carry text, and edits carry pairs of `oldText` and `newText`. Both tools reject extra fields such as `append`. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-files.mjs" />
 
-The `read` tool tries the literal path first. A text page holds up to 2,000 lines or 50 KiB. For `edit`, spaces count. A mismatch can show the original line. An ambiguous match gives the first two locations. The helper preserves the byte order mark and the file’s line endings. It refuses mixed line endings or a file that changed before the final check. <Source file="packages/server/src/project-files.mjs" />
+The `read` tool tries the literal path first. A text page holds up to 2,000 lines or 50 KiB. For `edit`, spaces count. When only spacing or punctuation differs, the error shows the lines as they are. An ambiguous match gives the first two locations. The helper preserves the byte order mark and the file’s line endings. It refuses mixed line endings or a file that changed before the final check. <Source file="packages/server/src/project-files.mjs" />
 
 Each file operation gets 15 seconds inside the container and an 18-second host attachment timeout. The Docker adapter ends the attached client’s stdin after sending the request and returns its output on a zero exit code. The shared `projectCoding` adapter checks the 512 KiB write limit before sending the request and parses the helper’s JSON reply. It turns a missing file into a `FileError` with code `not_found`. A write replaces a file by renaming, so the helper first checks that it may write to the existing one. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
@@ -267,9 +267,9 @@ try {
 
 ## Pilot can look up docs from a Docker chat
 
-The default host list includes two independent web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/builtins.ts" />
+The default host list includes two web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/builtins.ts" />
 
-When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. You can also [turn web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) in a chat. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
+When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. You can also [turn web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) in a chat, or **Web search** for everyone in **Settings → Add-ons**. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 ## A clone gets a network connection and a smaller mount
 

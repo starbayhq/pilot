@@ -85,13 +85,13 @@ The catalog is a <Term id="full-text-index">full-text index</Term> built with SQ
 
 <Aside>
 
-Sidebar search looks through saved chats on the host. With `pilot.web-search`, a compatible model provider can search during a reply. With `pilot.public-web`, the host can fall back to Exa when hosted search is unavailable or ask Jina Reader for missing page content. [Tools and extensions](/handbook/tools-and-extensions/) explains the two grants enabled by default. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+Sidebar search looks through saved chats on the host. With `pilot.web-search`, a compatible model provider can search during a reply. With `pilot.public-web`, the host can fall back to Exa when hosted search is unavailable or ask Jina Reader for missing page content. **Web search** in **Settings → Add-ons** is the switch for both. [Tools and extensions](/handbook/tools-and-extensions/) explains them. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </Aside>
 
 The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. So do Pilot’s messages about a routine that could not start, its note to the model that you undid a reply’s changes, and its requests to finish a reply. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-If you put the ticket number in a note, open **Notes** on the right and use **Search notes**. This [add-on](/handbook/add-ons/) searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. With Logbook connected, open **Files** to find notes Pilot saved or read in this chat. Choose **Open Logbook** to search the notebook. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/addons/notes/Notes.svelte" /> <Source file="addons/notes/server.mjs" />
+If you put the ticket number in a note, open **Notes** on the right and use **Search notes**. This [add-on](/handbook/add-ons/) searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. With Logbook connected, open **Files** to find notes Pilot saved or read in this chat. Enter `/logbook` to open the notebook. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/addons/notes/Notes.svelte" /> <Source file="addons/notes/server.mjs" />
 
 <Callout type="try" title="Search for a distinctive word you remember">
 
@@ -172,6 +172,8 @@ Two chats can have the same amount in context and very different costs. A [branc
 </Callout>
 
 <DeepDive title="What makes a token count reported">
+
+Each request also carries the definitions of the chat’s tools. **Settings → Add-ons** shows about how many tokens each group adds, so you can turn off what you don’t use. <Source file="packages/web/src/lib/Addons.svelte" />
 
 `measureContext()` can use measurements from replies that called tools. It matches results to calls and estimates the extra tokens for the results, missing-result markers and any later user messages. The count can be `reported` only for a final measurement at the newest entry, with no missing results, for the selected provider and model. A `toolUse` stop always gives an estimate. <Source file="packages/core/src/context-window.ts" />
 
