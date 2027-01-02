@@ -92,7 +92,11 @@
     dialog.showModal();
     select(active);
     api<typeof autoStart>('login-start').then(state => { autoStart = state; }, () => {});
-    return () => { if (visited.MCP) void extensions.refresh(); };
+    return () => {
+      if (visited.MCP) void extensions.refresh();
+      // An add-on can have brought models or taken them away.
+      if (visited['Add-ons']) void runtime.refreshCatalog().catch(handleUnauthorized);
+    };
   });
 
   $effect(() => {

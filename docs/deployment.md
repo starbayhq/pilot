@@ -131,7 +131,7 @@ A parent can start multiple independent tasks, continue its work, inspect progre
 
 ### Connect the Docker engine
 
-Use rootless Docker under the `pilot` account or a dedicated engine in a separate VM. Access to a rootful Docker socket on the Pilot host gives the service and its host modules root-equivalent control. For the local setup below, install Docker Engine with its CLI and rootless extras, `uidmap`, and a systemd user session. Allocate at least 65,536 unused subordinate UIDs and GIDs to `pilot` in `/etc/subuid` and `/etc/subgid`. [Docker rootless installation](https://docs.docker.com/engine/security/rootless/)
+Use rootless Docker under the `pilot` account or a dedicated engine in a separate VM. Access to a rootful Docker socket on the Pilot host gives the service and its add-ons root-equivalent control. For the local setup below, install Docker Engine with its CLI and rootless extras, `uidmap`, and a systemd user session. Allocate at least 65,536 unused subordinate UIDs and GIDs to `pilot` in `/etc/subuid` and `/etc/subgid`. [Docker rootless installation](https://docs.docker.com/engine/security/rootless/)
 
 For a dedicated engine, set its secured endpoint as `DOCKER_HOST` in `/etc/pilot/environment`. Skip the local socket setup and use the Docker CLI for that endpoint wherever the volume setup uses `as_pilot docker`.
 

@@ -17,17 +17,6 @@ import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 import { checkWithoutLimit, cleanup, discover, limit, open, picture } from './mcp-runtime.ts';
 
-it('loads an explicitly configured mcp.* extension module without an MCP config', async () => {
-  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
-  const path = join(root.path, 'pilot.toml');
-  await writeFile(path, '[extensions]\nenabled = ["mcp.custom"]\n[extensions.modules]\n"mcp.custom" = "./custom.ts"\n');
-  await expect(loadConfig(path)).resolves.toMatchObject({
-    enabledExtensions: ['mcp.custom'],
-    extensionModules: [{ name: 'mcp.custom', file: join(root.path, 'custom.ts') }],
-    mcpServers: []
-  });
-});
-
 it('accepts a selected stdio server and expands only explicit references', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   vi.stubEnv('PILOT_TEST_MCP_TOKEN', 'fixture-token');

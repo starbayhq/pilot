@@ -12,7 +12,7 @@
   } = $props();
 
   const sources = {
-    environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', extension: 'Extension',
+    environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', addon: 'Add-on',
     server: 'Server configuration', none: 'No API key'
   };
   const examples: Record<string, string> = {
@@ -255,7 +255,7 @@
         </fieldset>
       </form>
     {:else}
-      <p>{selected.source === 'extension' || selected.source === '1password' ? 'Managed by a server extension' : 'Managed in config.toml'}
+      <p>{selected.source === 'addon' || selected.source === '1password' ? 'Comes from an add-on' : 'Managed in config.toml'}
         {#if selected.source === '1password' || selected.source === 'environment'} · {sources[selected.source]}{/if}</p>
     {/if}
     {#if selected.models.length && selected.source !== 'none' && !selected.problem}

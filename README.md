@@ -174,7 +174,7 @@ The core stays small. A new chat starts with about 3,200 tokens of Pilot’s own
 - **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands, buttons, a panel and themes. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or turn on **Goal** in **Settings → Add-ons**, which keeps Pilot working until a goal is met.
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
 - **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
-- **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
+- **Teach it something new** with [a tool of your own](docs/add-ons.md#tools-and-instructions) or [models of your own](docs/add-ons.md#models).
 - **Change how it looks** with [a theme](docs/add-ons.md#themes): a name and ten colors in one file. Or ask for one in a chat.
 - **Replace the whole interface** with [one you wrote](docs/customization.md#build-a-custom-client). Pilot’s HTTP and streaming APIs work with any framework.
 

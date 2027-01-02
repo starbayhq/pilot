@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { enableCompileCache } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -72,20 +72,12 @@ try {
       : await (await import('./sign-in.ts')).runSignInCommand(settings));
     process.exit();
   }
-  // Host modules import installed Pi. Their signal tokens must share the host's registry.
-  const useSource = config?.selectsHostModule(file.parsed.extensions);
-  if (useSource && !existsSync(new URL('../src/host.ts', import.meta.url))) {
-    throw new Error('A ready-built Pilot can’t load extensions.modules. Make an add-on instead, or build Pilot from its source.');
-  }
-  if (file && !useSource) {
+  if (file) {
     // Pi normally resolves OAuth flows relative to its installed package.
     const { registerLazyOAuthFlows } = await import('@earendil-works/pi-ai/lazy-oauth');
     registerLazyOAuthFlows();
   }
-  const { start } = useSource
-    ? await import(new URL('../src/host.ts', import.meta.url).href)
-    : await import('./host.ts');
-  // The bundled entry also starts unbundled hosts with custom modules.
+  const { start } = await import('./host.ts');
   await start(file, import.meta.env?.SSR ? __PILOT_BUILD__ : undefined);
 } catch (error) {
   if (!import.meta.env?.SSR && error instanceof SyntaxError) throw error;

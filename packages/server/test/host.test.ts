@@ -12,7 +12,6 @@ import { lastMessage, settled } from '../../../tests/faux.ts';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
 import { loadAccessToken } from '../src/auth.ts';
 import { loadConfig } from '../src/config.ts';
-import { loadExtensionModules } from '../src/extensions.ts';
 import { systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
 import { openCodemode } from '../src/codemode.ts';
 import { publicWebExtension } from '../src/public-web.ts';
@@ -41,8 +40,6 @@ it('loads TOML relative to its directory and fails on unsafe or unknown settings
   for (const source of ['[server]\nhost="0.0.0.0"', '[server]\norigin="http://remote.example"',
     '[server]\norigin="https://user:secret@remote.example"', '[runtime]\nmax_truns=2',
     '[extensions]\nenabled=["pilot.workspace"]', '[extensions]\nenabled=["unknown"]',
-    '[extensions.modules]\n"pilot.delegate"="test.mjs"',
-    '[extensions.modules]\n"pilot.system-diagnostics"="test.mjs"', '[extensions.modules]\n"pilot.bash"="test.mjs"',
     '[runtime]\napi_models=["missing-provider"]', '[runtime]\napi_models=["google/a","google/a"]',
     '[runtime]\napi_key="secret"', '[profiles]\ndir="agents"']) {
     await writeFile(path, source);
@@ -81,7 +78,6 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
     const names = enabled ? [systemDiagnosticsExtension.name, codemode.name] : [systemDiagnosticsExtension.name];
     await writeFile(path, '[extensions]\nenabled=' + JSON.stringify(names));
     const config = await loadConfig(path);
-    expect(config.extensionModules).toEqual([]);
     const agent = await loadAgent(instructionsFile);
     return createRuntime({
       ...config, agent, extensions: enabled ? [systemDiagnosticsExtension, codemode] : [systemDiagnosticsExtension],
@@ -247,49 +243,6 @@ it('switches between native search and Exa per request, rejects stale Exa calls 
     expect(offers.slice(6)).toEqual([[], [], [], []]);
     expect(queries).toHaveLength(2);
   } finally { await runtime.close(); }
-});
-
-it('loads an enabled local module relative to the config and executes its tool through the agent', async () => {
-  const path = join(root, 'settings.toml');
-  await writeFile(path, '[extensions]\nenabled=["example.clock"]\n[extensions.modules]\n"example.clock"="./clock.mjs"\nunused="./missing.mjs"');
-  await cp(new URL('../../../examples/tools/clock.mjs', import.meta.url), join(root, 'clock.mjs'));
-  const config = await loadConfig(path);
-  const extensions = await loadExtensionModules(config.extensionModules, config.dataDir);
-  expect(extensions.map(ext => ext.name)).toEqual(['example.clock']);
-  const agent = { model: 'faux/faux-1', instructions: '' };
-  const runtime = await createRuntime({ ...config, agent, extensions, mockResponse: ctx =>
-    ctx.messages.some(m => m.role === 'toolResult') ? fauxAssistantMessage('Finished.')
-      : fauxAssistantMessage(fauxToolCall('current_time', {}), { stopReason: 'toolUse' }) });
-  try {
-    const { id } = await runtime.create();
-    await runtime.submit(id, 'Get the time.', 'clock-request');
-    const view = await settled(runtime, id);
-    expect(view.messages.find(m => m.role === 'tool')).toMatchObject({ name: 'current_time', text: expect.stringMatching(/^\d{4}-/) });
-  } finally { await runtime.close(); }
-});
-
-it('reports the offending module when its export is invalid', async () => {
-  const file = join(root, 'broken.mjs');
-  await writeFile(file, 'export default {name:"example.broken", tools: [{}]}');
-  await expect(loadExtensionModules([{ name: 'example.broken', file }], root)).rejects.toThrow(/example\.broken.*broken\.mjs/);
-  const clock = new URL('../../../examples/tools/clock.mjs', import.meta.url);
-  const other = join(root, 'clock.mjs');
-  await cp(clock, other);
-  await expect(loadExtensionModules([{ name: 'other', file: other }], root)).rejects.toThrow(/Expected the exported name to be other/);
-});
-
-it('gives a module that exports a function a private directory under the data directory', async () => {
-  const file = join(root, 'notes.mjs');
-  await writeFile(file, `export default async ({ dataDir }) => ({ name: 'example.notes', tools: [{
-    name: 'where', description: dataDir, parameters: { type: 'object' }, async execute() { return { output: [] }; } }] });`);
-  const data = join(root, 'data');
-  const [notes] = await loadExtensionModules([{ name: 'example.notes', file }], data);
-  const dir = join(data, 'extensions', 'example.notes');
-  expect(notes?.tools?.[0]?.description).toBe(dir);
-  expect((await stat(dir)).mode & 0o777).toBe(0o700);
-  for (const name of ['..', 'a/b']) {
-    await expect(loadExtensionModules([{ name, file }], data)).rejects.toThrow(/without slashes or dot segments/);
-  }
 });
 
 it('creates a private token, reuses it, and rejects broad file permissions', async () => {

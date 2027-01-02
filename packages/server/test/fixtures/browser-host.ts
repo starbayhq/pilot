@@ -27,7 +27,7 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
     const mcp = !addons ? undefined : await loadMcpExtensions(dataDir, [], [], undefined, true, undefined, addons.mcp);
     const runtime = await createRuntime({ ownerNotifier: messengers.owner, directMessenger: messengers.direct, routineNotifier: messengers.routines,
       routinesEnabled: () => !addons || addons.on('routines'), ...options, dataDir },
-      addons && (async () => ({ agent: { model: 'faux/faux-1', instructions: '' }, extensions: [createAddonTools(dataDir, addons)] })));
+      addons && (async () => ({ agent: { instructions: '' }, modelProviders: addons.modelProviders(), extensions: [createAddonTools(dataDir, addons)] })));
     addons?.start(runtime, mcp);
     void mcp?.start(runtime.installExtension);
     const server = createServer();

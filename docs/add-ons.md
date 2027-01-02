@@ -51,7 +51,7 @@ Make a folder with an `addon.json` and at least one of the other parts.
 ```text
 standup/
   addon.json              ID, name and description
-  server.mjs              Tools, instructions, hooks, a messenger and HTTP requests
+  server.mjs              Tools, instructions, hooks, models, a messenger and HTTP requests
   web.js                  Commands, a side panel and controls for the page
   skills/<name>/SKILL.md  Instructions for one kind of work
   themes/<name>.json      Colors under Appearance
@@ -123,10 +123,25 @@ export default ({ dataDir }) => {
 - **`execute`** gets the arguments and returns what the model reads. Throw an error to say what went wrong.
 - **`dataDir`** is a private folder for your files. To use a service that needs a key, ask for the key in your panel and keep it there. It must not be in the code.
 - **`offline: true`** says that the add-on sends nothing to another service. Without it, chats with [web access off](using-pilot.md#keep-a-chat-off-the-web) go without the add-on.
-- **`approval`** makes Pilot ask before a tool runs. [Tool options](server.md#custom-tool-extensions)
+- **`reload()`**, which your function gets beside `dataDir`, runs it again. Call it when the user has changed something that your tools or models depend on. If that fails, it throws, and what you had goes on.
 - **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it. Its third argument has `confirm()`, which refuses the request unless the person has just used their passkey, where Pilot has them. Call `await context.confirm()` on the page before such a request. `session` is a signal that ends when they sign out.
 - **`mcp`** improves the tools of an [MCP server](#an-mcp-server).
 - **`messenger`** lets Pilot [reach you elsewhere](#a-messenger).
+- **`providers`** brings [models](#models).
+
+`render` gets the numeric `conversationId` and runs before each request to the model. Return `undefined` to say nothing in that chat.
+
+A tool can also have these options:
+
+| Option | What it does |
+| --- | --- |
+| `approval: { scope: 'notes' }` | Pilot asks before every call, even with YOLO. To decide for each call, add `async review(args, api, context)`. Return `true` to ask and `undefined` to go ahead. A misspelled `approval` asks nothing, so try it with something harmless. |
+| `executionMode: 'parallel'` | Up to three calls can run at once. Use it only for reads that call no other tools. |
+| `replay: 'safe'` | Pilot runs the call again if it stopped in the middle of it. Make sure that a second run does no harm. `api.taskId` stays the same. |
+
+`execute(args, api, context)` can show its progress with `api.output('Publishing…')`. Pass `context.abortSignal` to slow work, such as `fetch`, so that **Stop** ends it.
+
+To keep a lot of data, make a database of your own in `dataDir` with Node’s `node:sqlite`. Open it when you first need it. **Never open `durable.sqlite`**, because a second connection can stop every chat.
 
 ### Hooks
 
@@ -218,6 +233,34 @@ export default {
 | `listen(pilot, signal)` | Optional, and only with `reply`. Runs while the add-on is on, until `signal` ends it. Pass each of your messages on with `await pilot.receive({ id, text })`. |
 
 If the service has certainly not taken a message, return `{ retryAfterMs }`, and Pilot tries again. Throw an error if you can’t know, or if the service refused it. Any other result means that it is sent. Pilot waits for a minute at most. `pilot.receive` also takes `fresh: true` for a new chat and a `file` with a `name`, a `type` and a `load()` function. Once it returns, Pilot has saved the message and ignores the same `id`. `pilot.chats()` lists what is running and what needs you. **Pass on only messages that you are sure come from the owner**, because whoever writes there can have Pilot do what a chat does without asking. [Telegram](../addons/telegram/bot.mjs) uses all of this.
+
+### Models
+
+An add-on can bring models that Pilot doesn’t have, such as those of your company’s gateway. They are under **Runtime → Model** as soon as the add-on is on.
+
+```js
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export default ({ dataDir }) => ({
+  providers: [{
+    name: 'Team gateway',
+    api: 'openai-completions',
+    models: [{ id: 'lab/chat', name: 'Team chat', contextWindow: 128000, maxTokens: 8192 }],
+    async request(init, send) {
+      const key = await readFile(join(dataDir, 'key.txt'), 'utf8').catch(() => '');
+      if (!key) return new Response(null, { status: 401 });
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', 'Bearer ' + key.trim());
+      return send('https://models.example.com/v1/chat/completions', { ...init, headers });
+    }
+  }]
+});
+```
+
+Pilot calls `request` for each answer, with a body in the format of OpenAI’s Chat Completions, and reads the stream that comes back. Use `send` in place of `fetch`, so that Pilot notices when the service asks it to wait. **The service gets the whole conversation**, also from a chat with web access off.
+
+The full ID of this model is `addon.gateway/lab/chat` if the add-on’s ID is `gateway`. Each further provider needs an `id`, such as `fast`. Its models then start with `addon.gateway.fast/`. [All options](server.md#models-from-an-add-on)
 
 ### The page
 

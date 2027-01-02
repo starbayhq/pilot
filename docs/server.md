@@ -31,7 +31,7 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 - **Go back:** run the `install.sh` of the [earlier release](https://github.com/starbayhq/pilot/releases). Restore the matching [backup](backup.md) too, since a newer version can change the format of the store.
 - **Remove:** run `~/pilot/pilot service off`, and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
 
-The installer compares both downloads with the checksums it was published with. Without Node.js for your system, or to change Pilot itself, [build it from its source](../README.md#try-it). Extension modules under `extensions.modules` and a `--base` path need a build, too.
+The installer compares both downloads with the checksums it was published with. Without Node.js for your system, or to change Pilot itself, [build it from its source](../README.md#try-it). A `--base` path needs a build, too.
 
 ## Keep Pilot running
 
@@ -89,7 +89,7 @@ On supported POSIX hosts other than macOS, `pnpm start` and the local developmen
 
 macOS skips the automatic cache because directory modes alone cannot establish write access when extended ACLs are present. On any host, set `NODE_COMPILE_CACHE` to an operator-provisioned directory to let Node use it directly. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable caching. You can delete Node’s cache while Pilot is stopped. With the supplied systemd unit, keep `/var/cache/pilot/mcp-home/`. It holds MCP programs’ own files and can contain keys.
 
-`pnpm build` produces the server and browser bundles. Stop the host before a full rebuild because it can still request files from the previous build. For a change to the page alone, run `pnpm --filter @starbayhq/pilot-web build` with your `--base`, if you have one, and reload. Keep the checkout and installed dependencies available. The server loads worker files from source. If you enable a custom host module listed in `[extensions.modules]`, Pilot runs the source server so the modules share its Pi registries.
+`pnpm build` produces the server and browser bundles. Stop the host before a full rebuild because it can still request files from the previous build. For a change to the page alone, run `pnpm --filter @starbayhq/pilot-web build` with your `--base`, if you have one, and reload. Keep the checkout and installed dependencies available. The server loads worker files from source.
 
 The systemd unit sets `NODE_ENV=production` and supplies its own cache directory. With that environment, `node packages/server/src/main.ts` runs the same bundle as `pnpm start`. For development, `node packages/server/src/start.mjs` always runs the source server. [Linux deployment](deployment.md)
 
@@ -162,7 +162,7 @@ Pilot skips automatic titles and background summaries. It can still summarize du
 
 Copy `config.example.toml` to `config.toml` to override the defaults. Set `PILOT_CONFIG` to select a different file. Relative paths resolve from the configuration directory. An explicitly selected missing configuration file is an error. Restart to apply changes.
 
-Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add tools, custom modules, or MCP servers without copying that list. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns most of these off and on while Pilot runs. Use `extensions.disabled` to leave out a named default for good. Settings then offers no switch for it. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each custom module and each MCP server from a file in `add`. Servers added in Settings are enabled by default.
+Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add Code Mode, a reader or MCP servers from a file without copying that list. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns most of these off and on while Pilot runs. Use `extensions.disabled` to leave out a named default for good. Settings then offers no switch for it. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each MCP server from a file in `add`. Servers added in Settings are enabled by default.
 
 [Notes](using-pilot.md#notes) is an add-on that is on by default. Turn it off for everyone in **Settings → Add-ons**.
 
@@ -261,7 +261,7 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and restart. Supply `DEEPSEEK_API_KEY` on the host or enter a key in **Settings → Providers**. Then select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [OpenAI-compatible servers](#openai-compatible-servers), then [model provider extensions](#model-provider-extensions). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [OpenAI-compatible servers](#openai-compatible-servers), then [add-ons with models](#models-from-an-add-on). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
 
 ### OpenAI-compatible servers
 
@@ -280,52 +280,18 @@ Pilot appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP 
 
 Choose **Settings → Providers → Details** to test the connection. The configured models appear in **Runtime**. Change the endpoint, key source and model list on the host. Use a new provider ID when changing destinations so previous chats keep their original routing.
 
-### Model provider extensions
+### Models from an add-on
 
-A trusted [host module](#custom-tool-extensions) can supply a `providers` array on its own or alongside tools and prompt sections. Enable the module and restart Pilot. Its models appear under **Runtime → Model**. Only install code you trust with the full conversation, including tool output. Turning web access off still sends the conversation to its model provider.
+[An add-on can bring models](add-ons.md#models) without a restart. These are the options of a provider:
 
-For example, save this as `gateway.mjs` beside your configuration. Replace the example URL and model ID with your gateway's Chat Completions endpoint and model ID.
+- `destination` is a short name in lowercase for where the data goes. Pilot doesn’t ask before a chat moves between providers of one add-on with the same destination. `credential: '1password'` says where the key comes from, and `mayRequireApproval: true` warns that someone may have to confirm its use.
+- `quality` is a label such as `'Fast'`. Providers with the same destination and model ID share one entry under **Model**, and **Quality** chooses between them. Give the models the same name and list the usual one first.
+- `billing` is `'company'` or `'variable'`, for usage without a fixed price. Pilot keeps the charges that the service reports.
+- `request(init, send)` runs for each generation, including summaries and titles. `init` is a POST with a JSON string as its body, headers for the content, a signal and `redirect: 'error'`. Keep keys out of names, errors and answers. If something is wrong on your side, return a response with the header `X-Pilot-Failure`: `credential_unavailable` or `credential_cli_missing` with status 401, or `service_discovery` with 503.
+- A model reads only text and costs nothing unless you set `supportsImages: true` and `cost` in dollars per million tokens. `reasoning: true` offers thinking levels. Pi’s `thinkingLevelMap` translates them for the service, hides those that are `null` and has to name `xhigh` and `max` to offer them. `defaultThinkingLevel` applies until someone chooses a level.
+- `compat` takes Pi’s options for services that differ from OpenAI’s. If a service counts thinking in tokens, set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` on the provider. Higher levels use the budget for `high`. [All fields](../packages/server/src/model-provider.ts)
 
-```js
-export default {
-  name: 'gateway',
-  providers: [{
-    id: 'team', name: 'Team gateway', api: 'openai-completions',
-    models: [{ id: 'lab/chat', name: 'Team chat', contextWindow: 128000, maxTokens: 8192 }],
-    async request(init, send) {
-      const key = process.env.TEAM_API_KEY?.trim();
-      if (!key) return new Response(null, { status: 401 });
-      const headers = new Headers(init.headers);
-      headers.set('Authorization', 'Bearer ' + key);
-      return send('https://models.example.com/v1/chat/completions', { ...init, headers });
-    }
-  }]
-};
-```
-
-Merge these settings into the corresponding tables in `config.toml`. With a strict `extensions.enabled` list, include `gateway` there instead of setting `add`.
-
-```toml
-[extensions]
-add = ["gateway"]
-
-[extensions.modules]
-gateway = "./gateway.mjs"
-
-[agent]
-# Optional default for new chats, including chats started outside the browser.
-# model = "team/lab/chat"
-```
-
-- Provider IDs must be unique across enabled modules and cannot replace built-in providers. Use lowercase letters, digits, periods, underscores and hyphens, starting with a letter. Each model needs a unique ID within its provider. Pilot saves `provider/model` and sends the complete model ID after the first slash upstream. Keep the combined ID within 160 characters.
-- Set `destination` to the same lowercase slug for routes within one module that share a data destination. Pilot skips the provider-change prompt between those routes. Set `credential: '1password'` to label the credential source and `mayRequireApproval: true` to warn about unattended runs.
-- Give each route an optional `quality` label such as `'Fast'`. Routes with the same destination and model ID share a **Model** entry in Runtime. **Quality** selects the route. Give the models the same display name and list the default route first. Saved model IDs remain distinct.
-- Set `billing` to `'company'` or `'variable'` to explain usage without a fixed price. Pilot retains reported charges.
-- The module owns endpoint selection and authentication. Pilot calls `request(init, send)` for each generation, including summaries and automatic titles. It supplies a POST with a JSON string body, content headers, cancellation signal and `redirect: 'error'`. Use the supplied fetch function `send(url, init)` so Pilot observes the gateway’s retry delay. Return a standard `Response` with a streaming Chat Completions body. Keep credentials out of metadata, error messages and responses. For a local failure, return a synthetic response with an `X-Pilot-Failure` header of `credential_unavailable` or `credential_cli_missing` (401), or `service_discovery` (503).
-- Models default to text input and zero estimated cost. Set `supportsImages: true` for image input and `cost` for Pi's per-million-token rates. Set `reasoning: true` to expose thinking levels. Pi's `thinkingLevelMap` maps levels to provider values, hides levels set to `null`, and requires explicit entries for `xhigh` and `max`. An optional `defaultThinkingLevel` applies when no compatible level was chosen. Explicit **Auto** delegates to Pi.
-- Set model `compat` for Pi's OpenAI Chat Completions compatibility options. For token-based reasoning, the provider can set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` token counts. Pi uses the high budget for higher levels too. [Provider schema and adapter](../packages/server/src/model-provider.ts)
-
-New chats start with an extension’s first model only when [no other model is set up](#api-models). To prefer it, set `agent.model`. An explicit `agent.model` must resolve at startup and must allow background work. Before disabling its module, remove that default and move scheduled chats to another model. Existing chats retain their saved model selection until you change it.
+The full ID of a model can have up to 160 characters. New chats start with an add-on’s first model only when [no other model is set up](#api-models). To prefer it, set `agent.model` in `config.toml`. Turning off the add-on leaves its models selected in existing chats and as that default, so choose another one there.
 
 ### Parallel delegation
 
@@ -390,7 +356,7 @@ volume = "pilot-project"
 allow_git_clone = true
 ```
 
-Pilot runs the `docker` CLI as its service account, with the server's environment, so a variable such as `DOCKER_HOST` selects the engine. The account needs access to that engine, and on a rootful engine that access is equivalent to root: Pilot and every in-process host module could start a privileged container that controls the host. Use rootless Docker for the service account, or a dedicated engine or VM that holds only the project. [Docker rootless mode](https://docs.docker.com/engine/security/rootless/) · [Docker daemon attack surface](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+Pilot runs the `docker` CLI as its service account, with the server's environment, so a variable such as `DOCKER_HOST` selects the engine. The account needs access to that engine, and on a rootful engine that access is equivalent to root: Pilot and every add-on could start a privileged container that controls the host. Use rootless Docker for the service account, or a dedicated engine or VM that holds only the project. [Docker rootless mode](https://docs.docker.com/engine/security/rootless/) · [Docker daemon attack surface](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
 
 Restart after editing TOML. Enable **Docker** in Settings and select it in a new chat. Enabling the location checks the engine, volume and image. The first call cleans up containers from interrupted calls. If a probe fails, Settings shows the reason and lets you retry. Pilot pins the image ID and the volume’s identity. After rebuilding the image or recreating the volume, reopen the location and start a new chat.
 
@@ -563,59 +529,6 @@ To disconnect a server from the file, remove `mcp.logbook` from the list, restar
 To let a routine add notes without approval, tick the box when Pilot asks to create a note in that folder. Any chat can then add notes there and in subfolders. A web page could prompt unwanted additions. The same chat can replace a note it created, even after you edit it or put another note at its path. Other changes, moves, deletions and log entries without a path still ask. The add-on’s settings list these folders. Choose **Ask again** to take one back.
 
 The add-on keeps the folders for one address. They stay when you change the key, and connecting another Logbook and allowing a folder there replaces them. It remembers up to 256 recent creations by path and chat, counting delegated tasks separately. A restart, move, deletion or restore through Pilot clears that memory, so edits ask again.
-
-## Custom tool extensions
-
-To add tools without a restart or a change to the configuration, [make an add-on](add-ons.md). Its tools have the options described here.
-
-The [example UTC clock](../examples/tools/clock.mjs) has a default export with a stable `name` and a `tools` array. Each tool supplies a name, description, JSON Schema `parameters` and an async `execute(args, api, context)` function. Pi validates the model’s arguments before calling it. A module can also [supply instructions](customization.md#extend-what-the-model-can-do) or [receive a private directory and serve HTTP requests](customization.md#give-a-host-tool-its-own-database).
-
-1. Register the local module in your TOML file and select its name in `extensions.add`. This example disables the default `pilot.clock`, because the module supplies the same `current_time` tool.
-
-   ```toml
-   [extensions]
-   add = ["example.clock"]
-   disabled = ["pilot.clock"]
-
-   [extensions.modules]
-   "example.clock" = "./examples/tools/clock.mjs"
-   ```
-
-2. Restart Pilot. In a new or existing chat, select a tool-capable model and ask for the current UTC time. Local echo cannot call tools.
-
-**Only register code that you trust.** A module runs inside Pilot from its start, with the same access to files, keys and the network.
-
-Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. To decide per call, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show a routine with the request, or `undefined` to run without asking. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
-
-By default, Pilot runs a round containing your tool in call order. Set `executionMode: 'parallel'` only for independent reads that can safely overlap and never call other tools. A nested call could otherwise wait for a slot held by its caller. If every tool in the round opts in, Pilot runs up to three at once in each chat or delegated task. The model gets the results in call order.
-
-Use `api.output` for live progress and return `output` for the final result. Pass `context.abortSignal` to slow operations. Ten seconds **after cancellation**, Pilot stops waiting but cannot end the work. Combine the signal with your own timeout for a per-call limit.
-
-```js
-{
-  name: 'publish_report',
-  description: 'Publish a report.',
-  parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
-  approval: { scope: 'example.reports' },
-  async execute({ text }, api, context) {
-    const timeout = AbortSignal.timeout(30_000);
-    const signal = context.abortSignal ? AbortSignal.any([context.abortSignal, timeout]) : timeout;
-    api.output('Publishing…');
-    const response = await fetch('https://reports.example.com', { method: 'POST', body: text, signal });
-    return { output: [{ type: 'text', text: 'Status ' + response.status }] };
-  }
-}
-```
-
-In TypeScript, check each tool literal with `satisfies GuardedTool`. A file in a folder beside your copy of Pilot can use `import type { GuardedTool } from '../pilot/packages/core/src/index.ts'`. Type-check host files in your own project.
-
-If two of your modules supply the same tool name, the later one in the list wins. To replace a built-in tool, disable its module.
-
-Pilot cannot tell where a module sends data, so a chat with [web access off](using-pilot.md#keep-a-chat-off-the-web) goes without it, including its prompt sections. If it sends nothing to another service, export `offline: true` beside `name` to keep it there.
-
-Use operator-controlled paths. Modules run with the service user’s privileges. Startup waits for each one, so defer slow work. The TOML key must match the exported name.
-
-To disable a module, remove it from `extensions.add` or `extensions.enabled` and restart. To uninstall, also remove its `extensions.modules` entry and any reference in `extensions.disabled`. Existing chats keep their history and refresh tools on the next message. Pilot leaves `extensions/<name>/` in the data directory.
 
 ## Routines
 
@@ -916,6 +829,6 @@ Give Pilot a hostname of its own, not just a port of its own. Browsers ignore th
 
 ## Quiesced backup and restore
 
-Before updating, stop local background jobs and Pilot. Copy the entire data directory, including SQLite sidecars. If you need to return to the previous release, restore this backup. A newer release can change the format of `durable.sqlite` when it first opens the file, and the older release then refuses to open it. A release from before web access could be turned off ignores that setting, so its chats have web access again, and it does not start with a custom module that exports `offline`. Keep the archive private. [Backup and restore](backup.md) covers MCP program files, credentials and expired sign-ins.
+Before updating, stop local background jobs and Pilot. Copy the entire data directory, including SQLite sidecars. If you need to return to the previous release, restore this backup. A newer release can change the format of `durable.sqlite` when it first opens the file, and the older release then refuses to open it. A release from before web access could be turned off ignores that setting, so its chats have web access again. Keep the archive private. [Backup and restore](backup.md) covers MCP program files, credentials and expired sign-ins.
 
 Pilot takes an exclusive SQLite transaction in a separate `owner.sqlite` file before opening the durable store. The OS releases the lock on process exit. Keep the file in place while Pilot runs and use a local filesystem with SQLite-compatible locking. The host test opens a quiesced copy independently and verifies conversation content, settings, the submission receipt and token. Run `pnpm exec vitest run packages/server` to repeat the host tests.

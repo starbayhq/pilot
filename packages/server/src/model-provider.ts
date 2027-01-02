@@ -10,7 +10,7 @@ const name = str({ pattern: '\\S', maxLength: 160 });
 const slug = str({ pattern: '^[a-z][a-z0-9._-]*$', maxLength: 158 });
 const tokens = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const definition = compile(obj({
-  id: slug, name, destination: opt(slug), credential: opt(oneOf(['1password', 'extension'] as const)),
+  id: slug, name, destination: opt(slug), credential: opt(lit('1password')),
   quality: opt(name), billing: opt(oneOf(['company', 'variable'] as const)), mayRequireApproval: opt(bool()),
   api: lit('openai-completions'),
   request: unknown(),
@@ -23,7 +23,7 @@ const definition = compile(obj({
   }), { minItems: 1 })
 }));
 
-// Pi owns the wire protocol. Only the module knows the real destination and credentials.
+// Pi owns the wire protocol. Only the add-on or the configuration knows the real destination and credentials.
 // Rebuild the request instead of forwarding ambient OpenAI SDK headers to another provider.
 type CompletionRequest = (init: RequestInit, send: typeof fetch) => Promise<Response>;
 
@@ -76,7 +76,7 @@ function completions(request: CompletionRequest, thinkingBudgets?: ThinkingBudge
     // A gateway can echo credentials or prompts in errors that Pi persists across retries.
     await response.body?.cancel().catch(() => {});
     const retry = response.headers.get('retry-after');
-    // Only a synthetic response from the host module may supply a local diagnostic.
+    // Only a response that the add-on made itself may supply a local diagnostic.
     const failure = !response.url && connectionFailure(response.status, response.headers.get('X-Pilot-Failure'));
     return new Response(failure ? 'pilot/' + failure : null, {
       status: response.status, headers: retry ? { 'Retry-After': retry } : undefined

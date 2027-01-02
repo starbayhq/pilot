@@ -104,13 +104,12 @@ The checks in the format prevent accidents, such as two tools with one name. The
 
 ## What stays in the base
 
-Chats, models, projects, approvals, files, search and the add-on loader. Everything else is a candidate to become an add-on. A new feature starts as one unless it can’t work outside the base.
+Chats, the usual model services, projects, approvals, files, search and the add-on loader. Everything else is a candidate to become an add-on. A new feature starts as one unless it can’t work outside the base.
 
 Routines, delegated tasks and questions can’t. Pilot has to save “this prompt was sent” in the same step as the prompt itself, or a crash at the wrong moment loses or repeats it. They and six smaller features stay built in, and each has an `addon.json` with `"builtIn": true`. That gives them the same switch as an add-on. The owner gets a small Pilot by turning off what they don’t use, without a second copy of the code that keeps chats consistent.
 
 ## Left out
 
-- **Model providers.** Pilot reads them once at the start. An add-on that supplies one is refused with an explanation.
 - **Pi’s tool wrappers and custom tasks.** A wrapper could sit around the approval check by accident. Both can follow when an add-on needs them.
 - **Several users, roles, a marketplace and a sandbox.** They would make the format larger than the features it carries.
 - **Dependencies.** Pilot installs no packages for an add-on. Authors bundle what they use.
@@ -126,7 +125,7 @@ Routines, delegated tasks and questions can’t. Pilot has to save “this promp
 5. Logbook, which proves settings, an MCP server with its own approval rules, and links in **Files**.
 6. Eclipse and the prompt starters, and with them the end of page extensions that had to be built into Pilot. Eclipse uses Pilot’s own components, so its page part is still compiled with Pilot, as is that of Notes.
 7. Discourse and Telegram, and a switch for each feature that stays built in, such as routines.
-8. Remove `extensions.modules`, which add-ons replace.
+8. Models from add-ons, and with them the end of `extensions.modules`. Those modules needed a configuration file, a restart and a copy of Pilot’s source.
 
 ## Acceptance
 

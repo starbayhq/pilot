@@ -113,10 +113,6 @@ test('a ready-built copy has the parts that load from disk', async () => {
 
   const licenses = await readFile(join(root, 'THIRD-PARTY-LICENSES.md'), 'utf8');
   for (const name of ['hono', 'svelte', 'dompurify', 'Instrument Sans']) expect(licenses).toContain(name);
-
-  await writeFile(join(temp.path, 'config.toml'), '[extensions]\nadd = ["mine"]\nmodules.mine = "./mine.mjs"');
-  await expect(run(process.execPath, [join(server, 'dist/server.mjs')], { env: { PILOT_CONFIG: join(temp.path, 'config.toml') } }))
-    .rejects.toThrow('A ready-built Pilot can’t load extensions.modules. Make an add-on instead');
 });
 
 test('the installer updates its own folder, and leaves any other alone', async () => {

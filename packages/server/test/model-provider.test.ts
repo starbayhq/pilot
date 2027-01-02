@@ -8,7 +8,6 @@ import { settled } from '../../../tests/faux.ts';
 import { modelFailure } from '../../core/src/model-failure.ts';
 import { clockExtension } from '../src/clock.ts';
 import { loadConfig } from '../src/config.ts';
-import { chatExtensions, loadExtensionModules } from '../src/extensions.ts';
 import { modelProvider } from '../src/model-provider.ts';
 
 let root: string;
@@ -71,34 +70,20 @@ ${models}`);
   expect(JSON.stringify([runtime.models, connections.list()])).not.toMatch(/remote\.test|test-secret|PILOT_TEST_LAB_KEY/);
 });
 
-it('loads only selected providers, streams tools and keeps the chosen model through restart', async () => {
-  const file = join(root, 'gateway.mjs');
-  const path = join(root, 'config.toml');
-  await writeFile(file, `export default () => ({ name: 'gateway', providers: [{
-    ...${JSON.stringify(spec)}, destination: 'team', credential: '1password', mayRequireApproval: true,
-    request: (init, send) => send('https://gateway.invalid/v1/chat/completions', init)
-  }] });`);
-  const mapping = '[extensions.modules]\ngateway="./gateway.mjs"';
-  await writeFile(path, mapping);
-  expect((await loadConfig(path)).extensionModules.some(mod => mod.name === 'gateway')).toBe(false);
-  await writeFile(path, '[agent]\nmodel="' + id + '"\n[extensions]\nadd=["gateway"]\n' + mapping);
-  const config = await loadConfig(path);
-  expect(config.agentModel).toBe(id);
-  const modules = await loadExtensionModules(config.extensionModules, root);
-  expect(chatExtensions(modules)).toEqual([]);
-  const modelProviders = modules.flatMap(mod => mod.providers ?? []);
-  expect(modelProviders[0]).toMatchObject({ destination: 'gateway/team', credential: '1password', mayRequireApproval: true });
+it('streams tools through the supplied request and keeps the chosen model through a restart', async () => {
+  const request = (init: RequestInit, send: typeof fetch) => send('https://gateway.invalid/v1/chat/completions', init);
+  const modelProviders = [modelProvider({ ...spec, destination: 'team', credential: '1password', mayRequireApproval: true, request })];
   const call = { index: 0, type: 'function', id: 'call_1', function: { name: 'current_time', arguments: '{}' } };
   const post = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stream({ tool_calls: [call] }, 'tool_calls'))
     .mockImplementation(async () => stream({ content: 'Done' }));
   vi.stubEnv('OPENAI_ORG_ID', 'ambient-organization');
   vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Unrelated: ambient-secret');
   runtime = await createRuntime({ dataDir: root }, async () => ({
-    modelProviders, agent: { instructions: 'Test', model: config.agentModel }, extensions: [clockExtension]
+    modelProviders, agent: { instructions: 'Test', model: id }, extensions: [clockExtension]
   }));
   expect(runtime.agent).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
   expect(runtime.models.find(m => m.id === id)).toEqual({
-    id, name: 'Lab chat', provider: 'example', providerName: 'Example', destination: 'gateway/team', mayRequireApproval: true,
+    id, name: 'Lab chat', provider: 'example', providerName: 'Example', destination: 'team', mayRequireApproval: true,
     reasoning: true, supportsImages: false, billing: 'unknown',
     thinkingLevels: ['off', 'low', 'medium', 'xhigh'], defaultThinkingLevel: 'xhigh'
   });

@@ -28,7 +28,7 @@ import type {
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
-import { clientIdentity, featureOn, modelRegistry, type FeatureSwitch, type ModelRegistryOptions } from './models.ts';
+import { clientIdentity, featureOn, modelRegistry, type FeatureSwitch, type HostProvider, type ModelRegistryOptions } from './models.ts';
 import type { ApiChange } from './api-models.ts';
 import { Chat, RoutineFailure, UndoneReply, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
@@ -62,7 +62,7 @@ import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 export { RuntimeError } from './errors.ts';
 export { waitingChat, type BackgroundJobs, type WaitingChat } from './background-jobs.ts';
 export { ChatGPTAccountMismatch } from './credentials.ts';
-export { NoEligibleModels, type FeatureSwitch } from './models.ts';
+export { NoEligibleModels, type FeatureSwitch, type HostProvider } from './models.ts';
 export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
@@ -240,7 +240,7 @@ function validateRunId(id: string) {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new RuntimeError(400, 'Invalid run ID.');
 }
 
-/** Acquire exclusive ownership before loading host modules or opening any store. */
+/** Acquire exclusive ownership before loading add-ons or opening any store. */
 export async function createRuntime(options: RuntimeOptions,
   initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'modelProviders' | 'workspaceApproval' | 'routineServiceCheck' | 'delegationEnabled' | 'routinesEnabled' | 'questionsEnabled' | 'hostedSearchEnabled'>>) {
   const release = acquireStoreLock(options.dataDir);
@@ -265,7 +265,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const extensions = [...options.extensions ?? []];
   const publicWeb = extensions.find(extension => extension.name === 'pilot.public-web');
   if (options.hostedSearchEnabled) extensions.push({ ...createHostedSearchExtension(!!publicWeb), available: featureOn(options.hostedSearchEnabled) });
-  // Resolve capabilities once, after host modules have loaded. The readers share a tool name.
+  // Resolve capabilities once, after add-ons have loaded. The readers share a tool name.
   const enabled: HostExtension[] = extensions.some(ext => ext.name === 'pilot.coding')
     ? extensions.filter(ext => ext.name !== 'pilot.project-read') : extensions;
   const agent = options.agent ?? defaultAgent;
@@ -626,12 +626,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const databasePath = resolve(options.dataDir, 'durable.sqlite');
   const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel, providers.billing);
   const hasChatFiles = createFileProbe();
-  // An unavailable API default stays pinned until the owner repairs it or explicitly picks another.
-  const pinned = agent.model;
-  const apiDefault = pinned && providers.connections.info.get(pinned.split('/', 1)[0]);
-  if (!apiDefault || providers.models.getModel(apiDefault.id, pinned.slice(apiDefault.id.length + 1))) {
-    settings({ thinkingLevel: agent.thinkingLevel });
-  }
+  // The owner can disconnect an API or turn off an add-on. Its model stays the default until they bring it back or pick another.
+  const [source = ''] = agent.model?.split('/', 1) ?? [];
+  const canReturn = providers.connections.info.has(source) || source.startsWith('addon.');
+  if (!canReturn || providers.models.getModel(source, agent.model!.slice(source.length + 1))) settings({ thinkingLevel: agent.thinkingLevel });
   // Pi keeps this override table. Update it when Settings enables models after startup.
   const modelOverrides: Record<string, { backgroundTokens: number; reserveTokens?: number; keepRecentTokens?: number }> = {};
   function refreshCompaction() {
@@ -2127,6 +2125,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, grok: providers.grok, goUsage: providers.goUsage,
     receiveDirectMessage: direct.receiveDirectMessage,
     toolTokens,
+    /** Change the models that an add-on supplies. Chats that use one that is gone say so with their next message. */
+    setModelProviders(next: readonly HostProvider[], before?: readonly HostProvider[]) {
+      providers.setProviders(next, before);
+      refreshCompaction();
+    },
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: HostExtension) {
       installExtension(extension);

@@ -78,7 +78,7 @@ export function pack(out: string) {
   // Workers and the notes module run from their source files. The build names each of them.
   const workers = new Set(readdirSync(join(root, server)).filter(file => file.endsWith('.mjs'))
     .flatMap(file => [...read(join(server, file)).matchAll(/\.\.\/src\/([\w./-]+\.(?:ts|mjs))/g)].map(match => 'packages/server/src/' + match[1])));
-  // It needs every package, and only runs for the extension modules that add-ons replace.
+  // Only a copy of the source has it, and that is how Pilot knows where it runs.
   workers.delete('packages/server/src/host.ts');
   for (const path of ['package.json', 'LICENSE', 'config.example.toml', 'agents', 'addons', 'docs/add-ons.md', 'packages/server/package.json', server, 'packages/web/build', ...workers]) {
     cpSync(join(root, path), join(stage, path), { recursive: true, filter: path => basename(path) !== '.vite' });

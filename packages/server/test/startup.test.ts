@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import pilot from '../../../package.json' with { type: 'json' };
@@ -31,7 +30,7 @@ vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async 
   extensions: [{ name: 'pilot.bash' }], workspaceApproval: { scope: 'workspace-locations', extensions: ['pilot.bash'] }
 }) }));
 vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => ({ extensions: () => [{ name: 'mcp.docs' }], close() {}, start() {} }) }));
-vi.mock('../src/addons.ts', () => ({ openAddons: async () => ({ on: (id: string) => id !== 'computer-health', extensions: () => [{ name: 'addon.goal' }], skills: () => [], close() {}, start() {} }) }));
+vi.mock('../src/addons.ts', () => ({ openAddons: async () => ({ on: (id: string) => id !== 'computer-health', extensions: () => [{ name: 'addon.goal' }], modelProviders: () => [], skills: () => [], close() {}, start() {} }) }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 const address = { origin: 'http://127.0.0.1:1969', localOrigin: 'http://127.0.0.1:1969' };
@@ -65,7 +64,7 @@ it.each([
   const probe = Object.assign(new EventEmitter(), { listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {} });
   createServer.mockReturnValueOnce(probe).mockReturnValue(server);
   loadConfig.mockResolvedValue({
-    ...models, ...address, dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], extensionModules: [], mcpServers: [], modelProviders: [], authMode: 'token'
+    ...models, ...address, dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], modelProviders: [], authMode: 'token'
   });
   createRuntime.mockImplementation(async (_options, load) => {
     await load();
@@ -104,7 +103,7 @@ it('finds a taken port before unfinished or overdue work starts', async () => {
   const busy = Object.assign(new Error('address in use'), { code: 'EADDRINUSE', port: 1969 });
   const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', busy)); return server; } });
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ ...address, port: 1969, dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], modelProviders: [], authMode: 'token' });
+  loadConfig.mockResolvedValue({ ...address, port: 1969, dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], mcpServers: [], modelProviders: [], authMode: 'token' });
   const work = vi.fn();
   createRuntime.mockImplementation(async (_options, load) => { await load(); work(); });
   const { start } = await import('../src/host.ts');
@@ -120,13 +119,12 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
     listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {}
   });
   createServer.mockReturnValueOnce(probe).mockImplementationOnce(() => { throw new Error('listener failed'); });
-  const order = ['example.clock', 'addon.goal', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
+  const order = ['addon.goal', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
     'pilot.add-ons', 'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
   loadConfig.mockResolvedValue({
     ...address,
     dataDir: '/tmp/pilot-startup-store', codingRoot: '/project', workspaceRoot: '/files', authMode: 'token',
-    enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }], modelProviders: [],
-    extensionModules: [{ name: 'example.clock', file: resolve('examples/tools/clock.mjs') }]
+    enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }], modelProviders: []
   });
   const close = vi.fn();
   createRuntime.mockImplementation(async (_options, load) => {

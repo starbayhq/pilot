@@ -15,8 +15,8 @@ data_dir = "./data"
 # A Markdown file with your own instructions for every chat. Without it, Pilot uses agents/chat.md, which comes with it.
 # instructions = "./my-instructions.md"
 # Optional default for new chats. The provider must be available at startup.
-# See docs/server.md#model-provider-extensions for a private gateway example.
-# model = "team/lab/chat"
+# The models of an add-on start with "addon." and its ID. See docs/add-ons.md#models.
+# model = "addon.gateway/lab/chat"
 
 [runtime]
 max_concurrent_runs = 2
@@ -92,11 +92,6 @@ max_concurrent_runs = 2
 # ssh_config = "./development.ssh"
 # projects_root = "/home/pilot-dev/projects"
 # The first chat suggests pilot-scratch. Users can enter their own folder name.
-# To load a custom tool, select its name in add and declare its path below.
-# For example.clock, set add = ["example.clock"] and disabled = ["pilot.clock"]
-# in [extensions], because both clocks define current_time.
-# [extensions.modules]
-# "example.clock" = "./examples/tools/clock.mjs"
 
 # Add programs and web servers in Settings → MCP without restarting.
 # Disable pilot.mcp to hide the tab and ignore servers added there.

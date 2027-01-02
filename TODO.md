@@ -28,7 +28,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Turn off what you don’t use.** Routines, delegated tasks, questions, plans, skills, web search, previews, computer health and the search of other chats each have a switch in Settings, which shows how many tokens their tools take. They stay built in, because Pilot saves their state together with the chat. [Guide](docs/add-ons.md#choose-what-the-model-can-do)
 
-- [ ] **Remove `extensions.modules`.** Add-ons have to supply models first.
+- [x] **Let add-ons bring models.** They appear without a restart and replace `extensions.modules`, which needed a configuration file and a copy of Pilot’s source. [Guide](docs/add-ons.md#models)
 
 - [x] **Fail the build when Pilot grows past a size limit.** [The limits](scripts/release.ts) cover the download and the first page load.
 

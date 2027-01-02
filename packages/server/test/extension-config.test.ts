@@ -28,27 +28,13 @@ const defaults = [
 
 it('makes the same default extensions available locally and remotely', async () => {
   expect(await load()).toMatchObject({
-    enabledExtensions: defaults, extensionModules: [],
+    enabledExtensions: defaults,
     delegationEnabled: true, routinesEnabled: true, questionsEnabled: true, hostedSearchEnabled: true
   });
   expect((await load('[server]\norigin="https://pilot.example.test"')).enabledExtensions).toEqual(defaults);
   expect(await load('[extensions]\ncoding_root="./project"')).toMatchObject({
-    codingRoot: join(root, 'project'), extensionModules: [], enabledExtensions: defaults
+    codingRoot: join(root, 'project'), enabledExtensions: defaults
   });
-});
-
-it('keeps the two opt-in readers and Code Mode reserved even when disabled', async () => {
-  for (const name of ['pilot.workspace', 'pilot.project-read', 'codemode']) {
-    await expect(load(`[extensions.modules]\n"${name}"="./override.mjs"`)).rejects.toThrow(`Cannot replace built-in extension ${name}.`);
-  }
-});
-
-it('adds a local module and Code Mode without losing any default capabilities', async () => {
-  const config = await load('[extensions]\nadd=[" example.notes ","codemode"]\n[extensions.modules]\n"example.notes"="./notes.mjs"\nunused="./missing.mjs"');
-  expect(config.enabledExtensions).toEqual([...defaults, 'example.notes', 'codemode']);
-  expect(config).toMatchObject({ hostedSearchEnabled: true, delegationEnabled: true, routinesEnabled: true, questionsEnabled: true });
-  expect(config.extensionModules).toEqual([{ name: 'example.notes', file: join(root, 'notes.mjs') }]);
-  expect(console.warn).not.toHaveBeenCalled();
 });
 
 it('removes explicitly disabled defaults while retaining the remaining defaults', async () => {
@@ -61,7 +47,7 @@ it('removes explicitly disabled defaults while retaining the remaining defaults'
 
 it('enables nothing beyond a strict allowlist and warns that it replaces defaults', async () => {
   expect(await load('[extensions]\nenabled=["pilot.public-web"]')).toMatchObject({
-    enabledExtensions: ['pilot.public-web'], extensionModules: [],
+    enabledExtensions: ['pilot.public-web'],
     hostedSearchEnabled: false, delegationEnabled: false, routinesEnabled: false, questionsEnabled: false
   });
   expect(vi.mocked(console.warn).mock.calls.flat().join(' ')).toContain('extensions.enabled');
@@ -70,7 +56,9 @@ it('enables nothing beyond a strict allowlist and warns that it replaces default
 it.each([
   'enabled=["pilot.clock"]\nadd=["codemode"]',
   'add=["pilot.clock"]\ndisabled=["pilot.clock"]',
-  'disabled=["pilot.web-seach"]'
+  'disabled=["pilot.web-seach"]',
+  'add=["example.notes"]',
+  'add=["mcp.docs"]'
 ])('rejects ambiguous or invalid extension selection: %s', async selection => {
   await expect(load('[extensions]\n' + selection)).rejects.toThrow();
 });
@@ -94,12 +82,10 @@ it('adds selected MCP servers without dropping default web tools or enabling oth
   expect(config.enabledExtensions).toEqual(expect.arrayContaining(['mcp.docs', 'pilot.web-search', 'pilot.public-web', 'pilot.delegate']));
   expect(config.enabledExtensions).not.toContain('mcp.off');
   expect(config.enabledExtensions).not.toContain('mcp.unselected');
-  expect(config.extensionModules).toEqual([]);
 });
 
-it('does not read an MCP config or load a module merely because its name is disabled', async () => {
-  const config = await load('[mcp]\nconfig="missing.json"\n[extensions]\ndisabled=["mcp.private","example.private"]\n[extensions.modules]\n"example.private"="./missing.mjs"');
+it('does not read an MCP config merely because one of its servers is disabled', async () => {
+  const config = await load('[mcp]\nconfig="missing.json"\n[extensions]\ndisabled=["mcp.private"]');
   expect(config.mcpServers).toEqual([]);
-  expect(config.extensionModules).toEqual([]);
   expect(config).toMatchObject({ hostedSearchEnabled: true, delegationEnabled: true });
 });

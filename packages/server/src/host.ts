@@ -16,7 +16,7 @@ import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { mcpSettingsName } from './extension-names.ts';
 import { loadMcpExtensions, type McpServers } from './mcp.ts';
-import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './extensions.ts';
+import type { ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { readWebBuild, signInLink } from './sign-in.ts';
@@ -58,13 +58,10 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     const opening: Promise<PilotRuntime> = createRuntime({ ...config, onArchive: chat => mcp?.archive(chat), dataDir: data, routineNotifier: messengers.routines, ownerNotifier: messengers.owner, directMessenger: messengers.direct }, async () => {
       const agent = await loadAgent(config.agentInstructions);
       if (config.agentModel) agent.model = config.agentModel;
-      const modules = await loadExtensionModules(config.extensionModules, data);
-      const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
-      for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
       const addons = await openAddons(data, extensionRoutes, messengers, config.enabledExtensions);
       resources.defer(addons.close);
       addOns = addons;
-      const extensions = [...chatExtensions(modules), ...addons.extensions()];
+      const extensions = addons.extensions();
       const context = { addons, dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
       async function openLocations() {
         const project = await loadWorkspaceLocations({ ...config, dataDir: data, skillNames });
@@ -97,7 +94,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const port = createServer().listen(config.port, config.host);
       await once(port, 'listening');
       port.close();
-      return { agent, extensions, modelProviders, workspaceApproval, routineServiceCheck, ...flags };
+      return { agent, extensions, modelProviders: [...config.modelProviders, ...addons.modelProviders()], workspaceApproval, routineServiceCheck, ...flags };
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.

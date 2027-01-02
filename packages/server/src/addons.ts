@@ -4,11 +4,11 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
-import type { HostExtension, PilotRuntime } from '@starbayhq/pilot-core';
+import type { HostExtension, HostProvider, PilotRuntime } from '@starbayhq/pilot-core';
 import { Marked } from 'marked';
 import { addonName, addonRoot, currentAddons, ownSource, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
 import { builtins } from './builtins.ts';
-import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
+import { chatExtension, checkModule, type ExtensionFetch } from './extensions.ts';
 import type { McpAddonFor, McpServers } from './mcp.ts';
 import type { Messenger, Messengers } from './messengers.ts';
 
@@ -25,7 +25,7 @@ export type AddonStatus = {
   themes?: AddonTheme[];
   error?: string;
 };
-type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger };
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger; providers?: HostProvider[] };
 
 const webTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -50,7 +50,7 @@ function piFor(id: string) {
 }
 export type AddonPi = ReturnType<typeof piFor>;
 
-async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'id' | 'version' | 'dir'>, mcpServer: McpServers['use']) {
+async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'id' | 'version' | 'dir'>, { mcpServer, reload }: { mcpServer: McpServers['use']; reload(): Promise<void> }) {
   let exported = (await import(pathToFileURL(join(dir, 'server.mjs')).href + '?' + version)).default;
   if (typeof exported === 'function') {
     exported = await exported({
@@ -59,6 +59,8 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
       Marked,
       /** An MCP server that is connected, to call its tools. */
       mcpServer,
+      /** Runs this function again, such as after the owner has changed a setting that its tools or models depend on. */
+      reload,
       get dataDir() {
         const dir = join(dataDir, 'extensions', addonName(id));
         mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -67,7 +69,6 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
     });
   }
   const mod = checkModule(typeof exported === 'object' && exported ? { ...exported, name: addonName(id) } : exported);
-  if (mod.providers) throw new Error('An add-on can’t supply models yet. Use an extension module in config.toml.');
   const prefix = id.replaceAll('-', '_');
   const tools = mod.tools?.map((tool: NonNullable<HostExtension['tools']>[number] & { approval?: { scope: string } }) => {
     const name = prefix + '__' + tool.name;
@@ -77,8 +78,19 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
   });
   if (tools && new Set(tools.map(tool => tool.name)).size !== tools.length) throw new Error('Two tools have the same name.');
   const sections = mod.sections?.map(section => ({ ...section, key: `addon_${prefix}_${section.key}` }));
-  const [extension] = chatExtensions([{ ...mod, ...tools && { tools }, ...sections && { sections } }]);
-  return { extension, fetch: mod.fetch, mcp: mod.mcp, messenger: mod.messenger };
+  return { extension: chatExtension({ ...mod, ...tools && { tools }, ...sections && { sections } }), fetch: mod.fetch, mcp: mod.mcp, messenger: mod.messenger,
+    providers: mod.providers?.length ? await modelProviders(addonName(id), mod.providers) : undefined };
+}
+
+/** The add-on's name in front keeps its models apart from all others. With a single provider, that is the whole ID. */
+async function modelProviders(name: string, inputs: readonly { id?: string; destination?: string }[]): Promise<HostProvider[]> {
+  const { modelProvider } = await import('./model-provider.ts');
+  const ids = inputs.map(({ id }) => id === undefined ? name : name + '.' + id);
+  if (new Set(ids).size !== ids.length) throw new Error('Give each model provider its own id.');
+  return inputs.map((input, index) => {
+    const item = modelProvider({ ...input, id: ids[index] });
+    return item.destination ? { ...item, destination: name + '/' + item.destination } : item;
+  });
 }
 
 export type Addons = Awaited<ReturnType<typeof openAddons>>;
@@ -89,10 +101,12 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   const available = new Set(builtins.flatMap(({ addon, name }) => addon && (enabledExtensions?.includes(name) ?? true) ? [addon] : []));
   const loaded = new Map<string, Loaded>();
   let statuses: AddonStatus[] = [];
-  let install: ((extension: HostExtension) => void) | undefined;
+  let install: PilotRuntime['installExtension'] | undefined;
+  let setProviders: PilotRuntime['setModelProviders'] | undefined;
   let servers: McpServers | undefined;
   let toolTokens = (_extension: string) => 0;
   let closed = false;
+  let loading: string | undefined;
 
   async function unload(id: string) {
     const addon = loaded.get(id);
@@ -101,22 +115,27 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     routes.delete(addonName(id));
     // Pi keeps an extension that chats have selected. An empty one in its place gives them nothing.
     if (addon.extension) install?.({ name: addonName(id), available: () => false });
+    if (addon.providers) setProviders?.([], addon.providers);
     if (addon.mcp) servers?.rebuild();
     await messengers?.set(id);
   }
 
-  async function load(id: string, { version, dir }: CurrentAddon) {
+  async function load(id: string, { version, dir }: Pick<CurrentAddon, 'version' | 'dir'>) {
     const addon = await readAddonFolder(dir).catch(error => {
       throw error.code === 'ENOENT' ? new Error('Its files are missing. Add it again.') : error;
     });
     if (addon.id !== id || addon.version !== version) throw new Error('Its files have changed on disk. Add it again.');
-    const server = addon.parts.server ? await loadServer(dataDir, { id, version, dir }, name => servers?.use(name)) : undefined;
+    loading = id;
+    let server;
+    try { server = addon.parts.server ? await loadServer(dataDir, { id, version, dir }, { mcpServer: name => servers?.use(name), reload: () => reload(id) }) : undefined; }
+    finally { loading = undefined; }
     if (closed) return;
     const before = loaded.get(id);
     if (server?.extension) install?.(server.extension);
     else if (before?.extension) install?.({ name: addonName(id), available: () => false });
     if (server?.fetch) routes.set(addonName(id), server.fetch);
     else routes.delete(addonName(id));
+    if (server?.providers || before?.providers) setProviders?.(server?.providers ?? [], before?.providers);
     // The rest is on disk.
     const files = new Map([...addon.files].filter(([path]) => path.endsWith('/SKILL.md') || (addon.parts.web && extname(path) in webTypes)));
     loaded.set(id, { ...addon, dir, files, ...server });
@@ -156,6 +175,16 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   // One at a time: a change during a load waits, and the last one sees the final state.
   let line: Promise<void> = Promise.resolve();
   const queue = () => line = line.then(() => closed ? undefined : sync()).catch(error => { console.warn(error.message); });
+  async function reload(id: string) {
+    // It would wait for itself, and everything else for it.
+    if (loading === id) throw new Error('Call reload() after the add-on has loaded.');
+    const work = line.then(async () => {
+      const addon = loaded.get(id);
+      if (addon && !closed) await load(id, addon);
+    });
+    line = work.catch(() => {});
+    return work;
+  }
   await mkdir(addonRoot(dataDir), { mode: 0o700, recursive: true });
   await queue();
   let pending: NodeJS.Timeout | undefined;
@@ -172,9 +201,11 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   return {
     on: (id: string) => loaded.has(id),
     extensions: () => [...loaded.values()].flatMap(addon => addon.extension ?? []),
+    modelProviders: () => [...loaded.values()].flatMap(addon => addon.providers ?? []),
     /** From now on, chats get changes while Pilot runs. */
-    start(runtime: Pick<PilotRuntime, 'installExtension' | 'toolTokens'>, mcpServers?: McpServers) {
+    start(runtime: Pick<PilotRuntime, 'installExtension' | 'setModelProviders' | 'toolTokens'>, mcpServers?: McpServers) {
       install = runtime.installExtension;
+      setProviders = runtime.setModelProviders;
       toolTokens = runtime.toolTokens;
       servers = mcpServers;
     },

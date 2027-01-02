@@ -73,13 +73,13 @@ async function discoverModels(access: string, supported: ReadonlyMap<string, Mod
   return { pilotModels: [...visible.values()], pilotModelsFetchedAt: Date.now() };
 }
 
-interface HostProvider {
+export interface HostProvider {
   provider: Provider;
   defaults: ReadonlyMap<string, ThinkingLevel>;
   destination?: string;
   quality?: string;
   billing?: 'company' | 'variable';
-  credential?: '1password' | 'extension' | 'environment' | 'server';
+  credential?: '1password' | 'environment' | 'server';
   mayRequireApproval?: boolean;
 }
 
@@ -98,16 +98,7 @@ export interface ModelRegistryOptions {
 
 export function modelRegistry(options: ModelRegistryOptions) {
   const { dataDir, openaiModel, deepseekModel, hostedSearchEnabled, mockResponse = echo } = options;
-  const defaults = new Map<string, ThinkingLevel>();
   const extensions = new Map<string, HostProvider>();
-  for (const entry of options.modelProviders ?? []) {
-    const { provider, defaults: levels } = entry;
-    if (reservedProvider(provider.id) || extensions.has(provider.id)) {
-      throw new Error(`Duplicate or reserved model provider: ${provider.id}`);
-    }
-    extensions.set(provider.id, entry);
-    for (const [model, level] of levels) defaults.set(`${provider.id}/${model}`, level);
-  }
   // Explicit API-key mode uses its own Pi credential context. A stored ChatGPT grant
   // takes precedence over ambient keys in Pi, so only OAuth mode opens that store.
   const credentials = openaiModel ? undefined : new ChatGPTStore(dataDir);
@@ -217,7 +208,22 @@ export function modelRegistry(options: ModelRegistryOptions) {
   const deepseek = deepseekProvider();
   const deepseekModels = new Map(deepseek.getModels().map(model => [model.id, model]));
   connections.builtin(hostedSearchEnabled ? withHostedSearch(deepseek) : deepseek, deepseekModel);
-  for (const { provider } of options.modelProviders ?? []) models.setProvider(provider);
+  /** Put these in place of the ones that an add-on supplied before. */
+  function setProviders(next: readonly HostProvider[], before: readonly HostProvider[] = []) {
+    for (const { provider: { id } } of before) {
+      extensions.delete(id);
+      models.deleteProvider(id);
+    }
+    for (const entry of next) {
+      const { provider } = entry;
+      if (reservedProvider(provider.id) || extensions.has(provider.id)) {
+        throw new Error(`Duplicate or reserved model provider: ${provider.id}`);
+      }
+      extensions.set(provider.id, entry);
+      models.setProvider(provider);
+    }
+  }
+  setProviders(options.modelProviders ?? []);
   // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
   const xai = xaiProvider(), subscription = xai.auth.oauth!;
   const grokModels = xai.getModels();
@@ -270,6 +276,10 @@ export function modelRegistry(options: ModelRegistryOptions) {
   function billing(provider: string, id: string, cost = recordedModel(provider, id)?.cost): ModelBilling | undefined {
     return extensions.get(provider)?.billing ?? modelBilling(provider, id, cost);
   }
+  function defaultThinkingLevel(id: string) {
+    const slash = id.indexOf('/');
+    return extensions.get(id.slice(0, slash))?.defaults.get(id.slice(slash + 1));
+  }
   function catalog(): ModelInfo[] {
     return models.getModels().map(model => {
       const route = extensions.get(model.provider);
@@ -282,7 +292,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
         billing: billing(model.provider, model.id, model.cost),
         mayRequireApproval: route?.mayRequireApproval || connections.info.get(model.provider)?.mayRequireApproval || undefined,
         reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model),
-        defaultThinkingLevel: defaults.get(id)
+        defaultThinkingLevel: defaultThinkingLevel(id)
       };
     });
   }
@@ -382,14 +392,13 @@ export function modelRegistry(options: ModelRegistryOptions) {
     if (configured) return configured;
     const { model, problem } = grok.status();
     if (model && !problem) return model;
-    // A provider from Settings or a module takes the place of Local echo, never of a default the host already has.
+    // A provider from Settings, the configuration or an add-on takes the place of Local echo, never of a default the host already has.
     return firstModel([...connections.info.keys(), ...extensions.keys()]) ?? 'faux/faux-1';
   }
-  const installed = [...extensions.values()].map(({ provider, credential, mayRequireApproval }): ModelConnection => ({
+  const list = () => [...[...extensions.values()].map(({ provider, credential, mayRequireApproval }): ModelConnection => ({
     id: provider.id, name: provider.name, models: provider.getModels().map(model => model.id),
-    source: credential ?? 'extension', editable: false, mayRequireApproval
-  }));
-  const list = () => [...installed, ...connections.info.values()];
+    source: credential ?? 'addon', editable: false, mayRequireApproval
+  })), ...connections.info.values()];
 
   const testing = new Set<string>();
   async function test(id: string, modelId: string, signal: AbortSignal) {
@@ -415,6 +424,6 @@ export function modelRegistry(options: ModelRegistryOptions) {
   }
 
   return { connections, modelConnections: { list, test, catalog: connections.catalog.bind(connections) },
-    models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
+    models, setProviders, catalog, defaultModel, defaultThinkingLevel,
     recordedModel, billing, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

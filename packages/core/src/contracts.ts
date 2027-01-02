@@ -218,7 +218,7 @@ export interface ModelConnection {
   id: string;
   name: string;
   models: string[];
-  source: 'none' | 'environment' | 'saved' | '1password' | 'extension' | 'server';
+  source: 'none' | 'environment' | 'saved' | '1password' | 'addon' | 'server';
   hostSource?: 'environment' | '1password';
   editable: boolean;
   single?: boolean;
@@ -244,7 +244,7 @@ export interface ModelInfo {
   name: string;
   provider: string;
   providerName?: string;
-  /** Routes share a destination only within the same host module. */
+  /** Routes share a destination only within the same add-on. */
   destination?: string;
   quality?: { group: string; model: string; label: string };
   billing?: ModelBilling;

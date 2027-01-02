@@ -43,7 +43,7 @@ async function host() {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     try { return await runAddonCommand([...args, '--yes'], data, { cwd: root.path }); } finally { info.mockRestore(); }
   }
-  async function start() {
+  async function start(model = 'faux/faux-1') {
     const routes = new Map<string, ExtensionFetch>();
     const addons = await openAddons(data, routes);
     const skills = await openSkills(data, addons.skills);
@@ -51,12 +51,12 @@ async function host() {
       requests.push([...messages]);
       const next = script.shift() ?? fauxAssistantMessage('Done.');
       return typeof next === 'function' ? next(options?.signal) : next;
-    } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, createAddonTools(data, addons), ...addons.extensions()] }));
+    } }, async () => ({ agent: { model, instructions: 'Help.' }, modelProviders: addons.modelProviders(), extensions: [skills.extension, createAddonTools(data, addons), ...addons.extensions()] }));
     const installed = Promise.withResolvers<void>();
-    addons.start({ toolTokens: runtime.toolTokens, installExtension(extension) { runtime.installExtension(extension); installed.resolve(); } });
+    addons.start({ ...runtime, installExtension(extension) { runtime.installExtension(extension); installed.resolve(); } });
     const close = async () => { addons.close(); await runtime.close(); };
     onTestFinished(close);
-    const { id } = await runtime.create({});
+    const { id } = await runtime.create({ model: 'faux/faux-1' });
     return {
       addons, routes, runtime, id, close, skills, installed: installed.promise,
       added: async () => (await addons.list()).filter(({ source }) => source !== 'Pilot'),
@@ -121,12 +121,56 @@ it('offers a switch for what is built in, unless the configuration leaves it out
   await using data = await mkdtempDisposable(join(tmpdir(), 'pilot-addons-'));
   const addons = await openAddons(data.path, new Map(), undefined, ['pilot.routines', 'pilot.public-web']);
   onTestFinished(addons.close);
-  addons.start({ installExtension() {}, toolTokens: name => name === 'pilot.public-web' ? 200 : 0 });
+  addons.start({ installExtension() {}, setModelProviders() {}, toolTokens: name => name === 'pilot.public-web' ? 200 : 0 });
   const features = async () => (await addons.list()).filter(addon => addon.feature);
   expect(await features()).toMatchObject([{ id: 'routines', on: true }, { id: 'web-search', on: true, tokens: 200 }]);
   await changeAddon(data.path, 'web-search', false);
   expect(await features()).toMatchObject([{ on: true }, { on: false, tokens: 200 }]);
   expect([addons.on('routines'), addons.on('web-search')]).toEqual([true, false]);
+});
+
+it('supplies models, changes them when it reloads, and takes them away when it is turned off', async () => {
+  const { write, command, start } = await host();
+  // It keeps the name of its model in a file, as a form in Settings would.
+  await write('lab', { 'server.mjs': `import { readFileSync, writeFileSync } from 'node:fs';
+    export default async ({ dataDir, reload }) => {
+      const file = dataDir + '/model';
+      let name = 'first';
+      try { name = readFileSync(file, 'utf8'); } catch {}
+      if (name === 'early') await reload();
+      const reply = { choices: [{ index: 0, delta: { content: 'I am ' + name }, finish_reason: 'stop' }] };
+      const provider = { name: 'Lab', destination: 'here', api: 'openai-completions', models: [{ id: 'org/' + name, name, contextWindow: 9000, maxTokens: 900, defaultThinkingLevel: 'off' }],
+        request: async () => new Response('data: ' + JSON.stringify(reply) + '\\n\\ndata: [DONE]\\n\\n', { headers: { 'Content-Type': 'text/event-stream' } }) };
+      return {
+        providers: [provider, { ...provider, id: 'fast' }],
+        async fetch(request) { writeFileSync(file, await request.text()); await reload(); return new Response('Saved.'); }
+      };
+    };` });
+  await command('add', 'lab');
+  const pilot = await start('addon.lab/org/first');
+  const models = () => pilot.runtime.models.filter(({ provider }) => provider !== 'faux').map(({ id, destination }) => [id, destination]);
+  expect(models()).toEqual([['addon.lab/org/first', 'addon.lab/here'], ['addon.lab.fast/org/first', 'addon.lab/here']]);
+  expect(pilot.runtime.agent).toMatchObject({ model: 'addon.lab/org/first', thinkingLevel: 'off' });
+  const chat = await pilot.runtime.create();
+  await pilot.runtime.submit(chat.id, 'Who are you?', 'one');
+  expect((await settled(pilot.runtime, chat.id)).messages.at(-1)).toMatchObject({ role: 'assistant', text: 'I am first' });
+
+  const save = (name: string) => pilot.routes.get('addon.lab')!(new Request('http://pilot.test', { method: 'POST', body: name }), '/');
+  await save('second');
+  expect(models()).toEqual([['addon.lab/org/second', 'addon.lab/here'], ['addon.lab.fast/org/second', 'addon.lab/here']]);
+  // A mistake reaches whoever asked for the reload. What worked before goes on.
+  await expect(save('early')).rejects.toThrow('Call reload() after the add-on has loaded.');
+  expect(models()).toHaveLength(2);
+  await expect(pilot.runtime.submit(chat.id, 'And now?', 'two')).rejects.toMatchObject({ status: 400 });
+
+  await command('off', 'lab');
+  await pilot.addons.list();
+  expect(models()).toEqual([]);
+  await pilot.close();
+  // The default of the configuration is gone with it. Pilot has to start all the same.
+  const again = await start('addon.lab/org/second');
+  expect(again.runtime.agent.model).toBe('addon.lab/org/second');
+  await expect(again.runtime.create()).rejects.toMatchObject({ status: 400 });
 });
 
 it('keeps the previous version when an update is broken, and starts without an add-on that fails', async () => {

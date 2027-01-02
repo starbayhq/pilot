@@ -1,14 +1,14 @@
 # Customization
 
-**Start with [an add-on](add-ons.md).** It is one folder that you add to a running Pilot, and it can bring tools, instructions, commands, a panel, themes and styles. You can also ask Pilot to make one. This guide covers what is left: the instructions that Pilot starts with, tools that come with the configuration, and a client of your own.
+**Start with [an add-on](add-ons.md).** It is one folder that you add to a running Pilot, and it can bring tools, instructions, commands, a panel, themes and styles. You can also ask Pilot to make one. This guide covers what is left: the instructions that Pilot starts with and a client of your own.
 
 | I want to… | Start here |
 | --- | --- |
 | Add tools, skills, commands, buttons or a panel | [Make an add-on](add-ons.md#make-one) |
+| Use models that Pilot doesn’t have | [Bring them with an add-on](add-ons.md#models) |
 | Change the colors | [Make a theme](add-ons.md#themes) |
 | Change fonts or the layout | [Add styles from an add-on](add-ons.md#fonts-and-layout) |
-| Change Pilot’s instructions, or give it a tool from the configuration | [Instructions and host tools](#extend-what-the-model-can-do) |
-| Keep data from a host tool | [Give the tool its own database](#give-a-host-tool-its-own-database) |
+| Change Pilot’s instructions | [Write your own](#extend-what-the-model-can-do) |
 | Replace the entire workspace | [Build a custom client](#build-a-custom-client) on Pilot’s HTTP API |
 
 ## Extend what the model can do
@@ -16,67 +16,6 @@
 Pilot has one configurable agent. Edit the plain Markdown file `agents/chat.md`, or set `[agent] instructions` to another file. Instructions load at startup. Host configuration selects enabled tools and model defaults; chats keep their selected model and thinking level. [Bundled instructions](../agents/chat.md)
 
 Delegation is on by default, and [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit the model, thinking level, web access and workspace. They cannot delegate, schedule routines or ask the owner questions. [Parallel delegation](server.md#parallel-delegation)
-
-Start with the [clock module](../examples/tools/clock.mjs) and [host setup and approvals](server.md#custom-tool-extensions). The optional `namespace` describes a module’s tools in Code Mode.
-
-For chat-specific instructions, add a prompt section beside `name`. This example uses a `Set` of numeric chat IDs called `pending`.
-
-```js
-sections: [{ key: 'todos', render: ({ conversationId }) =>
-  pending.has(conversationId) ? 'Check the pending tasks.' : undefined }]
-```
-
-Pi calls `render` before each model request, possibly several times per reply. Return `undefined` to omit the section. If it throws, Pi logs `extension_error` and keeps any previous text. Omit unused `tools` or `sections` arrays. For Pi’s hooks, [make an add-on](add-ons.md#hooks). Update state in `execute` or handle a UI action in `fetch` below.
-
-### Give a host tool its own database
-
-A host module that keeps data, such as saved notes, can default-export a function instead of the extension object. At startup, Pilot creates a private directory named after the extension under `extensions/` in its data directory. It calls the function with `{ dataDir }` set to that directory, then loads the extension the function returns. With the default `storage.data_dir`, this module keeps its notes in `data/extensions/example.notes/notes.sqlite`. It uses Node’s built-in `node:sqlite`, so it needs no dependencies.
-
-```js
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-
-export default function ({ dataDir }) {
-  let db;
-  function notes() {
-    if (!db) {
-      db = new DatabaseSync(join(dataDir, 'notes.sqlite'));
-      db.exec('CREATE TABLE IF NOT EXISTS notes (task_id INTEGER PRIMARY KEY, text TEXT NOT NULL)');
-    }
-    return db;
-  }
-  return {
-    name: 'example.notes',
-    tools: [{
-      name: 'save_note',
-      description: 'Save a note for later.',
-      parameters: {
-        type: 'object',
-        properties: { text: { type: 'string' } },
-        required: ['text'],
-        additionalProperties: false
-      },
-      replay: 'safe',
-      async execute({ text }, api) {
-        notes().prepare('INSERT OR IGNORE INTO notes (task_id, text) VALUES (?, ?)').run(api.taskId, text);
-        return { output: [{ type: 'text', text: 'Saved the note.' }] };
-      }
-    }]
-  };
-}
-```
-
-**Keep your tables out of `durable.sqlite`.** Pi Durable takes a write lock on that database for every transaction, including reads. A second connection can stall the server, and a failed Pi commit stops every conversation until Pilot restarts. Leave the other files in the data directory to Pilot as well.
-
-Open the database when a tool first runs, as `notes()` does. Module startup and tool execution both run under the data-directory lease. Pilot runs no module code at shutdown. SQLite keeps every committed change when the process exits.
-
-Pi saves each tool call before `execute` runs. If Pilot stops mid-call, Pi reruns the call on the next start only when the tool sets `replay: 'safe'`. Otherwise the model gets an `interrupted` error and may request the same action in a new call. A rerun keeps the call’s `api.taskId`, and Pi never reuses a task ID in the same store. Keying each row on that ID with `INSERT OR IGNORE` makes a rerun harmless. [Tool recovery policy](adr-runtime.md#recovery-evidence)
-
-Build paths from `dataDir` so [backups](backup.md) include the files and restores use the new location.
-
-To serve a panel, add `fetch(request, path)` beside `name` and return a Web `Response`. See the [`ExtensionFetch` type](../packages/server/src/extensions.ts). A request to `api/v1/extensions/example.notes/items` under Pilot’s base path reaches that module with `path === '/items'`. Browser chat IDs are strings. HTTP-only modules can omit `tools`.
-
-All signed-in clients can reach an enabled module’s endpoints. Pilot checks the session and, except for GET and HEAD, the origin. It strips cookie and authorization headers and limits bodies to 8 MiB. Responses default to a sandboxed CSP that blocks scripts and subresources. Return an error response for expected failures. An unexpected exception gives the client a generic 500.
 
 ## Build a custom client
 

@@ -1,9 +1,6 @@
-import { mkdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { Extension } from '@earendil-works/pi-durable';
 import { arr, bool, compile, obj, opt, str, unknown } from '@earendil-works/pi-schema';
-import type { HostExtension, RuntimeOptions } from '@starbayhq/pilot-core';
+import type { HostExtension } from '@starbayhq/pilot-core';
 import type { McpAddonFor } from './mcp.ts';
 import type { Messenger } from './messengers.ts';
 
@@ -40,32 +37,32 @@ const tool = obj({
 /** Who asks. `session` ends when they sign out. `confirm()` refuses the request unless they have just used their passkey, where Pilot has them. */
 export type Caller = { session: AbortSignal; confirm(): void };
 export type ExtensionFetch = (request: Request, path: string, caller?: Caller) => Response | Promise<Response>;
-export type HostModule = Extension & { fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
+export type HostModule = Extension & { fetch?: ExtensionFetch; mcp?: McpAddonFor; messenger?: Messenger; offline?: boolean; providers?: object[] };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
   hooks: opt(arr(unknown(), { minItems: 1 })),
-  // Only for add-ons: what it does with the tools of an MCP server.
+  // What it does with the tools of an MCP server.
   mcp: opt(unknown()),
-  // Only for add-ons: how Pilot reaches its owner.
+  // How Pilot reaches its owner.
   messenger: opt(obj({ name: str({ minLength: 1 }), alert: unknown(), reply: opt(unknown()), listen: opt(unknown()) }, { open: true })),
-  providers: opt(arr(unknown(), { minItems: 1 })),
+  // model-provider.ts checks the rest.
+  providers: opt(arr(obj({ id: opt(str()), destination: opt(str()) }, { open: true }))),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
   offline: opt(bool())
 }));
 
-/** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
-export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
-  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, mcp, messenger, offline, providers, ...extension }) =>
-    ({ ...extension, ...(!offline && { online: true as const }) }));
+/** What chats get from an add-on. It can call any service, so it is online unless it says otherwise. */
+export function chatExtension({ fetch, mcp, messenger, offline, providers, ...extension }: HostModule): HostExtension | undefined {
+  if (extension.tools?.length || extension.sections?.length || extension.hooks?.length) return { ...extension, ...(!offline && { online: true as const }) };
 }
 
-/** Check what a module exports. Pi would only find a wrong type in the middle of a reply. */
+/** Check what an add-on exports. Pi would only find a wrong type in the middle of a reply. */
 export function checkModule(exported: unknown): HostModule {
-  if (exported === undefined) throw new Error('The module has no default export.');
+  if (exported === undefined) throw new Error('server.mjs has no default export.');
   if (!extension.check(exported)) {
     throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
   }
@@ -91,37 +88,4 @@ export function checkModule(exported: unknown): HostModule {
     throw new Error('Provide tools, prompt sections, hooks, a messenger, model providers or a request handler.');
   }
   return exported as unknown as HostModule;
-}
-
-export async function loadExtensionModules(modules: readonly { name: string; file: string }[], dataDir: string): Promise<HostModule[]> {
-  const extensions: HostModule[] = [];
-  for (const { name, file } of modules) {
-    try {
-      let source = (await import(pathToFileURL(file).href)).default;
-      // A module that keeps its own data exports a function and receives a private directory for it.
-      if (typeof source === 'function') {
-        const dir = join(dataDir, 'extensions', name);
-        if (basename(dir) !== name) throw new Error('Use a name without slashes or dot segments for an extension that stores data.');
-        await mkdir(dir, { mode: 0o700, recursive: true });
-        source = await source({ dataDir: dir });
-      }
-      const exported = checkModule(source);
-      if (exported.name !== name) throw new Error(`Expected the exported name to be ${name}.`);
-      const { providers, ...rest } = exported;
-      const loaded = rest as HostModule;
-      if (providers) {
-        const { modelProvider } = await import('./model-provider.ts');
-        loaded.providers = providers.map(input => {
-          const item = modelProvider(input);
-          // Only routes from this module may share the same destination in the picker.
-          if (item.destination) item.destination = name + '/' + item.destination;
-          return item;
-        });
-      }
-      extensions.push(loaded);
-    } catch (cause) {
-      throw new Error(`Could not load extension ${name} from ${file}: ${cause instanceof Error ? cause.message : cause}`, { cause });
-    }
-  }
-  return extensions;
 }
