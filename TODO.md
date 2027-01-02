@@ -20,7 +20,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
 
-- [ ] **Fail the build when Pilot grows past a size limit.**
+- [x] **Fail the build when Pilot grows past a size limit.** [The limits](scripts/release.ts) cover the download and the first page load.
 
 ## The first five minutes
 

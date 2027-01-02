@@ -2,7 +2,7 @@
 // Run `pnpm build` first, then `node scripts/release.ts [folder]`.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -55,6 +55,19 @@ function licenses() {
     .concat(files.map(path => `## ${dirname(path)}\n\n${read(join('packages/web/src', path))}`)).join('\n\n');
 }
 
+/** In kilobytes. Raise one only for a feature that is worth it, and say so in the commit. */
+const limits = { download: 6_500, 'first page load': 120 };
+function checkSizes(archive: string) {
+  const build = join(root, 'packages/web/build');
+  // What the browser gets before it shows anything, compressed with Brotli as Pilot sends it.
+  const files = new Set(readFileSync(join(build, 'index.html'), 'utf8').match(/(?<=(?:src|href)="[^"]*)assets\/[^"]+/g));
+  const sizes = { download: statSync(archive).size, 'first page load': [...files].reduce((sum, file) => sum + statSync(join(build, file + '.br')).size, 0) };
+  for (const [name, limit] of Object.entries(limits)) {
+    const size = Math.ceil(sizes[name as keyof typeof sizes] / 1000);
+    if (!size || size > limit) throw new Error(`The ${name} is ${size} KB. The limit in scripts/release.ts is ${limit} KB.`);
+  }
+}
+
 /** Packs the build in this checkout. Needs GNU tar. */
 export function pack(out: string) {
   mkdirSync(out, { recursive: true });
@@ -75,6 +88,7 @@ export function pack(out: string) {
   // The same files give the same archive, whoever packs them.
   execFileSync('tar', ['--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '--mode=u=rwX,go=rX',
     '-I', 'gzip -9n', '-cf', file, '-C', temp.path, name]);
+  checkSizes(file);
   return file;
 }
 
