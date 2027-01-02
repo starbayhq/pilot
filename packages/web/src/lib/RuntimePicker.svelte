@@ -3,6 +3,7 @@
   import { dockerShellHint, localShellHint, projectAccess, workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import Icon from './Icon.svelte';
+  import ModelList from './ModelList.svelte';
   import { billingLabels, defaultDevelopmentProject, developmentProjectName, interactivePlan } from '@starbayhq/pilot-core/contracts';
   import type { ConversationPatch, ModelInfo, AgentInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 
@@ -17,7 +18,7 @@
   ];
   let {
     agent, models, activeModel, model, thinkingLevel, disabled, chatGPT,
-    location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change: save, onopen
+    location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change: save, onopen, addModels
   }: {
     agent?: AgentInfo;
     models: ModelInfo[];
@@ -38,6 +39,7 @@
     keepWebAccess: () => Promise<void>;
     change: (patch: ConversationPatch, onFailure: () => void) => Promise<void>;
     onopen: () => void;
+    addModels: () => void;
   } = $props();
 
   const panelId = $props.id();
@@ -48,12 +50,14 @@
   let trigger: HTMLButtonElement;
   let panel: HTMLDivElement;
   let visible = $state(false);
+  let choosing = $state(false);
   let review = $state<{ chat: string; from: string; to: string }>();
   let target = $derived(review && review.chat === selected && review.from === model
     ? models.find(item => item.id === review?.to) : undefined);
   let cancel = $state<HTMLButtonElement>();
   function account({ provider, providerName }: ModelInfo) {
     switch (provider) {
+      case 'faux': return 'Without a model';
       case 'openai': return chatGPT ? 'ChatGPT' : 'OpenAI API';
       case 'anthropic': return 'Claude API';
       case 'google': return 'Gemini API';
@@ -83,12 +87,18 @@
     await tick();
     cancel?.focus({ preventScroll: true });
   }
+  async function leaveList(next?: string) {
+    choosing = false;
+    if (next && next !== model) await selectModel(next);
+    await tick();
+    if (!review && panel?.matches(':popover-open')) panel.querySelector<HTMLElement>('[data-field="model"]')?.focus({ preventScroll: true });
+  }
 
   async function finishReview(next?: ModelInfo) {
     review = undefined;
     if (next) await change({ model: next.id });
     await tick();
-    if (panel?.matches(':popover-open')) await open();
+    if (panel?.matches(':popover-open')) panel.querySelector<HTMLElement>('[data-field="model"]')?.focus({ preventScroll: true });
   }
   let access = $derived(projectAccess(agent, location));
   let canName = $derived(!selected && !!access?.canCreateProjects);
@@ -103,8 +113,13 @@
   // Only the picker groups routes. Both controls select the original, durable model ID.
   const groups = $derived(Map.groupBy(models, item => item.quality?.group ?? item));
   const choices = $derived(Array.from(groups.values(), ([first]) => first.quality ? {
-    id: activeModel?.quality?.group === first.quality.group ? model : first.id, name: first.quality.model
+    ...first, id: activeModel?.quality?.group === first.quality.group ? model : first.id, name: first.quality.model
   } : first));
+  // The heading already says what a name such as “Fireworks · Nexus Auto” starts with. Local echo is for a start without a model.
+  const listed = $derived([...Map.groupBy(choices.map(item => {
+    const group = account(item);
+    return { id: item.id, group, name: item.name.replace(group + ' · ', '') };
+  }).sort((a, b) => Number(a.id.startsWith('faux/')) - Number(b.id.startsWith('faux/'))), item => item.group).values()].flat());
   const qualities = $derived(activeModel?.quality
     ? groups.get(activeModel.quality.group)?.map(item => ({ id: item.id, name: item.quality!.label })) : undefined);
   let levels = $derived(activeModel?.reasoning ? activeModel.thinkingLevels : []);
@@ -123,9 +138,8 @@
       trigger.click();
       await tick();
     }
-    const target = panel.querySelector<HTMLSelectElement>(`select[data-field="${field}"]:enabled`)
-      ?? panel.querySelector<HTMLSelectElement>('select:enabled')
-      ?? panel.querySelector<HTMLButtonElement>('button');
+    if (field === 'model') { choosing = true; return; }
+    const target = panel.querySelector<HTMLElement>(`[data-field="${field}"]:enabled`) ?? panel.querySelector<HTMLElement>('select:enabled, button');
     target?.focus({ preventScroll:true });
   }
 </script>
@@ -175,6 +189,7 @@
   onbeforetoggle={event => {
     if (event.newState !== 'open') return;
     review = undefined;
+    choosing = false;
     visible = true;
     onopen();
   }} ontoggle={event => {
@@ -194,6 +209,8 @@
         <button type="button" class="primary" {disabled} onclick={() => finishReview(target)}>Switch to {account(target)}</button>
       </div>
     </div>
+  {:else if visible && choosing}
+    <ModelList items={listed} current={model} choose={id => void leaveList(id)} back={() => void leaveList()} add={() => { panel.hidePopover(); addModels(); }}/>
   {:else if visible}
     {@render controls()}
   {/if}
@@ -236,7 +253,12 @@
   {:else if projectNames.length}
     {@render field('Project', project ?? '', projectNames.map(id => ({ id, name: id })), project => change({ project }))}
   {/if}
-  {@render field('Model', model, choices, selectModel)}
+  <div class="model-field">
+    <span>Model</span>
+    <button type="button" data-field="model" aria-label={'Model, ' + modelName} {disabled} onclick={() => choosing = true}>
+      <span>{modelName}</span><Icon name="chevron"/>
+    </button>
+  </div>
   {#if qualities}
     {@render field('Quality', model, qualities, selectModel)}
   {/if}
@@ -338,24 +360,27 @@
     flex:none; display:grid; place-items:center; width:var(--composer-control); height:var(--composer-control); padding:0;
     border:1px solid var(--control-border); background:var(--surface); color:var(--muted);
   }
-  .runtime-panel label { display:grid; gap:3px; }
-  .runtime-panel label + label { margin-top:9px; }
-  .runtime-panel label > span:first-child { font-size:.7rem; font-weight:650; color:var(--muted); }
-  .runtime-panel select, .runtime-panel input {
-    display:block; width:100%; min-height:max(34px,var(--composer-control)); padding:6px 11px;
+  .runtime-panel label, .model-field { display:grid; gap:3px; }
+  .runtime-panel :is(label, .model-field) + :is(label, .model-field) { margin-top:9px; }
+  .runtime-panel label > span:first-child, .model-field > span { font-size:.7rem; font-weight:650; color:var(--muted); }
+  .model-field button { display:flex; align-items:center; gap:.5rem; text-align:left; }
+  .model-field button span { flex:1; overflow-wrap:anywhere; }
+  .model-field :global(svg) { width:.8rem; height:.8rem; color:var(--muted); }
+  .runtime-panel select, .runtime-panel label input, .model-field button {
+    width:100%; min-height:max(34px,var(--composer-control)); padding:6px 11px;
     font:400 .78rem/1.4 var(--pilot-font); color:var(--pilot-foreground); cursor:pointer;
     background:color-mix(in srgb,var(--pilot-foreground) 4%,var(--pilot-background));
     border:1px solid var(--control-border); border-radius:var(--radius-sm);
   }
-  .runtime-panel input { cursor:text; }
+  .runtime-panel label input { cursor:text; }
   .project-hint { margin:3px 0 9px; color:var(--muted); font-size:.72rem; }
-  .runtime-panel select:hover:enabled { border-color:var(--muted); }
-  .runtime-panel select:disabled { color:var(--muted); cursor:default; }
+  .runtime-panel select:hover:enabled, .model-field button:hover:enabled { border-color:var(--muted); }
+  .runtime-panel select:disabled, .model-field button:disabled { color:var(--muted); cursor:default; }
   @container (max-width:42rem) { .runtime-chip:has(.yolo):has(.offline) .effort { display:none; } }
   @container (max-width:40rem) { .effort span { display:none; } }
   @container (max-width:32rem) { .effort, .secondary { display:none; } }
   @media (pointer:coarse), (max-width:760px) {
-    .runtime-panel select, .runtime-panel input { font-size:1rem; }
+    .runtime-panel select, .runtime-panel label input, .model-field button { font-size:1rem; }
   }
   @media (max-width:760px) {
     .runtime-chip { gap:5px; padding-inline:5px; }

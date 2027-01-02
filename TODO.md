@@ -30,6 +30,8 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Let add-ons bring models.** They appear without a restart and replace `extensions.modules`, which needed a configuration file and a copy of Pilot’s source. [Guide](docs/add-ons.md#models)
 
+- [x] **Find a model by typing.** The list in Runtime has a search and is grouped by provider. `/model` opens it. [Guide](docs/using-pilot.md#models)
+
 - [x] **Use your own model server from Settings.** Enter the address of Ollama, LM Studio, llama.cpp, vLLM or a gateway, and choose its models. Pilot gives a model in Ollama a context window that is large enough. [Guide](docs/server.md#your-own-model-server)
 
 - [x] **Hide keys from the model.** Files and command output lose API keys, tokens and passwords before they go to the model. It is an add-on, so you can turn it off or read how it works. [Guide](docs/server.md#keep-keys-from-the-model)

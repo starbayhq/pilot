@@ -1,4 +1,4 @@
-import { captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { captureClipboard, chooseModel, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { signInCode } from '../../packages/server/src/auth.ts';
@@ -617,6 +617,7 @@ test('keeps the first send through clearing and Undo without saving the discarde
   await expect.poll(() => prompt).toContain('Send this draft in a new chat?');
   await expect(message).toHaveValue('A different task');
   await sendMessage(page, '/model');
+  await page.getByRole('button', { name: 'Back to runtime settings' }).click();
   await page.getByRole('button', { name: 'Close runtime settings' }).click();
   await expect(message).toHaveValue('');
   await expect(notice).toHaveCount(0);
@@ -3012,12 +3013,17 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   await page.getByRole('button',{name:'Runtime settings, Test model, No workspace'}).click();
   const runtime = page.getByRole('dialog',{name:'Runtime settings'});
   await expect(runtime.getByRole('link',{name:'Manage usage'})).toHaveAttribute('href','https://chatgpt.com/settings/usage');
-  const selectedModel = runtime.getByRole('combobox',{name:'Model'});
-  await expect(selectedModel).toHaveValue(model);
+  const selectedModel = runtime.getByRole('button',{name:'Model, Test model'});
+  await expect(selectedModel).toBeVisible();
   await page.keyboard.press('Escape');
   additionalModel = true;
   await page.getByRole('button',{name:/Runtime settings/}).click();
-  await expect(selectedModel.getByRole('option', {name:'New model'})).toHaveCount(1);
+  await selectedModel.click();
+  await expect(runtime.getByRole('group',{name:'ChatGPT'}).getByRole('option')).toHaveText(['Test model','New model']);
+  await expect(runtime.getByRole('option',{name:'Test model',selected:true})).toBeVisible();
+  // Escape leaves the list first, then the panel.
+  await page.keyboard.press('Escape');
+  await expect(selectedModel).toBeFocused();
   await expect(runtime.getByRole('combobox',{name:'Thinking'}).getByRole('option',{name:'High'})).toHaveCount(1);
   await page.keyboard.press('Escape');
   expect(posts).toHaveLength(0);
@@ -3084,8 +3090,10 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   await expect(message).toHaveValue('Keep this draft on ChatGPT.');
   await expect(page.getByRole('button', {name:'Send', exact:true})).toBeDisabled();
   await page.getByRole('button', {name:'Choose a model', exact:true}).click();
-  await expect(selectedModel).toHaveValue(model);
-  await selectedModel.selectOption({label:'Local echo'});
+  const search = runtime.getByRole('combobox',{name:'Search models'});
+  await expect(search).toBeFocused();
+  await search.fill('echo');
+  await search.press('Enter');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', {name:'Send', exact:true})).toBeEnabled();
 });
@@ -3110,8 +3118,8 @@ test.describe('conversation settings', () => {
     const trigger = page.getByRole('button', {name:/Runtime settings/});
     await trigger.click();
     const panel = page.getByRole('dialog', {name:'Runtime settings'});
-    const model = panel.getByRole('combobox', {name:'Model'});
-    await model.selectOption('opencode-go/kimi-k3');
+    const model = panel.getByRole('button', {name:/^Model, /});
+    await chooseModel(panel, 'Kimi K3');
     await expect(panel).toContainText('Use balance');
     await expect(panel).not.toContainText('scheduled prompts');
     await panel.getByRole('button', {name:'Switch to OpenCode Go'}).press('Enter');
@@ -3122,10 +3130,10 @@ test.describe('conversation settings', () => {
     await expect(trigger).toBeFocused();
     await expect(await page.request.patch(routines + '/' + id, { headers, data: { paused: true, revision } })).toBeOK();
     await page.keyboard.press('Enter');
-    await expect(model).toHaveValue(chat.model);
-    await model.selectOption('opencode-go/kimi-k3');
+    await expect(model).toHaveAccessibleName('Model, GPT-5.4');
+    await chooseModel(panel, 'Kimi K3');
     await panel.getByRole('button', {name:'Switch to OpenCode Go'}).click();
-    await expect(model).toHaveValue('opencode-go/kimi-k3');
+    await expect(model).toHaveAccessibleName('Model, OpenCode Go · Kimi K3');
     await expect(refusal).toHaveCount(0);
     await expect(panel).toContainText('overage charges');
     const check = panel.getByRole('button', {name:'Check usage'});
@@ -3170,9 +3178,9 @@ test.describe('conversation settings', () => {
     await expect(trigger).toHaveAccessibleName('Runtime settings, GPT-5.4, No workspace, thinking Auto');
     await trigger.click();
     const panel = page.getByRole('dialog',{name:'Runtime settings'});
-    const model = panel.getByRole('combobox',{name:'Model'});
+    const model = panel.getByRole('button',{name:/^Model, /});
     const thinking = panel.getByRole('combobox',{name:'Thinking'});
-    await model.selectOption({label:'Local echo'});
+    await chooseModel(panel, 'Local echo');
     await page.keyboard.press('Escape');
     await sendMessage(page, '/settings');
     await page.getByRole('button', { name: 'Close settings' }).click();
@@ -3185,19 +3193,19 @@ test.describe('conversation settings', () => {
     page.on('request', request => {
       if (request.method() === 'PATCH' && request.url().includes('/conversations/')) patches.push(request.postDataJSON());
     });
-    await model.selectOption({label:'GPT-5.4'});
+    await chooseModel(panel, 'GPT-5.4');
     const cancel = panel.getByRole('button', {name:'Cancel', exact:true});
     await expect(cancel).toBeFocused();
     await expect(panel).toContainText('scheduled prompts');
     await cancel.click();
     await expect(model).toBeFocused();
-    await expect(model).toHaveValue('faux/faux-1');
-    await model.selectOption({label:'GPT-5.4'});
+    await expect(model).toHaveAccessibleName('Model, Local echo');
+    await chooseModel(panel, 'GPT-5.4');
     await page.keyboard.press('Escape');
     await trigger.click();
-    await expect(model).toHaveValue('faux/faux-1');
+    await expect(model).toHaveAccessibleName('Model, Local echo');
     expect(patches).toEqual([]);
-    await model.selectOption({label:'GPT-5.4'});
+    await chooseModel(panel, 'GPT-5.4');
     await panel.getByRole('button', {name:'Switch to OpenAI API'}).click();
     await expect(thinking).toBeEnabled();
     expect(patches).toEqual([{model:'openai/gpt-5.4',expectedModel:'faux/faux-1'}]);
@@ -3209,7 +3217,7 @@ test.describe('conversation settings', () => {
     await expect(page.locator('.markdown')).toHaveText('Local echo: Keep this message.');
     await trigger.click();
     await expect(thinking).toHaveValue('high');
-    await model.selectOption({label:'Local echo'});
+    await chooseModel(panel, 'Local echo');
     await expect(trigger).toHaveAccessibleName('Runtime settings, Local echo, No workspace');
     await expect(thinking).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

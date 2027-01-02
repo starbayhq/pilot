@@ -19,7 +19,7 @@
   let { context, initialSection, addMcp, extensions, workspaceChanged, runtime, busy, passkeyMode, openProvider, renameAssistant, logout, close }: {
     /** For the add-ons' own settings. */
     context: UiContext;
-    initialSection: 'Account' | 'Workspace' | 'MCP';
+    initialSection: 'Account' | 'Workspace' | 'Providers' | 'MCP';
     addMcp: boolean;
     extensions: ReturnType<typeof createExtensions>;
     workspaceChanged: () => Promise<void>;

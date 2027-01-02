@@ -154,3 +154,10 @@ export async function captureClipboard(page: Page) {
   });
   return () => copied;
 }
+
+/** Chooses a model in the open Runtime panel. */
+export async function chooseModel(panel: Locator, name: string) {
+  await panel.getByRole('button', { name: /^Model, / }).click();
+  await panel.getByRole('combobox', { name: 'Search models' }).fill(name);
+  await panel.getByRole('option', { name, exact: true }).click();
+}

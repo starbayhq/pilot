@@ -43,7 +43,7 @@
   const loadChatGPTLogin = lazyDialog(() => import('./lib/ChatGPTLogin.svelte'));
 
   let showLogin = $state(false);
-  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
+  let panel = $state<'settings' | 'workspace-settings' | 'providers' | 'mcp' | 'mcp-add' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform), shortcut = mac ? '⌘K' : 'Ctrl K', control = mac ? '⌃' : 'Ctrl ';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
@@ -876,9 +876,9 @@
         panel={{ width: saved.width, save: rememberPanel }} resize={width => panelWidth = width}/>
     {/if}
   </div>
-  {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
+  {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'providers' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
-      <Settings context={uiContext} initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
+      <Settings context={uiContext} initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : panel === 'providers' ? 'Providers' : 'MCP'} addMcp={panel === 'mcp-add'}
         {extensions} {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
         {logout} {openProvider} {renameAssistant} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}

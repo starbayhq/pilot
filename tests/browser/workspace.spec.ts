@@ -976,7 +976,8 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await page.getByRole('combobox', { name: 'Project', exact: true }).fill('Discourse');
     await page.getByRole('button', { name: 'Close runtime settings' }).click();
     await send(page, '/model');
-    await page.getByRole('button', { name: 'Close runtime settings' }).click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await page.reload();
     await send(page, 'Use my local checkout');
     await expect(page).toHaveURL(/chats\/\d+/);
@@ -1178,7 +1179,7 @@ test('keeps composer and picker controls touch-sized on phones and wide touchscr
     await runtime.click();
     const closeRuntime = page.getByRole('button', { name: 'Close runtime settings' });
     await checkTarget(closeRuntime);
-    await checkTarget(page.getByRole('combobox', { name: 'Model', exact: true }));
+    await checkTarget(page.getByRole('button', { name: /^Model, / }));
     await checkTarget(page.getByLabel('Project', { exact: true }));
     await closeRuntime.click();
 

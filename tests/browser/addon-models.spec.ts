@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { checkAddon, packAddon } from '../../packages/server/src/addon-files.ts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
-import { openWorkspace, send } from './actions.ts';
+import { chooseModel, openWorkspace, send } from './actions.ts';
 import { test } from './harness.ts';
 
 const server = `const route = ({ model, ...entry }) => ({
@@ -47,9 +47,9 @@ test('uses the models of an add-on without a reload, and asks before a chat move
 
     await page.getByRole('button', { name: /^Runtime settings, Team chat/ }).click();
     const panel = page.getByRole('dialog', { name: 'Runtime settings' });
-    const model = panel.getByRole('combobox', { name: 'Model' });
+    const model = panel.getByRole('button', { name: 'Model, Team chat' });
     const quality = panel.getByRole('combobox', { name: 'Quality' });
-    await expect(model).toHaveValue('addon.gateway/team/chat');
+    await expect(quality).toHaveValue('addon.gateway/team/chat');
     await expect(panel).toContainText('Company hosted');
     await expect(panel.getByRole('combobox', { name: 'Thinking' })).toHaveValue('xhigh');
     await page.keyboard.press('Escape');
@@ -58,15 +58,15 @@ test('uses the models of an add-on without a reload, and asks before a chat move
 
     await page.getByRole('button', { name: /^Runtime settings, Team chat/ }).click();
     await quality.selectOption({ label: 'Fast' });
-    await expect(model).toHaveValue('addon.gateway.fast/team/chat');
-    await expect(model.locator('option:checked')).toHaveText('Team chat');
+    await expect(quality).toHaveValue('addon.gateway.fast/team/chat');
+    await expect(model).toBeVisible();
     await expect(panel).toContainText('Test gateway · Fast');
     await expect(panel).toContainText('approval on the host');
-    await model.selectOption({ label: 'Other chat' });
+    await chooseModel(panel, 'Other chat');
     await expect(panel.getByRole('button', { name: 'Switch to Outside service' })).toBeVisible();
     await panel.getByRole('button', { name: 'Cancel' }).click();
     await expect(quality).toHaveValue('addon.gateway.fast/team/chat');
-    await model.selectOption({ label: 'Local echo' });
+    await chooseModel(panel, 'Local echo');
     await expect(quality).toHaveCount(0);
   });
 });

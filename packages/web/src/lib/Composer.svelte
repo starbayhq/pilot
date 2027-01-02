@@ -28,7 +28,7 @@
     openPlan: () => void;
     /** Shows what the last reply changed. Unset without a project. */
     openChanges?: () => void;
-    openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
+    openPanel: (name: 'session' | 'workspace-settings' | 'providers' | 'mcp') => void;
     openProvider: () => void;
     mcpEnabled: boolean;
     workspacePicker: Snippet;
@@ -388,7 +388,7 @@
         }} {loadingFiles} uploading={pending?.uploading} steering={!!steering}
         supportsImages={!!activeModel?.supportsImages} onfiles={attachFiles} {commands} {findFiles} {send} {busy} archived={chatArchived}>
         <RuntimePicker bind:this={runtimePicker} {agent} models={catalog} {activeModel} {model} {thinkingLevel} disabled={controlsDisabled}
-          onopen={() => void runtime.refreshCatalog().catch(report)}
+          onopen={() => void runtime.refreshCatalog().catch(report)} addModels={() => openPanel('providers')}
           location={workspaceChoice === 'none' && !runtime.managed ? undefined : workspaceChoice} {locations} workspaceUnavailable={!!unavailableReason}
           {project} {selected} {yolo} {offline} {offlineByDefault} keepWebAccess={workspace.keepWebAccess} {change} chatGPT={provider.connected}/>
         {#if !selected}{@render workspacePicker()}{/if}
