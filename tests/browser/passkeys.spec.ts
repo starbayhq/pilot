@@ -60,8 +60,11 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await page.goto(url);
     await expect(page.getByLabel('Access token')).toHaveCount(0);
     expect((await page.request.post(api + '/session', { headers: { Origin: origin }, data: { token } })).status()).toBe(401);
+    // The first setup loads the WebAuthn library, and the server answers nothing else meanwhile.
+    const enrolled = page.waitForResponse(api + '/session/passkey/enroll/verify');
     await createPasskey(page, 'Setup code', setupCode, 'Original key');
-    await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
+    expect((await enrolled).status()).toBe(200);
+    expect((await page.request.get(api + '/models')).status()).toBe(200);
     await expect(stat(join(data, 'passkeys/setup-code'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect((await settings()).getByRole('button', { name: 'Remove Original key' })).toBeDisabled();
     await page.getByRole('tab', { name: 'Providers' }).click();

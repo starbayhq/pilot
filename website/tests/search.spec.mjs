@@ -16,6 +16,7 @@ test('search opens a chapter under the handbook base path', async ({ context, pa
 
   await expect(page).toHaveURL(chapter.href);
   await expect(page.getByRole('heading', { level: 1, name: /Routines$/ })).toBeVisible();
+  await page.waitForLoadState('domcontentloaded'); // The shortcut comes with a deferred script.
   await page.keyboard.press('/');
   await expect(field).toBeFocused();
   await page.keyboard.press('Escape');

@@ -22,7 +22,8 @@ test('saves, changes and deletes a skill, and keeps its text when the session en
   expect(chunks).toHaveLength(1);
   await settings.getByLabel('Name').fill('Weekly review');
   await instructions.fill('Use this for my weekly review.\n\nList what I finished.');
-  await page.context().clearCookies();
+  // Only the save finds the session gone. Without the cookie, a poll could lock the page before the click.
+  await page.route('**/extensions/pilot.skills/', route => route.fulfill({ status: 401, json: { error: 'Sign in to Pilot.' } }), { times: 1 });
   await save.click();
   await signIn(page, harness.token);
   await openSkills();

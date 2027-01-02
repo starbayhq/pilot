@@ -106,7 +106,7 @@ test('resumes a timed-out reply after reload and keeps the composer draft', asyn
   await withBrowserHost({
     clock, runTimeoutMs: 120_000,
     mockResponse: ctx => fauxAssistantMessage(ctx.messages.filter(message => message.role === 'user').length === 1
-      ? 'The patch begins here.\n' + 'patch line\n'.repeat(2000) : 'The rest of the patch.')
+      ? 'The patch begins here.\n' + 'patch line\n'.repeat(100_000) : 'The rest of the patch.') // Only the time limit can end the first reply.
   }, async host => {
     await openWorkspace(page, host);
     await send(page, 'Show the patch.');
@@ -840,9 +840,8 @@ test('opens an existing folder from the workspace picker and removes it in Setti
     await expect(path).toHaveValue('~/pilot');
     await path.fill('~/Code/my.app');
     await dialog.getByRole('button', { name: 'Open folder' }).click();
-    expect(opened).toEqual(['~/pilot', '~/Code/my.app']);
-
     await expect(picker.getByLabel('Project', { exact: true })).toHaveValue('my-app');
+    expect(opened).toEqual(['~/pilot', '~/Code/my.app']);
     await expect(picker.getByText(app, { exact: true })).toBeVisible();
     const use = picker.getByRole('button', { name: 'Use workspace' });
     await expect(use).toBeFocused();
@@ -864,6 +863,7 @@ test('opens an existing folder from the workspace picker and removes it in Setti
     await expect(panel.getByRole('list', { name: 'Opened folders' })).toHaveCount(0);
     await expect(yolo).toBeChecked();
     await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect(panel.getByRole('status')).toHaveText('Workspace settings saved.');
     await page.getByRole('button', { name: 'Close settings' }).click();
     await send(page, '/new');
     await expect(workspace).toHaveAccessibleName('Workspace, This machine · pilot-scratch');
@@ -1522,6 +1522,9 @@ test('recovers an SSH draft and its lost create reply after the default changes'
     expect((await creation).postDataJSON()).toMatchObject({ ...attempt, location: 'ssh' });
     await expect(page).toHaveURL(host.url + 'chats/' + original.id);
     await expect.poll(async () => (await (await page.request.get(chatApi)).json()).yolo).toBeUndefined();
+    // A reload before the message itself is accepted would keep it as a draft that blocks the next one.
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect(message).toBeEditable();
 
     // A separate chat here must not switch to the new default, or inherit automatic approvals.
     const chosen = { ...settings, model: 'faux/reasoner', thinkingLevel: 'high' as const };
@@ -1532,7 +1535,6 @@ test('recovers an SSH draft and its lost create reply after the default changes'
     await page.reload();
     const runtime = page.getByRole('button', { name: /^Runtime settings/ });
     await expect(runtime).toHaveAccessibleName(/YOLO, web access off/);
-    const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await send(page, '/new');
     await message.fill('Local draft');
     await page.goBack();
@@ -1853,7 +1855,8 @@ test('undoes the last reply after asking, and says what it left alone', async ({
     answer = { ...answer, undo: 'second' };
     await undo.click();
     await expect(outcome).toHaveText('These changes are out of date. Check them again before you undo them.');
-    await page.clock.fastForward(2000);
+    // Undo stays there while the page reads the new list, and until then it would send the old token again.
+    await expect(panel.getByRole('button', { name: 'Refresh changes' })).toBeEnabled();
     await undo.click();
     await expect(outcome).toHaveText('Undoing the changes…');
     await expect(undo).toBeDisabled();

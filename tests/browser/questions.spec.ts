@@ -71,6 +71,9 @@ test('asks above the composer, revisits choices and sends once without losing a 
     await expect(panel).toBeHidden();
     await button(format.question).click();
     const next = button('Next');
+    // The guard against a double tap lasts 350 ms. Stop the clock, because a slow machine can take longer between taps.
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1000);
     if (isMobile) {
       const box = (await next.boundingBox())!;
       const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -79,6 +82,7 @@ test('asks above the composer, revisits choices and sends once without losing a 
     } else await next.dblclick();
     expect(inputs).toHaveLength(1);
     await expect(answer).toHaveValue(/Product team/);
+    await page.clock.resume();
     await expect(button('Send answer')).toBeEnabled();
     await answer.press(isMobile ? 'Control+Enter' : 'Enter');
     await expect(panel).toBeHidden();
@@ -152,7 +156,7 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
     await page.route('**/answers', async route => {
       await release.promise;
       await route.fulfill({ status: 429, json: { error: 'Please try again.' } });
-    }, { times: 1 });
+    });
     try {
       await submit.click();
       await expect(answer).toBeDisabled();

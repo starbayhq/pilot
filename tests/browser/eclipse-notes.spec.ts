@@ -86,6 +86,7 @@ test('Notes asks before replacing different text and preserves a remote pin', as
 
 test('Notes recognizes a lost save response even after another window pins the note', async ({ page, harness }) => {
   const { notes, editor, edit, url, saved, read, editElsewhere } = await openNote(page, harness);
+  await page.clock.pauseAt(Date.now() + 1000); // The error is on screen only until the next try.
   await page.route(url, async route => {
     await route.fetch();
     await editElsewhere({ version: 2, pinned: true });
@@ -141,9 +142,11 @@ test('deleting during a stale pin save protects unseen text and still allows und
 test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness, isMobile }) => {
   const { notes, editor, edit, url, saved, read } = await openNote(page, harness);
   const kept = () => page.evaluate(() => Object.entries(sessionStorage).filter(([, value]) => value.includes('Changed')).length);
-  await page.context().clearCookies();
+  // Keep the cookie until the error is on screen. Without it, a poll could lock the page first.
+  await page.route(url, route => route.fulfill({ status: 401, json: { error: 'Sign in to Pilot.' } }), { times: 1 });
   await edit('Changed offline');
   await expect(notes.getByRole('alert')).toBeVisible();
+  await page.context().clearCookies();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Your session ended.')).toBeVisible();
   // Another tab closed its notes meanwhile.

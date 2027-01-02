@@ -1,12 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type * as AddonPage from '../src/lib/addon-page';
 import type { UiContext } from '../src/lib/ui-extensions';
 import { loadSvelteModule } from './svelte-module';
 
 const context = { draft: 'Hello', canEditDraft: true } as UiContext;
-let page: typeof AddonPage;
-
-beforeAll(async () => { page = await loadSvelteModule('/src/lib/addon-page.ts'); });
+// Not in a hook: starting Vite can take longer than a hook may on a busy machine.
+const page = await loadSvelteModule<typeof AddonPage>('/src/lib/addon-page.ts');
 afterAll(() => { vi.unstubAllGlobals(); });
 
 describe('the page part of an add-on', () => {
