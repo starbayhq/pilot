@@ -119,11 +119,11 @@ test('a new chat follows the provider saved in Settings without a reload', async
   await settings.getByRole('button', { name: 'Set up Fireworks' }).click();
   // A key is enough, because good models are ticked. Pilot tries it at once.
   await settings.getByLabel('API key', { exact: true }).fill('wrong-key');
-  await settings.getByRole('searchbox', { name: 'Search models' }).fill('glm latest');
+  await settings.getByRole('searchbox', { name: 'Search models' }).fill('glm 5');
   await expect(settings.getByRole('checkbox', { checked: true })).toHaveCount(2);
   await page.route('**/providers/models/fireworks/test', route => route.fulfill({ status: 502, json: { error: 'The provider rejected the credentials.' } }));
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(settings.getByRole('alert')).toHaveText(/^Saved, but .*glm-latest doesn’t answer\. The provider rejected the credentials\.$/);
+  await expect(settings.getByRole('alert')).toHaveText(/^Saved, but .*glm-5p4 doesn’t answer\. The provider rejected the credentials\.$/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^Runtime settings, Fireworks · GLM/ })).toBeVisible();
 

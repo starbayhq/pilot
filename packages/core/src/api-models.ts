@@ -18,7 +18,8 @@ async function openaiApi(): Promise<Provider> {
 }
 export const sources: ReadonlyMap<string, Source> = new Map<string, Source>([
   ['openrouter', { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', suggested: ['~anthropic/claude-sonnet-latest', '~deepseek/deepseek-flash-latest', '~z-ai/glm-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider() }],
-  ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', suggested: ['accounts/fireworks/routers/glm-latest', 'accounts/fireworks/routers/glm-flash-latest', 'accounts/fireworks/routers/deepseek-flash-latest', 'auto'], load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
+  // Its own “latest” names lag behind. On 2027-01-02 they served GLM 5.3, and an older DeepSeek V4.1 Flash at twice the price.
+  ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', suggested: ['accounts/fireworks/models/glm-5p4', 'accounts/fireworks/models/deepseek-v4p1-flash-1214', 'accounts/fireworks/models/glm-5p3-flash', 'auto'], load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
   ['anthropic', { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', suggested: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'], load: async () => (await import('@earendil-works/pi-ai/providers/anthropic')).anthropicProvider() }],
   ['google', { name: 'Google Gemini', env: 'GEMINI_API_KEY', suggested: ['gemini-pro-latest', 'gemini-flash-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/google')).googleProvider() }],
   ['opencode-go', { name: 'OpenCode Go', env: 'OPENCODE_API_KEY', suggested: ['glm-5.4', 'kimi-k3.1-pro', 'deepseek-v4.1-flash'], load: async () => (await import('@earendil-works/pi-ai/providers/opencode-go')).opencodeGoProvider() }],
