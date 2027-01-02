@@ -253,7 +253,7 @@ On **This machine**, a new chat can work in a copy of an opened folder. Your fil
 
 1. In a new chat, click the workspace name, choose the project, select **Work in a separate copy** and choose **Use workspace**. For a [job](#jobs), the same checkbox is next to the other choices.
 2. Send the message. Pilot makes the copy first. It is a Git worktree on a branch of its own, such as `pilot/fix-the-header`, in a folder next to yours, such as `my-app.worktrees/fix-the-header`.
-3. When you like the result, open **Changes** and choose **Move changes to my-app**. Your files get everything that changed in the copy, committed or not, and nothing is committed for you. If a change doesn’t fit because you edited the same place, Pilot moves nothing and names the files. You can go on in the copy and move again. Only what is new since then comes along.
+3. When you like the result, open **Changes** and choose **Move changes to my-app**. Your files get everything that changed in the copy, committed or not, and nothing is committed for you. If a change doesn’t fit because you edited the same place, Pilot moves nothing and names the files. You can go on in the copy and move again. Only what is new since then comes along. To open a pull request instead, [commit and push](#work-in-a-project) from the copy.
 4. Choose **Delete copy**. The chat goes on in the original project. Changes that you didn’t move or commit are lost. Commits that are nowhere else stay on the branch.
 
 The copy starts from the last commit, so it lacks your uncommitted changes. It also lacks files that Git ignores, such as `node_modules` and `.env`. The model knows this and can install packages again, but you may have to add secrets yourself. Git hooks don’t run while Pilot makes or moves a copy. An app that loads your project through a link still uses the original folder.
@@ -279,6 +279,16 @@ On **This machine**, the menu starts on **In this chat**. Pilot saves a copy of 
 Choose **Last reply** to see what changed during the latest reply, including changes made by commands and delegated tasks. Edits you make while Pilot replies show up too. Choose **Since last commit** to compare the project with Git instead. That’s the only view on Docker and SSH. Pilot keeps your choice for local projects until you reload the page.
 
 Under **Last reply**, **Undo** puts the files back as they were before that reply, including work you hadn’t committed. It waits until the reply and its delegated tasks are done. Files that changed after the reply stay as they are, and Pilot names them. So do hidden files, links and files over 2 MB. You can’t redo an undo, and it doesn’t reverse commits, installed packages or databases. Pilot adds a line to the chat and tells the model, so the next reply doesn’t build on changes that are gone.
+
+To keep the work, commit it there:
+
+1. Choose **Commit…** and untick the files you want to leave out. They stay as they are, including what you had staged. A new file that may hold a password or key, such as `.env`, starts unticked.
+2. Write the message, or choose **Draft message**. Pilot then sends the changes in these files to the chat’s model, along with the project’s rules and the latest messages. Edit the draft as you like.
+3. Choose **Commit**. Your Git name and the repository’s hooks apply. If a hook refuses, Pilot shows what it said and commits nothing.
+4. **Push** names the branch it pushes to, which is always the one with the same name. Pilot never forces a push.
+5. **Open a pull request** opens the form on GitHub, GitLab or Codeberg with both branches filled in. Pilot needs no access token for it.
+
+These buttons wait until the reply and its delegated tasks are done. They work in every workspace with Git, except in Docker. [How Pilot signs in to push](server.md#commit-and-push)
 
 **Review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 

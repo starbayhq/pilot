@@ -11,6 +11,7 @@ import { developmentProject, outsideProject, RuntimeError, withWorkspaceToolTime
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { Context } from '@earendil-works/chord/context';
 import { changesFile, projectCoding } from './project-coding.ts';
+import { projectGit } from './project-git.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
 import { changesWorker, waitForWorker } from './project-worker.ts';
 import { replySnapshots } from './reply-snapshots.ts';
@@ -306,5 +307,6 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle,
     read: (file, ctx) => changes(ctx, !file, file),
     undo: (file, ctx) => invoke(changesRequest(ctx, file, 40), ctx.abortSignal)
   });
-  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, script, changes, replies };
+  const git = projectGit((ctx, text, ...args) => script(binding(ctx).id, text, ...args));
+  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, script, changes, replies, git };
 }

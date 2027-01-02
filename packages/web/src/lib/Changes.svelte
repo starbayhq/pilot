@@ -4,6 +4,7 @@
   import { visibleArguments, type ConversationSnapshot, type ProjectChanges, type ProjectFolder } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { changedSpan } from './approval-text';
+  import Commit from './Commit.svelte';
   import Icon from './Icon.svelte';
 
   let { url, chat, visible, review, copy, deleteCopy, onRead, view = $bindable() }: {
@@ -179,6 +180,12 @@
     <button disabled={off} onclick={remove}>Delete copy</button>
   </div>
 {/if}
+{#if result && !result.noGit && !chat.archived && status !== 'running'}
+  <Commit {chat} changes={result} named={!!copy} disabled={undoing || moving || deleting} report={(text, changed) => {
+    outcome = text;
+    if (changed) { nextRead = 0; pending = true; }
+  }}/>
+{/if}
 <div class="files">
   <p class="outcome" role="status">{undoing ? 'Undoing the changes…' : moving ? 'Moving the changes…' : deleting ? 'Deleting the copy…' : outcome}</p>
   {#if files.length > 1}
@@ -262,6 +269,7 @@
   .copy strong { color:var(--pilot-foreground); font-weight:600; }
   .copy code { display:inline; font-size:.78rem; font-weight:400; }
   .copy button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
+  .outcome { white-space:pre-line; }
   .outcome:empty { margin:0; }
   .dialog-close { min-width:34px; color:var(--muted); }
   header > :only-child { margin-left:auto; }

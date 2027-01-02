@@ -399,6 +399,18 @@ export interface ProjectChanges {
   /** Names this state of the last reply's changes. Send it to undo them. Absent if there is nothing to undo or the reply still works. */
   undo?: string;
 }
+/** What a commit in a project could hold, and where its branch stands. */
+export interface ProjectCommit {
+  /** Absent if none is checked out. */
+  branch?: string;
+  files: { path: string; change: 'new' | 'changed' | 'deleted' | 'conflict' }[];
+  /** There are more files. */
+  omitted?: true;
+  /** Commits that the remote repository doesn't have, and the branch there that gets them. */
+  push?: { to: string; commits: number };
+  /** The page that opens a pull request for the branch. */
+  pullRequest?: string;
+}
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */
 export interface WorkspaceApprovalRequest {
   /** The action's execution location, which may differ from the chat's current selection. */

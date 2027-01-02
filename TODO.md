@@ -104,7 +104,9 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Wake the chat when a background job ends.** The model starts a long build or test, finishes its answer, and goes on when the result is there. [How it works](docs/using-pilot.md#long-builds-and-tests)
 
-- [ ] **Commit and open a pull request from Changes.** Pilot drafts the message, and the owner picks the files. Then watch the checks without asking a model, and continue the chat when one fails.
+- [x] **Commit and open a pull request from Changes.** Pilot drafts the message, and the owner picks the files. [How it works](docs/using-pilot.md#work-in-a-project)
+
+- [ ] **Watch the checks of a pull request without asking a model, and continue the chat when one fails.** This needs a way to read them from GitHub or GitLab.
 
 - [ ] **Comment on several lines in Changes, and send all comments at once.** Today each line number adds a reference to the draft.
 

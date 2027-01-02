@@ -32,6 +32,10 @@ import { conversationEvents } from './conversation-events.ts';
 const loginToken = compileRequest(obj({ token: opt(boundedText(0, 256)), code: opt(boundedText(1, 256)) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
 const branch = compileRequest(obj({ messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }), requestId: uuid, expectedModel, offline, workspaceRevision }));
+const commitFiles = arr(boundedText(1, 4096), { minItems: 1, maxItems: 500 });
+const commit = compileRequest(obj({ files: commitFiles, message: boundedText(1, 10_000, true), workspaceRevision }));
+const draftCommit = compileRequest(obj({ files: commitFiles, workspaceRevision, expectedModel }));
+const push = compileRequest(obj({ workspaceRevision }));
 const undoChanges = compileRequest(obj({ undo: boundedText(1, 200), workspaceRevision }));
 const cancelAssignment = compileRequest(obj({ assignmentId: taskId }));
 const readChats = compileRequest(obj({
@@ -453,6 +457,21 @@ export function createApp(options: {
   chat.post('/changes/undo', async c => {
     const { undo, workspaceRevision = 0 } = await body(c, undoChanges);
     return c.json(await runtime.undoReply(c.req.param('id'), workspaceRevision, undo));
+  });
+  chat.get('/commit', async c => c.json(await runtime.projectCommit(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
+    AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(20_000)]))));
+  chat.post('/commit', async c => {
+    const { files, message, workspaceRevision = 0 } = await body(c, commit);
+    return c.json(await runtime.commitProject(c.req.param('id'), workspaceRevision, files, message));
+  });
+  chat.post('/commit/message', async c => {
+    const { files, workspaceRevision = 0, expectedModel } = await body(c, draftCommit);
+    return c.json(await runtime.draftCommit(c.req.param('id'), workspaceRevision, files, c.req.raw.signal, expectedModel));
+  });
+  chat.post('/push', async c => {
+    const { workspaceRevision = 0 } = await body(c, push);
+    await runtime.pushProject(c.req.param('id'), workspaceRevision);
+    return c.json({ ok: true });
   });
   chat.post('/branches', async c => {
     const { messageId, requestId, ...expected } = await body(c, branch);
