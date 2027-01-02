@@ -261,24 +261,23 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and restart. Supply `DEEPSEEK_API_KEY` on the host or enter a key in **Settings → Providers**. Then select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [OpenAI-compatible servers](#openai-compatible-servers), then [add-ons with models](#models-from-an-add-on). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [your own model servers](#your-own-model-server) and other [add-ons with models](#models-from-an-add-on). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
 
-### OpenAI-compatible servers
+### Your own model server
 
-For a server that accepts Chat Completions, add a provider to `config.toml` and restart Pilot. Use a unique provider ID and the model ID expected by the server.
+[Model servers](../addons/model-servers/server.mjs) connects Ollama, LM Studio, llama.cpp, vLLM or a gateway with an API like OpenAI’s. It comes with Pilot and is off at first.
 
-```toml
-[[runtime.providers]]
-id = "lab"
-name = "Lab gateway"
-base_url = "https://models.example.com/v1"
-api_key_env = "LAB_API_KEY"
-models = [{ id = "lab/chat", name = "Lab chat", contextWindow = 128000, maxTokens = 8192 }]
-```
+1. Turn on **Model servers** in **Settings → Add-ons**.
+2. Enter the address as the computer with Pilot sees it. Ollama is usually at `http://127.0.0.1:11434` and LM Studio at `http://127.0.0.1:1234`. Enter a key if the server asks for one.
+3. Choose **Find models**, tick the ones you want and **Save**. They are then under **Runtime → Model**, without a restart.
 
-Pilot appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP address. Set the key in the named environment variable on the Pilot host. Omit `api_key_env` for a server that accepts requests without a key. Pilot sends no Authorization header in that case.
+**The context window** is how much a model reads at once. Pilot takes it from the server where it can, and otherwise you enter the number that is set there. Pilot needs at least 8,192 tokens, and a chat with files or tools soon needs 32,000 or more.
 
-Choose **Settings → Providers → Details** to test the connection. The configured models appear in **Runtime**. Change the endpoint, key source and model list on the host. Use a new provider ID when changing destinations so previous chats keep their original routing.
+Ollama starts most models with only 4,096 tokens and refuses longer requests. Pilot therefore makes a copy of the model with the window that you choose, such as `qwen3:4b-pilot`. It uses the same files and takes no space. It goes when you remove the server or the model in Pilot.
+
+Choose a model that is made for tools, because Pilot always offers some. To leave a small model more room, [turn off](add-ons.md#choose-what-the-model-can-do) what you don’t need.
+
+Messages, files and tool results go to this server. An address with `http://` isn’t encrypted, so use one on another computer only in a network that you trust, such as your tailnet. Pilot keeps keys in the add-on’s folder in the data directory, in a private file without separate encryption, and never shows them again. To move a server to another address, remove it and add it again.
 
 ### Models from an add-on
 

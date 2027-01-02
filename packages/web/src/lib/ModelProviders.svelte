@@ -6,14 +6,14 @@
   import { confirmDiscard } from './lazy-dialog';
   import { confirmPasskey, passkeyError } from './passkey';
 
-  let { subscriptions, runtime, passkeyMode, dirty = $bindable(), saving = $bindable() }: {
+  let { subscriptions, runtime, openAddons, passkeyMode, dirty = $bindable(), saving = $bindable() }: {
     subscriptions: { name: string; connected: boolean; open: () => void; action: string }[];
-    runtime: ChatRuntime; passkeyMode: boolean; dirty: boolean; saving: boolean;
+    runtime: ChatRuntime; openAddons: () => void; passkeyMode: boolean; dirty: boolean; saving: boolean;
   } = $props();
 
   const sources = {
     environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', addon: 'Add-on',
-    server: 'Server configuration', none: 'No API key'
+    none: 'No API key'
   };
   const examples: Record<string, string> = {
     openrouter: 'anthropic/claude-sonnet-4.6', fireworks: 'auto', anthropic: 'claude-sonnet-4-6', 'opencode-go': 'kimi-k3',
@@ -255,8 +255,7 @@
         </fieldset>
       </form>
     {:else}
-      <p>{selected.source === 'addon' || selected.source === '1password' ? 'Comes from an add-on' : 'Managed in config.toml'}
-        {#if selected.source === '1password' || selected.source === 'environment'} · {sources[selected.source]}{/if}</p>
+      <p>Comes from an add-on{#if selected.source === '1password'} · {sources[selected.source]}{/if}</p>
     {/if}
     {#if selected.models.length && selected.source !== 'none' && !selected.problem}
       <div class="test">
@@ -301,6 +300,10 @@
           </li>
         {/if}
       {/each}
+      <li>
+        <div><strong>Your own model server</strong><span>Ollama, LM Studio or a gateway, with the add-on Model servers</span></div>
+        <button type="button" onclick={openAddons}>Open add-ons</button>
+      </li>
     </ul>
     {#if loading}<p role="status">Loading providers…</p>
     {:else if !connections}<button type="button" onclick={load}>Retry</button>{/if}

@@ -23,38 +23,9 @@ const definition = compile(obj({
   }), { minItems: 1 })
 }));
 
-// Pi owns the wire protocol. Only the add-on or the configuration knows the real destination and credentials.
+// Pi owns the wire protocol. Only the add-on knows the real destination and credentials.
 // Rebuild the request instead of forwarding ambient OpenAI SDK headers to another provider.
 type CompletionRequest = (init: RequestInit, send: typeof fetch) => Promise<Response>;
-
-const endpoint = compile(obj({
-  id: slug, name, base_url: str({ pattern: '^https?://[^\\s?#]+$' }),
-  api_key_env: opt(str({ pattern: '^[A-Za-z_][A-Za-z0-9_]*$' })), models: arr(unknown())
-}));
-
-// Keep the destination and its credential inside the host. modelProvider validates the chat models.
-export function configuredProvider(input: unknown) {
-  if (!endpoint.check(input)) {
-    throw new Error(endpoint.errors(input).map(({ path, message }) => `runtime.providers${path} ${message}`).join(', '));
-  }
-  const { base_url, api_key_env, ...catalog } = input;
-  const url = URL.parse(base_url);
-  if (!url || url.username || url.password || (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
-    throw new Error('runtime.providers requires an HTTPS or local HTTP base_url without credentials, query or fragment.');
-  }
-  url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
-  const request: CompletionRequest = async (init, send) => {
-    const headers = new Headers(init.headers);
-    if (api_key_env) {
-      const key = process.env[api_key_env]?.trim();
-      if (!key) return new Response(null, { status: 401, headers: { 'X-Pilot-Failure': 'credential_unavailable' } });
-      headers.set('Authorization', 'Bearer ' + key);
-    }
-    return send(url.href, { ...init, headers });
-  };
-  const credential = api_key_env ? 'environment' as const : 'server' as const;
-  return { ...modelProvider({ ...catalog, api: 'openai-completions', request }), credential };
-}
 
 function completions(request: CompletionRequest, thinkingBudgets?: ThinkingBudgets) {
   const api = openAICompletionsApi();

@@ -218,7 +218,7 @@ export interface ModelConnection {
   id: string;
   name: string;
   models: string[];
-  source: 'none' | 'environment' | 'saved' | '1password' | 'addon' | 'server';
+  source: 'none' | 'environment' | 'saved' | '1password' | 'addon';
   hostSource?: 'environment' | '1password';
   editable: boolean;
   single?: boolean;

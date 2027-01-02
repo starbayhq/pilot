@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { checkAddon, packAddon } from '../../packages/server/src/addon-files.ts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
@@ -66,6 +69,42 @@ test('uses the models of an add-on without a reload, and asks before a chat move
     await model.selectOption({ label: 'Local echo' });
     await expect(quality).toHaveCount(0);
   });
+});
+
+test('connects a model server in Settings and chats with it', async ({ page }) => {
+  const models = createServer((request, response) => {
+    if (request.headers.authorization !== 'Bearer team-key') return response.writeHead(401).end();
+    if (request.url === '/v1/models') return response.end(JSON.stringify({ data: [{ id: 'small', max_model_len: 64000 }, { id: 'silent' }] }));
+    if (request.url !== '/v1/chat/completions') return response.writeHead(404).end();
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'Hello from your own server.' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+  }).listen(0, '127.0.0.1');
+  await once(models, 'listening');
+  try {
+    await withBrowserHost({ withAddons: true }, async host => {
+      await openWorkspace(page, host);
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('tab', { name: 'Providers' }).click();
+      await page.getByRole('button', { name: 'Open add-ons' }).click();
+      const addons = page.getByRole('tabpanel', { name: 'Add-ons' });
+      await addons.getByRole('checkbox', { name: 'Model servers' }).click();
+      await addons.getByLabel('Address of the server').fill('http://127.0.0.1:' + (models.address() as AddressInfo).port);
+      await addons.getByRole('button', { name: 'Find models' }).click();
+      await expect(addons.getByText('The server asks for a key.')).toBeVisible();
+      await addons.getByLabel('Key', { exact: true }).fill('team-key');
+      await addons.getByRole('button', { name: 'Find models' }).click();
+      await expect(addons.getByText('This server doesn’t say how large it is.')).toBeVisible();
+      await addons.getByLabel('Name', { exact: true }).fill('My server');
+      await addons.getByRole('checkbox', { name: 'small' }).check();
+      await expect(addons.getByRole('spinbutton', { name: 'Context window in tokens' })).toHaveValue('64000');
+      await addons.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(addons.getByRole('group', { name: 'My server' })).toContainText('with small');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: /^Runtime settings, small/ })).toBeVisible();
+      await send(page, 'Hello');
+      await expect(page.getByRole('paragraph').filter({ hasText: 'Hello from your own server.' })).toBeVisible();
+    });
+  } finally { models.close(); }
 });
 
 test('a new chat follows the provider saved in Settings without a reload', async ({ page, harness }) => {

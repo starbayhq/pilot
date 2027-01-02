@@ -636,8 +636,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     for (const { provider, id, contextWindow } of providers.compactionModels()) {
       // Interactive plans only summarize in the foreground. Small windows need room after each summary.
       const quarter = Math.floor(contextWindow / 4);
-      if (contextWindow < 64_000) modelOverrides[provider + '/' + id] = { backgroundTokens: 0, reserveTokens: quarter, keepRecentTokens: quarter };
-      else if (requiresInteractiveSession(provider)) modelOverrides[provider + '/' + id] = { backgroundTokens: 0 };
+      const key = provider + '/' + id;
+      if (contextWindow < 64_000) modelOverrides[key] = { backgroundTokens: 0, reserveTokens: quarter, keepRecentTokens: quarter };
+      else if (requiresInteractiveSession(provider)) modelOverrides[key] = { backgroundTokens: 0 };
+      else delete modelOverrides[key]; // An add-on can change the window of its model.
     }
   }
   refreshCompaction();

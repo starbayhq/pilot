@@ -215,7 +215,7 @@
           </section>
         {:else if section === 'Providers' && active === section}
           {#await import('./ModelProviders.svelte') then { default: ModelProviders }}
-            <ModelProviders {subscriptions} {runtime} {passkeyMode} bind:dirty={providerDirty} bind:saving={savingProvider}/>
+            <ModelProviders {subscriptions} {runtime} {passkeyMode} openAddons={() => select('Add-ons')} bind:dirty={providerDirty} bind:saving={savingProvider}/>
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Add-ons' && visited['Add-ons']}
           {#await import('./Addons.svelte') then { default: Addons }}

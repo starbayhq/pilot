@@ -79,7 +79,7 @@ export interface HostProvider {
   destination?: string;
   quality?: string;
   billing?: 'company' | 'variable';
-  credential?: '1password' | 'environment' | 'server';
+  credential?: '1password';
   mayRequireApproval?: boolean;
 }
 
@@ -392,7 +392,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
     if (configured) return configured;
     const { model, problem } = grok.status();
     if (model && !problem) return model;
-    // A provider from Settings, the configuration or an add-on takes the place of Local echo, never of a default the host already has.
+    // A provider from Settings or an add-on takes the place of Local echo, never of a default the host already has.
     return firstModel([...connections.info.keys(), ...extensions.keys()]) ?? 'faux/faux-1';
   }
   const list = () => [...[...extensions.values()].map(({ provider, credential, mayRequireApproval }): ModelConnection => ({

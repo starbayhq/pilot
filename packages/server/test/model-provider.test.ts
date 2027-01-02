@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,7 +7,6 @@ import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { settled } from '../../../tests/faux.ts';
 import { modelFailure } from '../../core/src/model-failure.ts';
 import { clockExtension } from '../src/clock.ts';
-import { loadConfig } from '../src/config.ts';
 import { modelProvider } from '../src/model-provider.ts';
 
 let root: string;
@@ -35,40 +34,6 @@ function stream(delta: object, finish_reason = 'stop') {
   const chunk = JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] });
   return new Response('data: ' + chunk + '\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
 }
-
-it('binds compatible servers and credentials to host settings only', async () => {
-  const path = join(root, 'config.toml');
-  const entry = { id: 'lab', name: 'Lab', models: [model] };
-  for (const base_url of ['http://remote.test', 'https://key@remote.test', 'https://remote.test/v1?key=private', 'https://remote.test/#private']) {
-    await expect(loadConfig({ path, parsed: { runtime: { providers: [{ ...entry, base_url }] } } })).rejects.toThrow(/runtime.providers/);
-  }
-  const models = 'models = [{ id = "lab/chat", name = "Chat", contextWindow = 8192, maxTokens = 1024 }]';
-  await writeFile(path, `[[runtime.providers]]
-id = "lab"
-name = "Lab"
-base_url = "https://remote.test/v1/"
-api_key_env = "PILOT_TEST_LAB_KEY"
-${models}
-[[runtime.providers]]
-id = "local"
-name = "Local"
-base_url = "http://127.0.0.1:8080/v1"
-${models}`);
-  vi.stubEnv('PILOT_TEST_LAB_KEY', undefined);
-  vi.stubEnv('OPENAI_API_KEY', 'ambient');
-  const post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stream({ content: 'OK' }));
-  runtime = await createRuntime(await loadConfig(path));
-  const connections = runtime.modelConnections;
-  await expect(connections.change('lab', { apiKey: 'other', models: [model.id] })).rejects.toMatchObject({ status: 404 });
-  await expect(connections.test('lab', model.id, AbortSignal.timeout(3000))).rejects.toThrow('could not read the API key');
-  expect(post).not.toHaveBeenCalled();
-  vi.stubEnv('PILOT_TEST_LAB_KEY', 'test-secret');
-  await connections.test('lab', model.id, AbortSignal.timeout(3000));
-  await connections.test('local', model.id, AbortSignal.timeout(3000));
-  expect(post.mock.calls.map(([url]) => url)).toEqual(['https://remote.test/v1/chat/completions', 'http://127.0.0.1:8080/v1/chat/completions']);
-  expect(post.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))).toEqual(['Bearer test-secret', null]);
-  expect(JSON.stringify([runtime.models, connections.list()])).not.toMatch(/remote\.test|test-secret|PILOT_TEST_LAB_KEY/);
-});
 
 it('streams tools through the supplied request and keeps the chosen model through a restart', async () => {
   const request = (init: RequestInit, send: typeof fetch) => send('https://gateway.invalid/v1/chat/completions', init);

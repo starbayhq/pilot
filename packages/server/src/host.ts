@@ -94,7 +94,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const port = createServer().listen(config.port, config.host);
       await once(port, 'listening');
       port.close();
-      return { agent, extensions, modelProviders: [...config.modelProviders, ...addons.modelProviders()], workspaceApproval, routineServiceCheck, ...flags };
+      return { agent, extensions, modelProviders: addons.modelProviders(), workspaceApproval, routineServiceCheck, ...flags };
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.

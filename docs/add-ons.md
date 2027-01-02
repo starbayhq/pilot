@@ -8,6 +8,10 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 [Goal](../addons/goal/server.mjs) comes with Pilot and is off at first. Turn it on under **Included with Pilot**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 
+## Use a model on your own computer
+
+[Model servers](server.md#your-own-model-server) also comes with Pilot and is off at first. It connects Ollama, LM Studio, llama.cpp, vLLM or your company’s gateway. Turn it on and enter the address in the form below its switch.
+
 ## Turn off what you don’t use
 
 Four add-ons come with Pilot and are on at first. Turning one off removes it from every browser. What you saved with it and your choices stay.
@@ -236,7 +240,7 @@ If the service has certainly not taken a message, return `{ retryAfterMs }`, and
 
 ### Models
 
-An add-on can bring models that Pilot doesn’t have, such as those of your company’s gateway. They are under **Runtime → Model** as soon as the add-on is on.
+For a server with an API like OpenAI’s, you need no code: use [Model servers](server.md#your-own-model-server). An add-on can bring models from any other service. They are under **Runtime → Model** as soon as the add-on is on.
 
 ```js
 import { readFile } from 'node:fs/promises';
@@ -261,6 +265,8 @@ export default ({ dataDir }) => ({
 Pilot calls `request` for each answer, with a body in the format of OpenAI’s Chat Completions, and reads the stream that comes back. Use `send` in place of `fetch`, so that Pilot notices when the service asks it to wait. **The service gets the whole conversation**, also from a chat with web access off.
 
 The full ID of this model is `addon.gateway/lab/chat` if the add-on’s ID is `gateway`. Each further provider needs an `id`, such as `fast`. Its models then start with `addon.gateway.fast/`. [All options](server.md#models-from-an-add-on)
+
+[Model servers](../addons/model-servers/server.mjs) is a complete example. It has a form, keeps keys and calls `reload()` when someone saves.
 
 ### The page
 
