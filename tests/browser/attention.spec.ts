@@ -178,6 +178,56 @@ test('gathers what happened while the owner was away, and clears it on every dev
   } finally { release.resolve(); } });
 });
 
+test('shows a notification for what happens while the owner looks at something else', { tag: '@desktop' }, async ({ page }) => {
+  await page.addInitScript(() => {
+    const shown: Notification[] = [];
+    class Fake { static permission = 'default'; onclick?: () => void;
+      static async requestPermission() { return Fake.permission = 'granted'; }
+      constructor(readonly title: string, readonly options: NotificationOptions) { shown.push(this as never); }
+      close() { shown.splice(shown.indexOf(this as never), 1); } }
+    Object.assign(window, { Notification: Fake, shown, away: false });
+    document.hasFocus = () => !(window as never as { away: boolean }).away;
+  });
+  const shown = () => page.evaluate(() => (window as never as { shown: { title: string; options: NotificationOptions }[] }).shown.map(({ title, options }) => `${title}: ${options.body}`));
+  const look = (away: boolean) => page.evaluate(away => { Object.assign(window, { away }); if (!away) window.dispatchEvent(new Event('focus')); }, away);
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openDraft(page, host);
+    const other = device(page, host), message = page.getByRole('textbox', { name: 'Message', exact: true });
+    async function settings(button: string, then: string) {
+      await message.fill('/settings');
+      await message.press('Enter');
+      await page.getByRole('button', { name: button }).click();
+      await expect(page.getByRole('button', { name: then })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog.settings')).toHaveCount(0);
+    }
+    await settings('Turn on notifications', 'Turn off notifications');
+    await other.start('Seen', 'Work');
+    await refresh(page);
+    await expect(page).toHaveTitle(/^\(1\)/);
+    await look(true);
+    await other.start('Report', 'Work');
+    await other.start('Plan', 'Ask');
+    await refresh(page);
+    await expect.poll(async () => (await shown()).sort()).toEqual(['Plan: Has a question', 'Report: New reply']);
+    await page.evaluate(() => (window as never as { shown: { title: string; onclick: () => void }[] }).shown.find(({ title }) => title === 'Report')!.onclick());
+    await expect(page.getByRole('heading', { level: 1, name: 'Report' })).toBeVisible();
+    await expect.poll(shown).toEqual([]);
+    // The window is open, but behind another one.
+    await send(page, 'More work');
+    await expect.poll(shown).toEqual(['Report: New reply']);
+    await look(false);
+    await expect.poll(shown).toEqual([]);
+
+    await settings('Turn off notifications', 'Turn on notifications');
+    await look(true);
+    await other.start('Later', 'Work');
+    await refresh(page);
+    await expect(page).toHaveTitle(/^\(3\)/);
+    expect(await shown()).toEqual([]);
+  });
+});
+
 test('keeps a reply unread until its end was on screen', async ({ page, isMobile }) => {
   await withBrowserHost({ mockResponse: reply }, async host => {
     await openWorkspace(page, host);

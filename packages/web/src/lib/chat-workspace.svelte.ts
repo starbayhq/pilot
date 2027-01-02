@@ -18,6 +18,7 @@ type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
 type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
 const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
+export const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Failed', new: 'New reply' };
 /** The end of this message was on screen. `responseId`: a reply that was still running then, so that its end has yet to be seen. */
 type ReadMark = { id: string; messageId: string; responseId?: string };
 /** The ends of the replies and failures in a chat that the owner has not seen, first one first. */

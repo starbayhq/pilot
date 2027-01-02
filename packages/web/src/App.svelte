@@ -6,6 +6,7 @@
   import { ChatWorkspace, chatPath, openingChats } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
   import { createExtensions } from './lib/workspace-extensions.svelte';
+  import { watchNotifications } from './lib/notifications.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
   import SidePanel, { type PanelView } from './lib/SidePanel.svelte';
   import type SideFiles from './lib/SideFiles.svelte';
@@ -569,6 +570,7 @@
     await tick();
     focusChat(row.archived, fromDrawer || touch.matches);
   }
+  const clearNotifications = watchNotifications(workspace, row => void choose(row));
   async function restoreHistory() {
     const unwound = unwinding;
     unwinding = undefined;
@@ -730,7 +732,7 @@
   {/if}
 {/snippet}
 
-<svelte:window onfocus={() => { if (!active.watch?.refreshPending()) revisit(); }}
+<svelte:window onfocus={() => { clearNotifications(); if (!active.watch?.refreshPending()) revisit(); }}
   onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
   onpopstate={restoreHistory} onhashchange={() => { if (linkCode()) void openLink(); }} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !narrow.current) drawer = false;

@@ -6,6 +6,7 @@
   import { getUnauthorizedHandler } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import { extensionDetails } from './load-ui-extensions';
+  import { notifications, toggleNotifications } from './notifications.svelte';
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
   import Passkeys from './Passkeys.svelte';
@@ -168,6 +169,13 @@
               : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>
             <button aria-haspopup="dialog" onclick={openTelegram}>{telegram?.connected ? 'Manage Telegram' : 'Set up Telegram'}</button>
           </div>
+          {#if notifications.state}
+            <div class="setting-row">
+              <div><h3>Notifications</h3><span>{notifications.state === 'on' ? 'On in this browser, while Pilot is open in a tab'
+                : notifications.state === 'blocked' ? 'Blocked in your browser’s settings for this address' : 'Get one when a chat has a new reply or needs you'}</span></div>
+              {#if notifications.state !== 'blocked'}<button onclick={toggleNotifications}>{notifications.state === 'on' ? 'Turn off' : 'Turn on'} notifications</button>{/if}
+            </div>
+          {/if}
           {#if passkeyMode}<Passkeys />{/if}
           <div class="setting-row">
             <h3>Workspace session</h3>

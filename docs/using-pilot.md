@@ -34,6 +34,8 @@ Choose **Pin** from a chat’s options to keep it above recent chats. The most r
 
 Pilot keeps this list on the server, so it is the same on every device. A reply counts as read once its end has been on your screen. One that arrives in a background tab, or that is above or below the part of the chat you are reading, stays in the list. Open the chat from the list to go to it. Writing in a chat also counts as reading it. Choose **Mark all read** to clear the replies and failures without opening them. Approvals and questions stay until you deal with them. Replies you get in Telegram and replies you stop yourself never enter the list. If one of Pilot’s messages may not have reached Telegram, the chat says so and is in the list.
 
+To hear about the same things while you do something else, choose **Turn on notifications** in **Settings → Account**. They show the chat’s title and need an open Pilot tab in this browser. In a tab that you left for more than five minutes, the browser can delay them by up to a minute. On a phone, or without an open tab, [Telegram](server.md#connect-telegram) tells you instead.
+
 When two chats share a title, a short date or time appears beside each one. Hover over the title, focus the link with the keyboard or open **Chat options** to see the full creation time.
 
 Drag the chat list’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.

@@ -42,7 +42,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [ ] **Mention a project file with `@` in a message.**
 
-- [ ] **Notify in the browser when a reply is done or needs an answer.**
+- [x] **Notify in the browser when a reply is done or needs an answer.** [Guide](docs/using-pilot.md)
 
 - [ ] **Pick a named agent for a chat.** An add-on could bring its instructions, model and tools.
 

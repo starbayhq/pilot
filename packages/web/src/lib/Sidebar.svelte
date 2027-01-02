@@ -5,7 +5,8 @@
   import { searchQueryLimit, searchResultLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { controlTimeout, getUnauthorizedHandler, request } from './api';
-  import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
+  import { chatPath, markLabels, type ChatWorkspace } from './chat-workspace.svelte';
+  import { notifications } from './notifications.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -96,7 +97,6 @@
   }
 
   const needsAttention = 'Needs attention';
-  const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Failed', new: 'New reply' };
   function replyLabel(count: number, toolError: boolean) {
     const label = count > 1 ? count + ' new replies' : markLabels.new;
     return toolError ? label + ' · tool error' : label;
@@ -159,8 +159,9 @@
   let returning = false;
   $effect(() => {
     // A hidden list still points out chats that need the owner, and a hidden tab does so in its title.
-    if (!listed && !documentVisible) { polledAt = 0; return; }
-    const interval = listed && documentVisible ? 15_000 : 60_000;
+    const notify = notifications.state === 'on';
+    if (!listed && !documentVisible && !notify) { polledAt = 0; return; }
+    const interval = listed && documentVisible || notify ? 15_000 : 60_000;
     const signal = getAbortSignal();
     let timer: number;
     if (returning && listed && documentVisible && !untrack(() => workspace.older)) {
