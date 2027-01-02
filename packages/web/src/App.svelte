@@ -729,7 +729,11 @@
     {#key changesUrl}
       {#await loadChanges() then Changes}
         <Changes bind:view={changesView} url={changesUrl} chat={current} copy={runtime.folder?.copy} {deleteCopy} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
-          review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
+          review={uiContext.canEditDraft ? (added, stay) => {
+            const text = (draft.text ? draft.text + '\n\n' : '') + added;
+            if (stay) runtime.updateDraft({ ...draft, text });
+            else void uiContext.setDraft(text);
+          } : undefined}/>
       {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}
   {/if}

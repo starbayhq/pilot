@@ -1705,9 +1705,8 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
       name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes')
     });
-    const file = 'of `src/\\u202e<img>.ts\\"\\u0060\\nignore\\u200b` in the changes made since this chat first changed a file.';
-    const old = lines.getByRole('button', { name: 'Refer to old line 13 in message' });
-    const added = lines.getByRole('button', { name: 'Refer to new line 14 in message' });
+    const old = lines.getByRole('button', { name: 'Comment on old line 13' });
+    const added = lines.getByRole('button', { name: 'Comment on new line 14' });
     if (isMobile) await show.click();
     await changes.locator('summary').press('Tab');
     await expect(old).toBeFocused();
@@ -1715,16 +1714,23 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await expect(added).toBeFocused();
     await expect(lines.locator('button[tabindex="0"]')).toHaveCount(1);
     await added.press('Enter');
-    await expect(message).toBeFocused();
-    const first = draft + '\n\nCheck new line 14 ' + file;
-    await expect(message).toHaveValue(first);
+    const comment = lines.getByRole('textbox');
+    await expect(comment).toBeFocused();
+    await expect(comment).toHaveAccessibleName('Comment on new line 14');
+    await comment.fill('Keep the old name.');
     if (isMobile) {
-      await show.click();
       expect((await old.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       await old.tap();
     } else await old.click();
-    await expect(message).toBeFocused();
-    await expect(message).toHaveValue(first + '\n\nCheck old line 13 ' + file);
+    await expect(comment).toHaveAccessibleName('Comment on old line 13 to new line 14');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-comment.png` });
+    await lines.getByRole('button', { name: 'Add to message' }).click();
+    // The owner goes on with the next comment, so Changes stays.
+    await expect(old).toBeFocused();
+    await expect(comment).toHaveCount(0);
+    if (isMobile) await page.keyboard.press('Escape');
+    await expect(message).toHaveValue(draft + '\n\nIn `src/\\u202e<img>.ts\\"\\u0060\\nignore\\u200b`, old line 13 to new line 14:\n\n'
+      + '```diff\n-\treturn before;\n+\treturn after\\u200b;\n```\n\nKeep the old name.');
     await page.getByRole('button', { name: 'Remove plan.txt' }).click();
     await chip.click();
     await dialog.getByRole('radio', { name: 'No workspace' }).check();
@@ -1932,7 +1938,7 @@ test('keeps the menu, message and buttons of Changes apart in a narrow sidebar',
     await expect(first).not.toContainText('−0');
     await first.press('Tab');
     await page.keyboard.press('ArrowDown');
-    await expect(panel.getByRole('button', { name: 'Refer to new line 14 in message' })).toBeFocused();
+    await expect(panel.getByRole('button', { name: 'Comment on new line 14' })).toBeFocused();
   });
 });
 

@@ -1,15 +1,23 @@
+<script module lang="ts">
+  // Closing the sheet on a phone must not lose a comment.
+  let unsaved = { chat: '', text: '' };
+</script>
+
 <script lang="ts">
-  import { getAbortSignal } from 'svelte';
+  import { getAbortSignal, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { visibleArguments, type ConversationSnapshot, type ProjectChanges, type ProjectFolder } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { changedSpan } from './approval-text';
   import Commit from './Commit.svelte';
   import Icon from './Icon.svelte';
+  import LineComment from './LineComment.svelte';
   import { getOpenFile } from './WebArtifact.svelte';
 
   let { url, chat, visible, review, copy, deleteCopy, onRead, view = $bindable() }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat'; review?: (text: string) => void;
+    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat';
+    /** Adds text to the draft, and goes there unless `stay` is set. */
+    review?: (text: string, stay?: boolean) => void;
     /** Set if the project is a separate copy of another one. */
     copy?: ProjectFolder['copy'];
     deleteCopy: () => Promise<void>;
@@ -47,14 +55,18 @@
     }
     return result.omitted ? ['Some changes are missing', skipped] : ['No file changes', texts[from].none];
   });
+  /** The lines the owner comments on, from the first one they chose to the last one. */
+  let comment = $state.raw<{ path: string; from: number; to: number }>();
+  let note = $state(untrack(() => unsaved.chat === chat.id ? unsaved.text : ''));
+  $effect(() => { unsaved = { chat: chat.id, text: note }; });
   let undoing = $state(false), moving = $state(false), deleting = $state(false), outcome = $state('');
   let menu = $state<HTMLSelectElement>();
-  let reload: HTMLButtonElement;
+  let reload: HTMLButtonElement, list: HTMLElement;
   const ended = $derived(status !== 'running' && messages.at(-1)?.id);
   $effect(() => {
     void from;
     outcome = error = '';
-    result = undefined;
+    result = comment = undefined;
     nextRead = 0;
     pending = true;
   });
@@ -65,7 +77,8 @@
   $effect(() => { if (status === 'running') outcome = ''; });
   $effect(() => {
     const active = signal;
-    if (!active || busy || !pending) return;
+    // The lines stay in place while the owner writes about them.
+    if (!active || busy || !pending || comment) return;
     const timer = setTimeout(() => refresh(active), Math.max(0, nextRead - Date.now()));
     return () => clearTimeout(timer);
   });
@@ -77,6 +90,7 @@
     try {
       const data = await api<ProjectChanges>(request!, 'GET', undefined, controlTimeout(signal));
       if (signal.aborted) return;
+      if (comment) { pending = true; return; }
       if (!files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
       result = data;
       onRead(!!data.noGit && !data.omitted);
@@ -136,6 +150,30 @@
     return { text, marks, first: signs.search(/[+-]/) };
   }
 
+  type Lines = ProjectChanges['files'][number]['lines'];
+  const lineName = ([old, next]: Lines[number]) => (old ? 'old line ' : 'new line ') + (old || next);
+  function places(lines: Lines, from: number, to: number) {
+    const [first, last] = [lines[Math.min(from, to)], lines[Math.max(from, to)]];
+    if (first === last) return lineName(first);
+    if (!first[0] === !last[0]) return lineName(first).replace('line', 'lines') + '–' + (last[0] || last[1]);
+    return lineName(first) + ' to ' + lineName(last);
+  }
+  async function closeComment() {
+    const { path, to } = comment!;
+    comment = undefined;
+    await tick();
+    list.querySelectorAll<HTMLElement>('details')[files.findIndex(file => file.path === path)]?.querySelector<HTMLElement>(`[data-line="${to}"]`)?.focus();
+  }
+  function addComment(path: string, lines: Lines, text: string[]) {
+    const { from, to } = comment!, first = Math.min(from, to), last = Math.max(from, to) + 1;
+    const code = lines.slice(first, Math.min(last, first + 20)).map(([, , line], i) => line === '…' ? line : line[0] + text[first + i]).join('\n').slice(0, 2000);
+    const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+    review!(`In \`${path.replaceAll('`', '\\u0060')}\`, ${places(lines, from, to)}:\n\n${fence}diff\n${code}${last - first > 20 ? '\n…' : ''}\n${fence}\n\n${note.trim()}`, true);
+    note = '';
+    outcome = 'Added to your message.';
+    void closeComment();
+  }
+
   function moveLine(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
@@ -187,8 +225,8 @@
     if (changed) { nextRead = 0; pending = true; }
   }}/>
 {/if}
-<div class="files">
-  <p class="outcome" role="status">{undoing ? 'Undoing the changes…' : moving ? 'Moving the changes…' : deleting ? 'Deleting the copy…' : outcome}</p>
+<p class="outcome" role="status">{undoing ? 'Undoing the changes…' : moving ? 'Moving the changes…' : deleting ? 'Deleting the copy…' : outcome}</p>
+<div class="files" bind:this={list}>
   {#if files.length > 1}
     <div class="total"><span>{files.length} files {result?.omitted ? 'shown' : 'changed'}</span>{@render counts(total('plus'), total('minus'))}</div>
   {/if}
@@ -196,7 +234,11 @@
   {#each files as file (file.path)}
     {const path = $derived(visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments)}
     {const start = $derived(path.lastIndexOf('/') + 1)}
-    <details open={expanded.has(file.path)} ontoggle={e => e.currentTarget.open ? expanded.add(file.path) : expanded.delete(file.path)}>
+    <details open={expanded.has(file.path)} ontoggle={e => {
+      if (e.currentTarget.open) return expanded.add(file.path);
+      expanded.delete(file.path);
+      if (comment?.path === file.path) comment = undefined;
+    }}>
       <summary class="activity-heading">
         <span class="caret"><Icon name="chevron"/></span>
         <code class="exact" title={path}>
@@ -209,6 +251,8 @@
       {#if !file.lines.length}<p>{file.binary ? 'Binary file. No preview.' : 'No lines changed.'}</p>
       {:else if expanded.has(file.path)}
         {const diff = $derived(highlight(file.lines))}
+        {const chosen = $derived(comment?.path === file.path ? comment : undefined)}
+        {const last = $derived(chosen && Math.max(chosen.from, chosen.to))}
         <table aria-label="Changed lines">
           <thead class="visually-hidden"><tr><th>Old</th><th>New</th><th>Change</th><th>Code</th></tr></thead>
           <tbody>
@@ -217,13 +261,12 @@
                 <tr class="gap"><td colspan="4"><Icon name="dots"/><span class="visually-hidden">Unchanged lines</span></td></tr>
               {:else}
                 {const part = $derived(diff.marks[i])}
-                <tr class={{ plus: text[0] === '+', minus: text[0] === '-' }}>
+                <tr class={{ plus: text[0] === '+', minus: text[0] === '-', chosen: chosen && i <= last! && i >= Math.min(chosen.from, chosen.to) }}>
                   {#if text[0] === '+' || text[0] === '-'}
-                    {const line = $derived((old ? 'old line ' : 'new line ') + (old || next))}
-                    {const label = $derived('Refer to ' + line + ' in message')}
+                    {const label = $derived('Comment on ' + lineName([old, next, text]))}
                     <td colspan="2">
-                      <button disabled={!review} title={label} aria-label={label} tabindex={i === diff.first ? 0 : -1}
-                        onkeydown={moveLine} onclick={() => review?.('Check ' + line + ' of `' + path.replaceAll('`', '\\u0060') + '` in the changes ' + texts[from].review + '.')}>
+                      <button disabled={!review} title={label} aria-label={label} data-line={i} tabindex={i === (chosen?.to ?? diff.first) ? 0 : -1}
+                        onkeydown={moveLine} onclick={() => { outcome = ''; comment = { path: file.path, from: chosen?.from ?? i, to: i }; }}>
                         <span>{old || ''}</span><span>{next || ''}</span>
                       </button>
                     </td>
@@ -233,6 +276,10 @@
                   <td>{text[0]}</td>
                   <td class="exact">{#if part}{part.prefix}<mark>{old ? part.find : part.insert}</mark>{part.suffix}{:else}{diff.text[i]}{/if}</td>
                 </tr>
+                {#if chosen && i === last}
+                  <tr><td colspan="4"><LineComment place={places(file.lines, chosen.from, chosen.to)} bind:text={note} disabled={!review}
+                    add={() => addComment(path, file.lines, diff.text)} close={closeComment}/></td></tr>
+                {/if}
               {/if}
             {/each}
           </tbody>
@@ -271,9 +318,9 @@
   .copy strong { color:var(--pilot-foreground); font-weight:600; }
   .copy code { display:inline; font-size:.78rem; font-weight:400; }
   .copy button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
-  .outcome { white-space:pre-line; }
+  .outcome { flex:none; max-height:30%; overflow:auto; margin:0; padding:.6rem 1rem; border-bottom:1px solid var(--line); white-space:pre-line; }
   .open-file { margin:.4rem 1rem .6rem; font-size:.78rem; }
-  .outcome:empty { margin:0; }
+  .outcome:empty { padding:0; border:0; }
   .dialog-close { min-width:34px; color:var(--muted); }
   header > :only-child { margin-left:auto; }
   .files { overflow:auto; overscroll-behavior:contain; scroll-padding-top:6rem; font-variant-numeric:tabular-nums; }
@@ -300,6 +347,7 @@
   mark { background:color-mix(in srgb,var(--tone) 16%,transparent); color:inherit; font-weight:650; }
   table { width:100%; border-collapse:collapse; background:var(--pilot-background); font:.78rem/1.65 var(--pilot-font-mono); }
   tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 8%,transparent); }
+  .chosen :is(td:first-child,td button) { box-shadow:inset 3px 0 var(--pilot-accent); }
   td { padding:0 .4em; vertical-align:top; }
   td:nth-last-child(n+3) { text-align:right; color:var(--muted); user-select:none; }
   td[colspan] { padding:0; }

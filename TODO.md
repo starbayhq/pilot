@@ -108,7 +108,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [ ] **Watch the checks of a pull request without asking a model, and continue the chat when one fails.** This needs a way to read them from GitHub or GitLab.
 
-- [ ] **Comment on several lines in Changes, and send all comments at once.** Today each line number adds a reference to the draft.
+- [x] **Comment on several lines in Changes, and send all comments at once.** [How it works](docs/using-pilot.md#work-in-a-project)
 
 - [x] **Mention a project file with `@`.** [How it works](docs/using-pilot.md#work-in-a-project)
 

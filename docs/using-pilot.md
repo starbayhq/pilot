@@ -300,7 +300,7 @@ These buttons wait until the reply and its delegated tasks are done. They work i
 
 **Review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 
-Tap a changed line number to add the file name and line number to your draft. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.
+To comment on a change, tap its line number and write below it. Tap another number to include the lines up to it. **Add to message** puts the comment and up to 20 of its lines in your draft, and you stay in Changes. Comment on as many lines as you like, then send them all in one message. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.
 
 To name a project file in a message, type `@` and part of its name, then pick it from the list. This works in a new chat too, once you’ve chosen the project. The message carries only the path, and Pilot reads the file when it needs it. Hidden files and those that Git ignores aren’t on the list, but you can type their path.
 
