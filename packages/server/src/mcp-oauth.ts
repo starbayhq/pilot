@@ -10,7 +10,6 @@ import {
 import { RuntimeError } from '@starbayhq/pilot-core';
 import { redact, type McpServer } from './mcp-config.ts';
 import { RateLimit } from './mcp-connections.ts';
-import { discourseDiscovery, discourseScope } from './mcp-discourse.ts';
 import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
@@ -25,10 +24,16 @@ const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
 const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP.');
 
-function withinScope(state: McpOAuthState, requested?: string) {
-  const granted = state.tokens?.scope?.split(/\s+/);
-  const allowed = requested?.split(' ');
-  return granted?.includes('mcp:profile:read') && granted.every(scope => allowed?.includes(scope));
+const scopes = (text = '') => text.split(/\s+/).filter(Boolean);
+/** A service that names no rights in its answer has granted those that Pilot asked for. */
+const withinScope = ({ tokens }: McpOAuthState, requested?: string) => scopes(tokens?.scope).every(scope => scopes(requested).includes(scope));
+
+/** What the service knows of the rights that the owner chose. It could refuse a sign-in that asks for any other. */
+function offeredScope(chosen: string, { resourceMetadata, authorizationServerMetadata }: OAuthServerInfo) {
+  const offered = [resourceMetadata?.scopes_supported, authorizationServerMetadata?.scopes_supported].filter(Array.isArray).flat();
+  const wanted = scopes(chosen).filter(scope => !offered.length || offered.includes(scope));
+  if (!wanted.length) throw new RuntimeError(400, 'The service offers none of the rights that Pilot would ask for.');
+  return wanted.join(' ');
 }
 
 async function revoke({ state, settings }: Grant, keep?: Grant) {
@@ -49,7 +54,7 @@ async function revoke({ state, settings }: Grant, keep?: Grant) {
   }
   const secret = settings.clientSecret ?? client?.client_secret;
   const methods = metadata.revocation_endpoint_auth_methods_supported ?? metadata.token_endpoint_auth_methods_supported;
-  // Discourse revokes a refresh token family and an access token separately. Try both even if one fails.
+  // A service can revoke the two separately, such as Discourse. Try both even if one fails.
   const results = await Promise.allSettled((['refresh_token', 'access_token'] as const).map(async hint => {
     const token = state.tokens![hint];
     if (!token) return;
@@ -139,11 +144,6 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     return accounts.getOrInsertComputed(server.name, () => ({ id: current.id }));
   }
 
-  // Pasting a forum's /mcp URL in Add server must not ask for its entire scope catalog either.
-  function forumAccess(server: McpServer, info = accounts.get(server.name)?.active?.state.discovery) {
-    return server.discourse ?? (info?.authorizationServerMetadata?.authorization_endpoint === info?.authorizationServerUrl + '/oauth2/mcp/authorize' ? 'read' : undefined);
-  }
-
   function provider(server: McpServer): AuthProvider | undefined {
     if (!('url' in server) || new Headers(server.headers).has('authorization')) return;
     const account = accountFor(server);
@@ -171,7 +171,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         withRefreshLock, load: () => active?.state,
         async save(state) {
           if (!active) return;
-          if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || forumAccess(server) && !withinScope(state, active.state.tokens?.scope ?? active.settings.scope))) {
+          if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || server.scope && !withinScope(state, active.state.tokens?.scope ?? active.settings.scope))) {
             delete state.tokens;
             delete state.tokensExpireAt;
           }
@@ -180,7 +180,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         }
       },
       onChallenge: challenge => {
-        if (forumAccess(server) && challenge.error === 'insufficient_scope') throw new McpHttpError(403, 'Insufficient scope');
+        // The owner chose the rights, so a tool cannot widen them.
+        if (server.scope && challenge.error === 'insufficient_scope') throw new McpHttpError(403, 'Insufficient scope');
         account.challenge = challenge;
       }
     });
@@ -215,7 +216,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     };
   }
 
-  async function start(name: string, redirectUrl: string, input: Settings, forum?: OAuthServerInfo) {
+  async function start(name: string, redirectUrl: string, input: Settings) {
     const server = managed.get(name)?.server;
     if (!server || !('url' in server) || new Headers(server.headers).has('authorization')) {
       throw new RuntimeError(400, 'Choose a web server without an Authorization header.');
@@ -223,9 +224,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     if (input.clientSecret && !input.clientId) throw new RuntimeError(400, 'Enter the client ID too.');
     const account = accountFor(server);
     const { active } = account;
-    // Pi merges a challenge's scope into the request, even if an explicit scope was supplied.
-    const knownForum = forumAccess(server);
-    const challenge = knownForum ? undefined : account.challenge;
+    const { challenge } = account;
     const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
     const serverUrl = server.url;
     const { resource, issuer, fetch, blocked } = requests(serverUrl, settings);
@@ -234,8 +233,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
     // their destinations before registration, even when one is only used later. A server that says nothing
     // about its authorization server can only be its own.
-    const discovery = knownForum ? forum ?? await discourseDiscovery(serverUrl.slice(0, -4))
-      : await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
+    const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
       if (resourceMetadataUrl || !error.message.startsWith('HTTP 404 ')) throw error;
     }).then(async resourceMetadata => {
       if (resourceMetadata) signInUrl(resourceMetadata.resource, resource.origin);
@@ -262,34 +260,27 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (error instanceof RuntimeError) throw error;
       throw blocked() ?? new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
     });
-    if (!discovery) throw new RuntimeError(400, 'This forum’s MCP server is off. Connect the forum again to use the program.');
     if (discovery.authorizationServerUrl === undefined) return discovery;
-    const level = forumAccess(server, discovery);
-    if (level && (discovery.resourceMetadata?.resource !== serverUrl || settings.authorizationServer || settings.clientSecret)) {
-      throw new RuntimeError(400, 'Discourse signs you in on the forum itself and needs only a client ID.');
-    }
     const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
     // Each sign-in gets its own verifier. Keep an existing registration only at its original issuer.
     const clientInformation = active && settings === active.settings && active.state.discovery?.authorizationServerUrl === discovery.authorizationServerUrl
       ? active.state.clientInformation : undefined;
     store.save({ serverUrl: resource.href, discovery, clientInformation });
-    const clientRequired = () => {
-      const hint = level ? `Ask a forum admin to create a client at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.` : undefined;
-      return { clientRequired: true, redirectUrl, hint };
-    };
-    if (!settings.clientId && (!clientInformation || level) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
-    const scope = level ? discourseScope(level, discovery, server.privateMessages)
+    const clientRequired = { clientRequired: true, redirectUrl };
+    if (!settings.clientId && !clientInformation && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired;
+    const scope = server.scope ? offeredScope(server.scope, discovery)
       : challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
       : active?.settings.scope; // Without a challenge, Pi would ask for every scope the server knows.
     const authorization = await startMcpSignIn({
-      serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge: level ? undefined : challenge, fetch
+      // Pi adds the scope of a challenge to the request, even to one with a scope of its own.
+      serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge: server.scope ? undefined : challenge, fetch
     }).catch(error => {
       if (error instanceof RuntimeError) throw error;
       if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait a while and try again.');
       if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
       throw new RuntimeError(400, 'Could not register Pilot for sign-in. Check the server’s client and PKCE requirements.');
     });
-    if (!authorization) return clientRequired();
+    if (!authorization) return clientRequired;
     if (authorization.kind !== 'redirect' || accountFor(server) !== account) throw expired();
     const url = signInUrl(authorization.authorizationUrl, issuer);
     const state = store.load()!;
@@ -330,11 +321,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       const grant = store.load()!;
       const replaced = managed.get(name)?.server !== server || accounts.get(name) !== account;
       const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'
-        : forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope) ? 'The forum returned different permissions than requested.' : undefined;
+        : server.scope && !withinScope(grant, authorization.scope) ? 'The service granted other rights than Pilot asked for.' : undefined;
       if (replaced || problem) {
-        // Discourse revokes just the tokens it is given, so this cannot end the grant in use.
-        const keep = forumAccess(server, grant.discovery) ? undefined : accounts.get(name)?.active;
-        await revoke({ state: grant, settings }, keep).catch(() => {});
+        await revoke({ state: grant, settings }, accounts.get(name)?.active).catch(() => {});
         if (replaced) throw expired();
         return { name, message: 'Sign-in failed. ' + problem };
       }
@@ -350,19 +339,18 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
   }
 
   return {
-    start, complete, provider, prune, forumAccess, connected: (name: string) => !!accounts.get(name)?.active,
+    start, complete, provider, prune, connected: (name: string) => !!accounts.get(name)?.active,
     /** End the wait that the service asked for, because the owner wants to try now. */
     retry(name: string) {
       const account = accounts.get(name);
       if (account) account.retryAt = undefined;
     },
-    forumNotice(server: McpServer) {
-      const grant = accounts.get(server.name)?.active;
-      if (!grant?.settings.scope || !grant.state.tokens?.scope || !forumAccess(server)) return;
-      const requested = grant.settings.scope.split(' ');
-      const granted = new Set(grant.state.tokens.scope.split(/\s+/));
-      const count = requested.filter(scope => granted.has(scope)).length;
-      if (count < requested.length) return `The forum granted ${count} of ${requested.length} requested permissions. Ask a forum admin to check MCP access for your group if a tool is missing.`;
+    /** Tells when the service granted fewer rights than the owner chose. */
+    notice(server: McpServer) {
+      const grant = accounts.get(server.name)?.active, granted = scopes(grant?.state.tokens?.scope);
+      if (!server.scope || !granted.length) return;
+      const requested = scopes(grant!.settings.scope), count = requested.filter(scope => granted.includes(scope)).length;
+      if (count < requested.length) return `The service granted ${count} of the ${requested.length} rights that Pilot asked for. If a tool is missing, ask an admin there.`;
     },
     async remove(name: string) {
       const account = accounts.get(name);

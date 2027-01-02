@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { commandLine, discourseHint, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { commandLine, discourseHint, finishMcpEntry, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -11,11 +11,11 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
   for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org', 'forum.example.com/t/42', 'forum.example.com/p/12']) {
-    expect(readMcpInput(forum)).toMatch(/choose Discourse/);
+    expect(readMcpInput(forum)).toMatch(/Discourse.*Settings → Add-ons/);
   }
   expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Add-ons/);
   for (const url of ['https://forum.example.com/', 'https://forums.example.com/community/t/welcome/12/3?u=reader#reply', 'https://forum.example.com/sub/p/12']) {
-    expect(discourseHint(url)).toMatch(/choose Discourse/);
+    expect(discourseHint(url)).toMatch(/Discourse.*Settings → Add-ons/);
     expect(read(url)[0].entry).toEqual({ url });
   }
   for (const url of ['https://forum.example.com/mcp?next=/t/42', 'https://docs.example.com/t/42', 'https://forum.example.com/t/welcome', 'https://forum.example.com/p/news']) {
@@ -124,22 +124,4 @@ it('writes out what will start, so that no argument, setting or host passes for 
   expect(read('https://good.example@evil.example/mcp')[0].entry).toEqual({ url: 'https://good.example@evil.example/mcp' });
   expect(read('https://${HOST}/mcp')[0].entry).toEqual({ url: 'https://${HOST}/mcp' });
   for (const url of ['https://good.example\t.evil.example/mcp', 'javascript:alert(1)']) expect(readMcpInput(JSON.stringify({ url }))).toMatch(/found no server/);
-});
-
-it('finds a forum\'s own address in what the owner copied', () => {
-  expect(forumAddress(' meta.discourse.org ')).toBe('https://meta.discourse.org');
-  expect(forumAddress('https://forum.example.com/t/welcome-to-the-forum/12/3?u=sam#reply')).toBe('https://forum.example.com');
-  expect(forumAddress('https://example.com/community/c/support/5')).toBe('https://example.com/community');
-  expect(forumAddress('forum.example.com/community/p/42/?u=sam#post')).toBe('https://forum.example.com/community');
-  expect(forumAddress('forum.example.com/community/p/42/p/7')).toBe('https://forum.example.com/community/p/42');
-  const saved = 'https://forum.example.com/community/p/42';
-  expect(forumAddress(' Forum.example.com:443/community/p/42/?u=sam#post ', saved)).toBe(saved);
-  expect(forumAddress(saved + '/t/welcome/7', saved)).toBe(saved);
-  expect(forumAddress(saved + '/p/7', saved)).toBe(saved);
-  expect(forumAddress('forum.example.com/community/p/7', saved)).toBe('https://forum.example.com/community');
-  expect(forumAddress('forum.example.com:8443/community/p/42', saved)).toBe('https://forum.example.com:8443/community');
-  expect(forumAddress('forum.example.com/p/news')).toBe('https://forum.example.com/p/news');
-  expect(forumAddress('http://localhost:4200/latest')).toBe('http://localhost:4200');
-  expect(forumAddress('forum')).toBeUndefined();
-  expect(forumAddress('')).toBeUndefined();
 });

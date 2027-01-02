@@ -22,7 +22,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Make Eclipse and the prompt starters add-ons.** One switch turns each off for all browsers, and nothing needs a reload. Page extensions that had to be built into Pilot and `pnpm ui-extension` are gone. An add-on can now change [fonts and the layout](docs/add-ons.md#fonts-and-layout) too.
 
-- [ ] **Then Discourse, Telegram and routines.**
+- [x] **Make Discourse an add-on.** You enter the forum address, choose what Pilot may do and sign in on the forum. Any add-on can now offer a sign-in. The program for forums without their own MCP server is gone. [Guide](docs/server.md#connect-a-discourse-forum)
+
+- [ ] **Then Telegram and routines.**
 
 - [ ] **Remove `extensions.modules`.** Add-ons have to supply models first.
 

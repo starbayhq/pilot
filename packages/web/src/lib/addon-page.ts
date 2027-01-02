@@ -1,6 +1,6 @@
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
 import AddonView from './AddonView.svelte';
-import { api, apiPath } from './api';
+import { api, ApiError, apiPath } from './api';
 import { builtIn, slots } from './load-ui-extensions';
 import type { Theme } from './themes';
 import type { PanelComponent, UiComponent, UiContext, UiExtension, UiPassage } from './ui-extensions';
@@ -15,9 +15,17 @@ export type AddonContext = UiContext & {
   request(path: string, init?: RequestInit): Promise<Response>;
   /** The address of a path there, for a link. */
   address(path: string): string;
-  /** Connect the MCP server that the add-on is for, or give it another address or key. It gets the add-on's ID as its name. */
-  connect(server: { url: string; headers?: Record<string, string> }): Promise<void>;
+  /** The MCP servers that the add-on connected. */
+  servers(): Promise<AddonServer[]>;
+  /**
+   * Connect an MCP server for the add-on, or change the one of that name. It gets the add-on's ID as its name. Others
+   * get a number after it, such as `recipes-2`. A server with a `scope` has a sign-in, and Pilot asks for only those rights.
+   */
+  connect(server: { name?: string; url: string; headers?: Record<string, string>; scope?: string; protocol?: string }): Promise<void>;
+  /** Leave for the sign-in page of a server. Afterwards the user comes back to Settings. */
+  signIn(name?: string): Promise<void>;
 };
+export type AddonServer = Pick<McpServerView, 'name' | 'state' | 'message' | 'scope'> & { url: string };
 export type AddonMounted = { update?(context: AddonContext): void; destroy?(): void; beforeLeave?(back: boolean): boolean | Promise<boolean> };
 export type AddonMount = (element: HTMLElement, context: AddonContext) => AddonMounted | void;
 
@@ -25,17 +33,31 @@ export type AddonMount = (element: HTMLElement, context: AddonContext) => AddonM
 export function pageExtension(id: string, page: Record<string, unknown> | undefined): UiExtension {
   if (typeof page !== 'object' || page === null) throw new Error('web.js has no default export.');
   const address = (path: string) => apiPath(`extensions/${id}/${path.replace(/^\//, '')}`);
-  const withRequest = (context: UiContext): AddonContext => ({ ...context, address,
+  const own = id.slice('addon.'.length);
+  async function servers() {
+    const { servers } = await api<{ servers: McpServerView[] }>('mcp/servers');
+    return servers.filter(({ name }) => name.startsWith(own) && /^(-\d+)?$/.test(name.slice(own.length)))
+      .map(({ name, target, state, message, scope }): AddonServer => ({ name, url: target, state, message, scope }));
+  }
+  const confirm = async () => (await import('./passkey')).confirmChange({ mcp: true });
+  const withRequest = (context: UiContext): AddonContext => ({ ...context, address, servers,
     request: (path, init) => fetch(address(path), init),
-    async connect(entry) {
-      const { confirmChange } = await import('./passkey');
-      const name = id.slice('addon.'.length), { servers } = await api<{ servers: McpServerView[] }>('mcp/servers');
-      const current = servers.find(server => server.name === name);
-      await confirmChange({ mcp: true });
-      // At the same address only the key is new. What the owner chose for the server stays.
-      if (current) await api('mcp/servers/' + name, 'PATCH', current.target === entry.url ? { headers: entry.headers ?? {} } : { entry });
+    async connect({ name = own, ...entry }) {
+      const known = (await servers()).some(server => server.name === name);
+      await confirm();
+      if (known) await api('mcp/servers/' + name, 'PATCH', { connect: entry });
       else await api('mcp/servers', 'POST', { name, entry });
       await context.refreshHostExtensions?.();
+    },
+    async signIn(name = own) {
+      await confirm();
+      const { url } = await api<{ url?: string }>(`mcp/servers/${name}/sign-in`, 'POST').catch(error => {
+        if (error instanceof ApiError && error.authorizationServer) return { url: undefined };
+        throw error;
+      });
+      if (!url) throw new Error(`This sign-in needs more from you. Open ${name} in Settings → MCP and choose Sign in there.`);
+      try { sessionStorage.setItem('pilot.mcp-sign-in', name); } catch { /* Storage is optional. */ }
+      location.assign(url);
     } });
   function component(name: string, mount: unknown) {
     if (typeof mount !== 'function') throw new Error(`Expected a function for ${name}.`);

@@ -309,11 +309,8 @@ export interface McpServerView {
   /** The URL, or the command with its arguments. Secret values are masked. */
   target: string;
   state: McpState;
-  /** Access requested for a Discourse forum. The forum can grant less. */
-  discourse?: 'read' | 'write' | 'admin';
-  privateMessages?: boolean;
-  /** Forum address once a grant or a program profile has been saved. */
-  connectedForum?: string;
+  /** The rights that Pilot asks for at sign-in, if the owner or an add-on chose them. The service can grant fewer. */
+  scope?: string;
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
@@ -432,7 +429,8 @@ export interface WorkspaceApprovalRequest {
   outsideProject?: true;
   /** The web address of the MCP server when the call asked, masked as in Settings. */
   serverUrl?: string;
-  discourse?: true;
+  /** Web addresses of what the arguments are about, by the name of the argument. */
+  pages?: Record<string, string>;
   /** Approving adds code to Pilot itself. */
   addon?: true;
   /** What the owner can allow for good together with this request. */

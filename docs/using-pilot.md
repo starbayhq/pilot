@@ -141,7 +141,7 @@ Open **Files** in the sidebar or type `/files` to find pages and files Pilot mad
 
 With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes, so an older save can still turn up there. Notes from a delegated task aren’t listed.
 
-If an answer cites more than three sources, select the source count below it to see the numbered list in **Files**. **Copy source links** copies all the addresses for that answer. Open **Files** directly for the sources in the messages you’ve loaded. When Pilot reads a topic through a Discourse forum’s own MCP server, its link also appears here. Each address appears once, with a **Show in chat** link for each answer that cited it. Choose **Look for older sources** to check earlier messages.
+If an answer cites more than three sources, select the source count below it to see the numbered list in **Files**. **Copy source links** copies all the addresses for that answer. Open **Files** directly for the sources in the messages you’ve loaded. Topics that Pilot reads with the Discourse add-on also appear here. Each address appears once, with a **Show in chat** link for each answer that cited it. Choose **Look for older sources** to check earlier messages.
 
 Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. Both get the selectable text by page. A text-only model also gets filled form fields and typed annotations. An image-capable model gets a picture of each page. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
@@ -242,11 +242,11 @@ Some things stay as they are. The provider of your model still receives the chat
 Open **Settings → MCP**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Estimated total cost** in **Info** excludes the service’s own fees.
 
 - For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Add-ons**. Enter your Logbook address there and a key from Logbook’s **Settings → Agents**.
-- To connect a forum, choose **Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
+- For a [Discourse forum](server.md#connect-a-discourse-forum), turn on **Discourse** there. Enter the forum’s address, choose what Pilot may do and sign in on the forum. Without more choices, Pilot can only read, and not your private messages.
 - **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For some services, such as Linear or Notion, the name is enough. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
 - If you use term-llm on the computer where Pilot runs, choose **Add a server**, then **Use the servers from term-llm**. In passkey mode, confirm with your passkey, because the file can hold keys. Pilot shows every server before it adds one. Enter the values that only term-llm can look up, such as `op://…`.
 
-Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off **Logbook** in **Settings → Add-ons** leaves the server connected. For a forum, **Change access** removes the connection first, even if you cancel the new sign-in.
+Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off **Logbook** or **Discourse** in **Settings → Add-ons** leaves the server connected.
 
 ## Project access
 

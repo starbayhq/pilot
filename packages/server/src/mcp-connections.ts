@@ -7,7 +7,6 @@ import {
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
 import { mcpPrograms } from './mcp-confine.ts';
-import { discourseProgram } from './mcp-discourse.ts';
 import { certificateProblem } from './mcp-signin.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import { graphemeSlice, type McpIssue } from '@starbayhq/pilot-core/contracts';
@@ -184,9 +183,6 @@ function explain(error: unknown, connection: Connection, timedOut: boolean, unco
   if (badOutput instanceof CatalogError) return badOutput.message;
   if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
     : 'the program printed something other than MCP messages on stdout. Send logs to stderr';
-  if (server.discourse && error instanceof McpHttpError && error.status === 404) {
-    return 'forum server not found (HTTP 404). An admin may have turned off MCP on the forum';
-  }
   if (!connection.tools && 'url' in server && error instanceof McpHttpError && [404, 405, 410].includes(error.status)
     && /\/sse\/?$/i.test(new URL(server.url).pathname)) {
     return `request refused (HTTP ${error.status}). Use the server’s Streamable HTTP URL, often ending in /mcp instead of /sse`;
@@ -265,9 +261,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     if (server.problem) throw new CatalogError(server.problem);
     const client = c.client = new CatalogClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
-      const forum = await discourseProgram(dataDir, server);
-      const { env, ...program } = await programs.start(server, forum);
-      c.transport = new StdioTransport({ ...program, inheritEnv: false, env: { ...env, ...forum?.env }, maxMessageBytes, maxStderrBytes: 4096 });
+      c.transport = new StdioTransport({ ...await programs.start(server), inheritEnv: false, maxMessageBytes, maxStderrBytes: 4096 });
       c.transport.onError(error => {
         if (c.client !== client || (error as NodeJS.ErrnoException).code === 'EPIPE') return;
         c.badOutput = error;
@@ -501,20 +495,18 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         throw error; // run() tries once more.
       }
       if (sent && error instanceof RateLimit) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
-      if (server.discourse && sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && error.message === 'Unknown tool') {
+      if (sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && /^unknown tool\b/i.test(error.message)) {
         void run(server, { chat: c.chat }).catch(() => {});
-        throw new Error('This tool is no longer available on the forum. Pilot is refreshing its tools.');
+        throw new Error('This tool is no longer on the server. Pilot is reading its tools again.');
       }
       // Pi throws a plain Error for input_required without a handler. Keep the server available.
       if (error instanceof Error && error.message.startsWith('MCP server asked for input this client does not provide:')) {
         error = new McpError(-32021, error.message);
       }
       const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
-      if (sent && oauth?.forumAccess(server)) {
-        if (denied instanceof McpHttpError && denied.status === 403) {
-          throw new Error('This tool needs a permission the forum did not grant. To change permissions, choose Change access beside the server in Settings → MCP.');
-        }
-        if (denied instanceof McpError && denied.code === -32001) throw new Error('Your account does not have permission to do that on the forum.');
+      // One refused call says nothing about the rest. Discourse uses -32001 for what the account may not do.
+      if (sent && server.scope && (denied instanceof McpHttpError && denied.status === 403 || denied instanceof McpError && denied.code === -32001)) {
+        throw new Error('The service refused this. Pilot was not given the right for it, or your account does not have it.');
       }
       const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
         denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);

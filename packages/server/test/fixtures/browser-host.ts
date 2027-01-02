@@ -37,7 +37,7 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
       origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
       const token = 'browser-fixture-token';
       const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, telegram, shutdown: shutdown.signal,
-        ...addons && { addons, extensionRoutes, mcp, enabledExtensions: ['pilot.add-ons'] } });
+        ...addons && { addons, extensionRoutes, mcp, enabledExtensions: ['pilot.add-ons', 'pilot.mcp'] } });
       server.on('request', getRequestListener(app.fetch));
       telegram.listen(runtime, app.uploads);
       await use({ url: origin + base, token });

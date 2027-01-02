@@ -51,9 +51,6 @@ it('requires a positive saved park in approval details, with or without a reques
   const details = { workspaceScope: 'a', arguments: '{}' };
   expect(approvalDetails({ ...details, requestedAt: 5, park: 2 })).toEqual({ ...details, requestedAt: 5, park: 2 });
   expect(approvalDetails({ ...details, park: 1 })).toEqual({ ...details, park: 1 });
-  const forum = { ...details, park: 1, serverUrl: 'https://forum.example/mcp', discourse: true };
-  expect(approvalDetails(forum)).toEqual(forum);
-  expect(approvalDetails({ ...forum, discourse: 'true' })).not.toHaveProperty('discourse');
   expect(approvalDetails(details)).toBeUndefined();
   expect(approvalDetails({ ...details, requestedAt: 5 })).toBeUndefined();
   for (const park of [0, -1, 1.5, '2', null, Number.MAX_SAFE_INTEGER + 1]) expect(approvalDetails({ ...details, park })).toBeUndefined();

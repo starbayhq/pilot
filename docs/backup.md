@@ -20,8 +20,7 @@ Keep the archive private. It includes chats, original uploads, workspace setting
 | MCP files in the data directory | What they hold |
 | --- | --- |
 | `mcp.json` | Servers added in Settings, including any keys you entered directly. |
-| `mcp-oauth.json` | Pending sign-ins, OAuth client details (including secrets), access tokens and refresh tokens. Forums with their own MCP server use this file. |
-| `mcp-discourse-*.json` | One profile per Discourse program connection, with the forum address, client ID and user API key. |
+| `mcp-oauth.json` | Pending sign-ins, OAuth client details (including secrets), access tokens and refresh tokens. |
 | `mcp-tools.json` | Cached tool definitions and server instructions. Pilot refreshes them at startup. |
 | `mcp-home/` | Programs’ files, which can include keys. If `CACHE_DIRECTORY` is set, save its `mcp-home/` separately. The supplied unit puts it in `/var/cache/pilot/mcp-home/`. |
 
@@ -38,7 +37,7 @@ restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
   tar -xzf "${backup_dir:?Set backup_dir to the backup directory}/data.tar.gz" -C "$restore_dir"
 ```
 
-Point `storage.data_dir` in a copy of the config to the restored directory. Check paths to instructions, extensions and programs. Pilot finds its Discourse profiles by filename in the restored directory. Leave their `--profile` arguments alone.
+Point `storage.data_dir` in a copy of the config to the restored directory. Check paths to instructions, extensions and programs.
 
 **Before starting Pilot**, check which commands and connections the backup enables and which actions already happened. Add-ons, MCP programs, Telegram and overdue routines can start before you sign in. An old backup can also bring back an old workspace token or a passkey you removed. [Passkey recovery and hostname changes](server.md#sign-in-with-a-passkey)
 
@@ -46,7 +45,7 @@ Start the matching build with `PILOT_CONFIG=/absolute/path/to/restored-config.to
 
 **Check Settings → Account.** A backup can restore tokens you removed from Pilot. Disconnect any accounts you no longer use. If a provider rejects a restored token, reconnect [ChatGPT](server.md#connect-chatgpt) or [Grok](server.md#connect-grok).
 
-**Check Settings → MCP.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list.
+**Check Settings → MCP.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. Test by reading a topic. **Ready** only confirms that Pilot got the tool list.
 
 A restored local project has a new folder identity. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again and you can no longer resume an interrupted reply. Send a new message. Check for missed one-offs. Pause the project’s old recurring routines before recreating them in the restored project. For SSH, start a new chat if the machine or project identity changed.
 

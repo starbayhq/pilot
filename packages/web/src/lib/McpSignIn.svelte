@@ -5,17 +5,16 @@
   import { confirmPasskey, passkeyError } from './passkey';
   import MessageActions from './MessageActions.svelte';
 
-  type Answer = { url?: string; clientRequired?: true; redirectUrl?: string; hint?: string };
-  let { name, passkeyMode, current: panelOpen, initial, disabled, dirty = $bindable() }: {
-    name: string; passkeyMode: boolean; current: () => boolean; initial?: Answer; disabled?: boolean; dirty: boolean;
+  type Answer = { url?: string; clientRequired?: true; redirectUrl?: string };
+  let { name, passkeyMode, current: panelOpen, disabled, dirty = $bindable() }: {
+    name: string; passkeyMode: boolean; current: () => boolean; disabled?: boolean; dirty: boolean;
   } = $props();
   let closed = false;
   const current = () => !closed && panelOpen();
   onDestroy(() => { closed = true; dirty = false; });
 
   const handleUnauthorized = getUnauthorizedHandler();
-  // svelte-ignore state_referenced_locally
-  let answer = $state.raw<Answer>(initial ?? {});
+  let answer = $state.raw<Answer>({});
   /** The other address that the server names for its sign-in, until the owner has confirmed it. */
   let named = $state('');
   let authorizationServer = $state('');
@@ -81,14 +80,12 @@
         <p>The service signs you in at another address than its own. Take it from the service’s documentation, never from a chat or a message.</p>
       {/if}
       {#if answer.clientRequired}
-        <p>{answer.hint ?? 'This service does not register apps by itself. Create an OAuth app in the service’s developer settings, give it this redirect address, and enter the client ID that you get there.'}</p>
+        <p>This service does not register apps by itself. Create an OAuth app in the service’s developer settings, give it this redirect address, and enter the client ID that you get there.</p>
         <div class="code"><code>{answer.redirectUrl}</code><MessageActions text={answer.redirectUrl!}/></div>
         <label>Client ID<input bind:value={clientId} required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-        {#if !answer.hint}
-          <label><span>Client secret <small>if the service gave you one</small></span>
-            <input type="password" bind:value={clientSecret} autocomplete="new-password">
-          </label>
-        {/if}
+        <label><span>Client secret <small>if the service gave you one</small></span>
+          <input type="password" bind:value={clientSecret} autocomplete="new-password">
+        </label>
       {/if}
       <div class="actions"><button class="primary">{busy ? 'Asking the server…' : 'Sign in'}</button></div>
     </fieldset>

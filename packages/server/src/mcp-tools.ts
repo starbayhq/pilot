@@ -10,7 +10,7 @@ import {
   createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
-import { graphemeSlice, type ToolLink } from '@starbayhq/pilot-core/contracts';
+import type { ToolLink } from '@starbayhq/pilot-core/contracts';
 import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { imageLimits, images } from './images.ts';
 import { digest, record, redact, type McpServer } from './mcp-config.ts';
@@ -18,7 +18,6 @@ import { CatalogError, definition, type mcpConnections, uncertainOutcome, type C
 import { processPdf, type PdfPart } from './pdf.ts';
 
 const deferredCatalogBytes = 24 * 1024;
-const forumBasics = new Set(['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic']);
 
 // Most servers mirror their JSON in the first text block. Memory and Filesystem also wrap a list, file or image in one field.
 function includeFields({ content, structuredContent: data }: CallToolResult) {
@@ -161,22 +160,24 @@ export type McpAddon = {
   sections?: { key: string; render(): string }[];
   /** The server limits its answers itself, so the model gets them whole. */
   whole?: boolean;
+  /** The tools that stay at hand when there are so many that the model has to search for them. */
+  basics?: string[];
   /** Whether a call that can change something waits for the owner. Without this, each one does. */
   asks?(tool: string, args: Args, chat: string): boolean;
   /** What the owner can allow for good while deciding about a call. */
   remember?(tool: string, args: Args): ReturnType<NonNullable<NonNullable<GuardedTool['approval']>['remember']>>;
+  /** The page that an argument is about, such as the topic behind its number. Pilot links it when it asks about a call. */
+  pages?(tool: string, args: Args): Record<string, string>;
   /** Runs in place of a call. `next` makes it, or another one on the same server. Files lists the links. */
   call?(tool: string, args: Args, next: (tool?: string, args?: Args) => Promise<CallToolResult>, chat: string): Promise<LinkedResult>;
 };
 
 export function mcpExtension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: ReturnType<typeof mcpConnections>['call'],
-  discourse: boolean, addon: McpAddon = {}): HostExtension {
+  addon: McpAddon = {}): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const remoteNames = new Set<string>();
   const writes = new Set<string>();
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
-  // Not for an address that is partly masked.
-  const site = discourse && 'url' in server && serverUrl === server.url && serverUrl.endsWith('/mcp') ? serverUrl.slice(0, -4) : undefined;
   const offeredTools = offered(catalog);
   let tools = offeredTools.map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
@@ -187,7 +188,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     }
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
-    const { asks, remember } = readOnly || server.approval ? {} : addon;
+    const { asks, remember } = readOnly || server.approval ? {} : addon, { pages } = addon;
     /** Only a clear no lifts the question. */
     function mustAsk(args: Args, chat: string) {
       try { return asks!(remoteName, args, chat) !== false; }
@@ -206,8 +207,9 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       executionMode: readOnly && !resource && 'url' in server ? 'parallel' : 'sequential',
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
-      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never',
+      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, onlyOnChange: readOnly || server.approval === 'never',
         ...remember && { remember: args => remember(remoteName, JSON.parse(args)) },
+        ...pages && { pages: args => pages(remoteName, JSON.parse(args)) },
         ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || mustAsk(args, String(api.conversationId)) || undefined } },
       // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Some servers do that on their side.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
@@ -223,7 +225,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
         // Without the middle, an agent would replace a note or sum up a topic that it has not read whole.
         // Every later request would repeat each of thousands of small parts.
-        const output = (addon.whole || discourse) && content.length <= 1000 ? content : (await limitMcpContent(content)).content;
+        const output = addon.whole && content.length <= 1000 ? content : (await limitMcpContent(content)).content;
         if (pdf) {
           const { model } = await api.agent(ctx);
           const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
@@ -233,12 +235,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         }
         // Anthropic refuses every later request of a chat over an empty text or an error without content.
         const kept = output.filter(block => block.type !== 'text' || block.text.trim());
-        // A saved link belongs to the connected forum at the time of the read. Never take its address from a post.
-        const topic = result.structuredContent;
-        const topics = site && remoteName === 'discourse_read_topic' && !result.isError && record(topic) && topic.id === args.topic_id
-          && typeof topic.id === 'number' && Number.isSafeInteger(topic.id) && topic.id > 0 && typeof topic.title === 'string'
-          ? [{ url: site + '/t/' + topic.id, title: graphemeSlice(topic.title, 0, 256) }] : [];
-        const links = [...topics, ...result.links ?? []];
+        const { links = [] } = result;
         return { isError: result.isError === true, details: links.length ? { links, ...api.wake?.reason === 'signal' && { decided: true } } : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
@@ -249,15 +246,13 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     sections.push(section(`mcp_instructions_${server.name}`,
       () => `The MCP server ${name} describes its tools like this:\n${instructions}`, { tag: !/[A-Z]/.test(server.name) }));
   }
-  if (site) sections.push(section('mcp_forum_' + server.name,
-    () => `In answers and posting confirmations for ${name}, link to ${site}/t/{topic_id} for a topic or ${site}/p/{post_id} for a post.`, { tag: false }));
   if (allowSearch && server.exposure !== 'direct') {
     const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
     if (tools.length > 64 || Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
       // Each server names itself, so a chat hears only of those that it has.
       sections.push(section(`mcp_discovery_${server.name}`,
         () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
-      tools = tools.map((tool, i) => server.discourse && forumBasics.has(offeredTools[i].name) ? tool : { ...tool, deferred: true });
+      tools = tools.map((tool, i) => addon.basics?.includes(offeredTools[i].name) ? tool : { ...tool, deferred: true });
     }
   }
   for (const { key, render } of addon.sections ?? []) sections.push(section(`mcp_${server.name}_${key}`, render, { tag: !/[A-Z]/.test(server.name) }));

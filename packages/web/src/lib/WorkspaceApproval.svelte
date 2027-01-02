@@ -39,8 +39,6 @@
   let source = $derived(routine?.prompt ?? approval.arguments);
   let text = $derived(visibleArguments(source).arguments);
   let edit = $derived(name === 'edit' && requestedEdit(text));
-  let forum = $derived(approval.discourse && approval.serverUrl?.endsWith('/mcp') && isCitationUrl(approval.serverUrl)
-    ? approval.serverUrl.slice(0, -4) : undefined);
   let addon = $derived(approval.addon && requestedAddon(text));
   let fields = $derived(routine ? [] : readArguments(text).filter(field => !addon || !['name', 'description', 'base'].includes(field.name)));
   let box: HTMLDivElement;
@@ -178,8 +176,8 @@
           <h3 class="exact">{name}</h3>
           <pre class="exact">{#if code}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
         {:else}
-          {const kind = $derived(forum && /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text)) && /^(topic|category|post)_id$/.exec(name)?.[1])}
-          <code class="exact">{name}: {text}{#if kind}<a href={forum + '/' + kind[0] + '/' + text} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {kind} <Icon name="external"/></a>{/if}</code>
+          {const page = $derived(approval.pages?.[name])}
+          <code class="exact">{name}: {text}{#if page && isCitationUrl(page)}<a href={page} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {name.replace(/_id$/, '').replaceAll('_', ' ')} <Icon name="external"/></a>{/if}</code>
         {/if}
       {:else}<pre class={{ exact: !routine }} dir={routine ? 'auto' : undefined}>{text}</pre>{/each}
     {/if}

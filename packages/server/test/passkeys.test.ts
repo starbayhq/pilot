@@ -284,9 +284,6 @@ it('accepts one MCP change per passkey confirmation, separate from Telegram', as
   try {
     const { post, session, confirm } = await signedIn({ mcp });
     expect((await post('/mcp/servers/docs/sign-in', {}, session)).status).toBe(403);
-    expect((await post('/mcp/discourse', { site: 'https://forum.example', write: false }, session)).status).toBe(403);
-    expect((await post('/mcp/discourse', { site: 'https://forum.example', write: false, privateMessages: true }, session)).status).toBe(403);
-    expect((await post('/mcp/discourse/discourse', { payload: 'answer' }, session)).status).toBe(403);
     const add = (cookies: string) => post('/mcp/servers', { name: 'docs', entry: { command: 'unused', enabled: false } }, cookies);
     expect((await add(session)).status).toBe(403);
     for (const purpose of ['telegram', 'workspace', 'mcp']) {

@@ -166,10 +166,19 @@ All parts of the answer are optional:
 | `call(tool, args, next, chat)` | Runs in place of a call. `next()` makes it, and `next(tool, args)` makes another one on the same server. Add `links` to the result for **Files** to list them under their `heading`. |
 | `sections` | Instructions for chats that have the server. |
 | `whole: true` | The server keeps its answers short itself, so Pilot doesn’t cut them. |
+| `basics` | Names of tools that stay at hand when the server has so many that the model has to search for them. |
+| `pages(tool, args)` | Web addresses by argument name, such as `{ recipe_id: 'https://…' }`. Pilot links them when it asks about a call. |
 
 `mcpServer(name)` gives you the server’s `url`, `state` and `message`, and `call(tool, args)` for a request from your page part. Such a call asks nobody, so make it only when the user chose something.
 
-On the page, export `settings` for a form under your switch in **Settings → Add-ons**. Its `context.connect({ url, headers })` connects the server under your add-on’s ID, or changes its address or key. Pilot keeps the key, and your code doesn’t see it again. The user confirms with a passkey where Pilot has them. Turning off the add-on leaves the server connected.
+On the page, export `settings` for a form under your switch in **Settings → Add-ons**. These parts of its `context` connect the server. The user confirms with a passkey where Pilot has them.
+
+- `connect({ url, headers })` connects the server under your add-on’s ID, or changes its address or key. Pilot keeps the key, and your code doesn’t see it again.
+- `connect({ url, scope })` is for a service with a sign-in. `scope` lists the rights that Pilot asks for, separated by spaces.
+- `signIn()` leaves for the service’s sign-in page. Offer it when the server’s `state` is `signin`. The user comes back to **Settings → MCP**.
+- `servers()` gives you the `name`, `url`, `state`, `message` and `scope` of what you connected. For a second server, give `connect` and `signIn` a name with a number, such as `recipes-2`.
+
+Turning off the add-on leaves the server connected. The [Discourse add-on](../addons/discourse/web.js) uses all of these.
 
 ### The page
 

@@ -1373,7 +1373,7 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
     expect(await (await request('POST', path + '/docs/refresh')).json()).toEqual({ ...servers[0], state: 'starting' });
     const news = path + '/news';
     expect(await (await request('PATCH', news, { approval: 'never', offline: true })).json()).toMatchObject({ approval: 'never', offline: true });
-    expect(await (await request('PATCH', news, { headers: { 'X-Other': 'secret-key' } })).json()).toMatchObject({ approval: 'never', offline: true, secrets: ['X-Other'] });
+    expect(await (await request('PATCH', news, { connect: { url, headers: { 'X-Other': 'secret-key' } } })).json()).toMatchObject({ approval: 'never', offline: true, secrets: ['X-Other'] });
     expect(await (await request('PATCH', news, { enabled: false, approval: null })).json()).toMatchObject({ state: 'off' });
     expect((await request('POST', news + '/refresh')).status).toBe(409);
     expect(await (await request('PATCH', news, { enabled: true })).json()).toMatchObject({ state: 'starting' });

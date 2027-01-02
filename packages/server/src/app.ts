@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, type WorkspaceLocation, workspaceLocations } from '@starbayhq/pilot-core/contracts';
-import { arr, bool, int, lit, map, nullable, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, nullable, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
@@ -254,7 +254,7 @@ export function createApp(options: {
     const entry = obj({}, { open: true });
     const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
     const change = compileRequest({ ...obj({
-      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry), headers: opt(map(str()))
+      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry), connect: opt(entry)
     }), minProperties: 1 });
     const servers = api.basePath('/mcp/servers');
     servers.get('/', compress(), async c => {
@@ -268,7 +268,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      if (patch.entry || patch.headers || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
+      if (patch.entry || patch.connect || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     const fromTermLlm = () => termLlmServers(mcp.list().map(server => server.name));
@@ -279,46 +279,21 @@ export function createApp(options: {
       if (!text) throw new RuntimeError(409, 'Pilot found no more servers from term-llm.');
       return c.json({ text });
     });
-    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()), privateMessages: opt(bool()) }));
-    const answer = compileRequest(obj({ payload: boundedText(1, 4096) }));
-    function signIn(c: Context, result: Awaited<ReturnType<McpServers['signIn']>>, name?: string) {
-      if ('error' in result) return c.json(result, 400);
-      if ('clientRequired' in result) return c.json({ name, ...result });
-      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie(c), maxAge: 600 });
-      return c.json({ url: result.url, ...name && { name, redirect: true } });
-    }
-    api.post('/mcp/discourse', async c => {
-      const { site, write, admin, privateMessages } = await body(c, forum);
-      confirm?.(c, 'mcp');
-      const result = await mcp.discourse.start(site, write, admin, privateMessages);
-      if (!('discovery' in result)) return c.json(result);
-      const started = await mcp.signIn(result.name, originOf(c) + callback, {}, result.discovery).catch(async error => {
-        await result.discard();
-        throw error;
-      });
-      return signIn(c, started, result.name);
-    });
-    api.post('/mcp/discourse/:name', async c => {
-      const { payload } = await body(c, answer);
-      confirm?.(c, 'mcp');
-      await mcp.discourse.paste(c.req.param('name'), payload);
-      return c.json({ ok: true });
-    });
     const client = compileRequest(obj({
       clientId: opt(boundedText(1, 2048, true)), clientSecret: opt(boundedText(1, 4096)), authorizationServer: opt(boundedText(1, 2048))
     }));
     servers.post('/:name/sign-in', async c => {
       const input = c.req.header('Content-Type') ? await body(c, client) : {};
       confirm?.(c, 'mcp');
-      return signIn(c, await mcp.signIn(c.req.param('name'), originOf(c) + callback, input));
+      const result = await mcp.signIn(c.req.param('name'), originOf(c) + callback, input);
+      if ('error' in result) return c.json(result, 400);
+      if ('clientRequired' in result) return c.json(result);
+      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie(c), maxAge: 600 });
+      return c.json({ url: result.url });
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name')).server));
     servers.delete('/:name', async c => {
-      const name = c.req.param('name');
-      if (!mcp.discourse.cancel(name)) {
-        if (c.req.query('pending') === '1') throw new RuntimeError(409, 'This forum sign-in has already ended.');
-        await mcp.change(name);
-      }
+      await mcp.change(c.req.param('name'));
       return c.json({ ok: true });
     });
   }

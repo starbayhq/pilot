@@ -505,7 +505,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const park = (approved?.parks ?? 0) + 1;
             await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
               ...(approval && { external: true }), ...(approval?.serverUrl && { serverUrl: approval.serverUrl }),
-              ...(approval?.discourse && { discourse: true }), ...(review && review !== true && { routine: review }) }, ctx);
+              ...(review && review !== true && { routine: review }) }, ctx);
             return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
@@ -592,10 +592,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       && !!extension.tools?.some(tool => tool.name === name));
   }
   // Not for a call that asked another server, or whose text hides something.
-  function rememberable(name: string, { external, workspaceScope, arguments: args }: ApprovalDetails) {
+  function approvalHelp(name: string, { external, workspaceScope, arguments: args }: ApprovalDetails) {
     const approval = externalApprovals.get(name);
-    if (!external || !approval?.remember || approval.scope !== workspaceScope || visibleArguments(args).hiddenCharacters) return;
-    try { return approval.remember(args); } catch { /* Without this offer, the owner can still read the chat and decide. */ }
+    if (!external || approval?.scope !== workspaceScope || visibleArguments(args).hiddenCharacters) return {};
+    // Without this help, the owner can still read the chat and decide.
+    try { return { remember: approval.remember?.(args), pages: approval.pages?.(args) }; } catch { return {}; }
   }
   // A call parked under a previous workspace or MCP server, or for a host that disabled the tool, is stale. It can still
   // be decided: deny ends it, and approve makes it ask again or fail, or run if the tool is back.
@@ -608,13 +609,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const approval = externalApprovals.get(slot.name);
     const current = external ? request.workspaceScope === approval?.scope
       : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
-    const shown = visibleArguments(request.arguments), offer = rememberable(slot.name, request);
+    const shown = visibleArguments(request.arguments), { remember: offer, pages } = approvalHelp(slot.name, request);
     const directory = pin.location === 'local' && fileTools.includes(slot.name) ? projectDirectory(pin) : undefined;
     const { path } = directory === undefined ? {} : JSON.parse(request.arguments) as { path?: string };
     return { taskId: String(slot.taskId), park: request.park, ...shown,
       ...(offer && { remember: { label: offer.label, value: offer.value, note: offer.note } }),
       ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
-      ...(request.discourse && { discourse: true }),
+      ...(pages && { pages }),
       ...(external && approval?.addon && { addon: true }),
       ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
       ...(directory !== undefined && path !== undefined && outsideProject(path, directory) && { outsideProject: true as const }),
@@ -2411,7 +2412,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           }
           if (allow && request.external && externalApprovals.get(slot.name)?.addon) confirm?.('addons');
           if (allow && remember) {
-            const offer = rememberable(slot.name, request);
+            const { remember: offer } = approvalHelp(slot.name, request);
             if (!offer) return 'changed';
             confirm?.('mcp');
             await offer.save();

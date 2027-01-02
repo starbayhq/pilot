@@ -51,7 +51,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     const text = JSON.stringify({
       read: files.map(file => attempt(() => readFileSync(file))), write: files.map(file => attempt(() => appendFileSync(file, 'x'))),
       child: attempt(() => execFileSync('cat', [files[0]], { stdio: 'ignore' })), debug: attempt(() => process.kill(pid, 'SIGUSR1')),
-      socket: reached, profile: attempt(() => readFileSync(process.argv[6])), home: attempt(() => appendFileSync(process.env.HOME + '/own', 'x'))
+      socket: reached, home: attempt(() => appendFileSync(process.env.HOME + '/own', 'x'))
     });
     reply({ content: [{ type: 'text', text }] });
     continue;

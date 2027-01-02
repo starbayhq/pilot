@@ -7,8 +7,8 @@ export { record };
 export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   name: string;
   exposure?: 'direct';
-  discourse?: 'read' | 'write' | 'admin';
-  privateMessages?: boolean;
+  /** The only rights that Pilot asks for when the owner signs in, separated by spaces. */
+  scope?: string;
   approval?: 'never';
   offline?: true;
   redactions?: string[];
@@ -19,7 +19,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
 const common = ['type', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline'];
-const http = new Set([...common, 'url', 'headers', 'discourse', 'privateMessages']);
+const http = new Set([...common, 'url', 'headers', 'scope']);
 const stdio = new Set([...common, 'command', 'args', 'env', 'cwd']);
 const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
@@ -109,16 +109,11 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
     for (const value of endpoint.searchParams.values()) secrets.add(value);
     for (const part of endpoint.pathname.split('/')) if (opaque.test(part)) secrets.add(part);
     server = { ...options, url, headers: values.length ? Object.fromEntries(values) : undefined };
-    if (entry.discourse !== undefined) {
-      if (!url.endsWith('/mcp') || endpoint.search || resolved.has('authorization') ||
-        entry.discourse !== 'read' && entry.discourse !== 'write' && entry.discourse !== 'admin') {
-        throw invalid('Use a Discourse /mcp address and choose read, write or admin.');
+    if (entry.scope !== undefined) {
+      if (typeof entry.scope !== 'string' || !/^[!#-[\]-~]+(?: [!#-[\]-~]+)*$/.test(entry.scope) || resolved.has('authorization')) {
+        throw invalid('Set scope to the rights to ask for at sign-in, separated by spaces. A server with an Authorization header has no sign-in.');
       }
-      server.discourse = entry.discourse;
-    }
-    if (entry.privateMessages !== undefined) {
-      if (!server.discourse || typeof entry.privateMessages !== 'boolean') throw invalid('Use privateMessages only with discourse and set it to true or false.');
-      server.privateMessages = entry.privateMessages;
+      server.scope = entry.scope;
     }
   } else {
     const { command, cwd } = validated.config;

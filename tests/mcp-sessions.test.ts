@@ -241,7 +241,6 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   const locked = await loadMcpExtensions(data, [], [], undefined, false);
   expect(locked.extensions().flatMap(ext => ext.tools ?? [])).toEqual([]);
   await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
-  expect(() => locked.discourse.start('https://forum.example', false)).toThrow('pilot.mcp is off');
   await locked.close();
   await writeFile(join(data, 'mcp.json'), JSON.stringify({ mcpServers: { docs: { ...entry, env: { KEY: '${PILOT_TEST_MISSING}' } } } }));
   using _warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -268,17 +267,15 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
   const config = join(unlisted, 'config');
   await mkdir(config, { recursive: true });
   vi.stubEnv('CACHE_DIRECTORY', cache);
-  const profile = (name: string) => join(data, `mcp-${name}-00000000-0000-4000-8000-000000000000.json`);
-  const files = [join(data, 'durable.sqlite'), join(config, 'config.toml'), join(cache, 'compiled'), profile('discourse-2')];
-  const own = JSON.stringify({ auth_pairs: [{ site: 'http://localhost', user_api_key: 'forum-key' }] });
-  for (const path of [...files, profile('discourse')]) await writeFile(path, own, { mode: 0o600 });
+  const files = [join(data, 'durable.sqlite'), join(config, 'config.toml'), join(cache, 'compiled')];
+  for (const path of files) await writeFile(path, 'private', { mode: 0o600 });
   const socket = createSocket();
   const address = '\0pilot-attack-' + process.pid; // No file, so only the filter for system calls can refuse it.
   await once(socket.listen(address), 'listening');
   const { command, args } = program(work);
   // Naming the folder around Pilot's own opens only the rest of it.
-  const servers = ['discourse', 'discourse-2'].map((name, i) =>
-    parseMcpServer(name, { command, cwd: work, args: [...args.slice(0, 2), i ? '-' : dir.path, '-', '--profile', profile(name)] }));
+  const servers = ['docs', 'notes'].map((name, i) =>
+    parseMcpServer(name, { command, cwd: work, args: [...args.slice(0, 2), i ? '-' : dir.path] }));
   const mcp = await loadMcpExtensions(data, servers, [], undefined, true, [files[1], config]);
   const call = async (server: number, action: string) => {
     const result = await mcp.extensions()[server].tools![0].execute({ action }, { conversationId: 1 } as never, {} as never);
@@ -297,7 +294,7 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
     files.push(`/proc/${process.pid}/environ`, `/proc/${other.pid}/environ`, join(other.home, 'own'));
     const closed = files.map(() => 'EACCES');
     expect(await call(0, JSON.stringify({ files, pid: process.pid, socket: address }))).toEqual({
-      read: closed, write: closed, child: 'closed', debug: 'EPERM', socket: 'EPERM', profile: 'open', home: 'open'
+      read: closed, write: closed, child: 'closed', debug: 'EPERM', socket: 'EPERM', home: 'open'
     });
   } finally { await chmod(unlisted, 0o700); await mcp.close(); socket.close(); }
 }, 20_000);

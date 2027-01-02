@@ -22,11 +22,12 @@ export type GuardedTool = ToolRegistration & {
     scope: string;
     /** Already masked for display. */
     serverUrl?: string;
-    discourse?: true;
     /** It adds code to Pilot itself. The owner confirms this with a passkey where Pilot uses them. */
     addon?: true;
     /** What the owner can allow for good while deciding about a call, and how to keep it. */
     remember?(args: string): { label: string; value: string; note?: string; save(): Promise<void> } | undefined;
+    /** Web addresses of what the arguments are about, by the name of the argument. */
+    pages?(args: string): Record<string, string>;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
     /** Return true to ask, a routine to ask with a preview, or undefined to run. Omit to ask for every call. */
@@ -141,7 +142,7 @@ function validPark(value: unknown): value is number {
 /** What a parked workspace call keeps in its tool details until the user decides. */
 export type ApprovalDetails = {
   workspaceScope: string; arguments: string; requestedAt?: number; park: number;
-  external?: true; serverUrl?: string; discourse?: true; routine?: RoutineReview;
+  external?: true; serverUrl?: string; routine?: RoutineReview;
 };
 
 export function approvalDetails(details: unknown): ApprovalDetails | undefined {
@@ -153,7 +154,6 @@ export function approvalDetails(details: unknown): ApprovalDetails | undefined {
     ...(requestedAt !== undefined && { requestedAt }),
     ...('external' in details && details.external === true && { external: true as const }),
     ...('serverUrl' in details && typeof details.serverUrl === 'string' && { serverUrl: details.serverUrl }),
-    ...('discourse' in details && details.discourse === true && { discourse: true as const }),
     ...('routine' in details && { routine: details.routine as RoutineReview })
   };
 }

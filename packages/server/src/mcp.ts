@@ -7,7 +7,6 @@ import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { digest, parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, mcpConnections, type Catalog } from './mcp-connections.ts';
-import { discourseSignIn, removeDiscourse, removeUnusedProfiles } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
 import { mcpDeclarations, mcpExtension, offered, type McpAddon } from './mcp-tools.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
@@ -60,16 +59,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const m = managed.get(server.name);
     if (!closed && m?.server === server && !m.retry) retry(m, ms);
   });
-  const discourse = discourseSignIn(data, name => managed.has(name), async (name, entry, signal) => {
-    const retry = entry.discourse ? [...managed.values()].find(m =>
-      m.entry?.discourse && m.entry.url === entry.url && !oauth.connected(m.server.name)) : undefined;
-    if (retry) name = retry.server.name;
-    // A callback or a later Connect may win while the file is being written or the client is registering.
-    const unsigned = (attempt: Managed) => () => managed.get(name) === attempt && !oauth.connected(name);
-    await change(name, { entry }, !retry, signal ? () => !signal.aborted : retry && unsigned(retry));
-    const attempt = find(name);
-    return { name, discard: () => change(name, undefined, false, unsigned(attempt)) };
-  });
 
   let saveQueued = false;
   function save() {
@@ -95,7 +84,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   }
   function build(m: Managed, catalog: Catalog) {
     const addon = 'url' in m.server && addonFor?.({ name: m.server.name, url: m.server.url, tools: catalog.tools.map(tool => tool.name) });
-    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server),
+    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call,
       // Nothing may loosen the approvals while Settings can't change servers either.
       addon && !editable ? { ...addon, asks: undefined, remember: undefined } : addon || undefined);
     const names = new Set<string>();
@@ -124,7 +113,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     else if (m.retry) return;
     else if (hadTools) retry(m, 5000);
     m.backoff = undefined;
-    m.message = oauth.forumNotice(server);
+    m.message = oauth.notice(server);
     m.state = m.retry ? 'starting' : 'ready';
   }
   function failed(server: McpServer, issue: McpIssue | 'signin', message: string, retryMs = 0) {
@@ -152,11 +141,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function refresh(m: Managed, manual = false) {
     if (closed || m.state === 'off') return;
     cancelRetry(m);
-    if (m.server.discourse && !oauth.connected(m.server.name)) {
-      m.state = 'signin';
-      m.message = 'Sign in to the forum to connect. If the link expired, choose Sign in again.';
-      return;
-    }
     // Only Read again or a new sign-in can probe a server before its wait ends.
     const wait = pool.retryAt(m.server) - Date.now();
     if (!manual && wait > 0) return retry(m, wait);
@@ -168,7 +152,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (installed.some(ext => ext.name === name)) throw new Error(`Extension ${name} is already installed.`);
     const identity = 'url' in server ? [server.url, Object.entries(server.headers ?? {}).sort()]
       : [server.command, server.args, server.cwd, Object.entries(server.env ?? {}).sort()];
-    if (server.discourse) identity.push(server.discourse, String(!!server.privateMessages));
+    if (server.scope) identity.push(server.scope);
     const id = digest([...identity, server.protocol ?? 'auto']);
     const state = entry?.enabled === false ? 'off' : 'starting';
     return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };
@@ -192,7 +176,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const servers = Array.from(managed.values(), m => m.server);
     // The owner's file can name programs that are switched off or not selected. They keep what they saved.
     const kept = ownerFile ? await readFile(ownerFile, 'utf8').then(text => Object.keys(JSON.parse(text).mcpServers)).catch(() => undefined) : [];
-    const results = await Promise.allSettled([oauth.revokeUnused(), removeUnusedProfiles(data, servers),
+    const results = await Promise.allSettled([oauth.revokeUnused(),
       kept && programs.removeUnused(servers, kept.filter(name => !managed.has(name)))]);
     if (results.some(r => r.status === 'rejected')) {
       console.warn('MCP: the service of a removed server did not confirm revocation. Revoke Pilot’s access in your account settings there.');
@@ -204,20 +188,15 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
     const secrets = Object.keys((program ? server.env : server.headers) ?? {});
     const safe = (value: unknown) => typeof value === 'string' ? redact(server, value) : undefined;
-    const access = oauth.forumAccess(server) ?? discourse.access(server);
-    const forum = access && (program ? server.args?.[2] === '--site' && server.args[3]
-      : oauth.connected(server.name) && server.url.endsWith('/mcp') && server.url.slice(0, -4));
     return {
       name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
-      target: redact(server, target), state, message, discourse: access, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
+      target: redact(server, target), state, message, scope: server.scope, approval: server.approval, offline: server.offline,
       ...(addonAsks && !server.approval && { addonAsks }),
       ...(secrets.length && { secrets }), ...(program && programs.unconfined && { unconfined: true }),
       tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
         name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
         asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
-      })),
-      // Change access can only fill in an address that is not partly masked.
-      ...(forum && redact(server, forum) === forum && { connectedForum: forum })
+      }))
     };
   }
   function find(name: string) {
@@ -228,20 +207,22 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function checkEditable() {
     if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
   }
-  function change(name: string, patch?: { entry?: Entry; headers?: Record<string, string>; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
+  function change(name: string, patch?: { entry?: Entry; connect?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
       checkEditable();
-      if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
+      if (add && managed.has(name)) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');
       if (reserved) throw new RuntimeError(409, 'Move the owner’s MCP file outside the data directory first.');
       let next: Managed | undefined;
       if (patch) {
-        const { entry = old?.entry, ...changes } = patch;
-        const raw: Entry = { ...entry, ...changes };
+        const { connect, entry = connect ?? old?.entry, ...changes } = patch;
+        // At the same address, what the owner chose for the server stays.
+        const { headers, scope, protocol, enabled, ...chosen } = connect && old?.entry?.url === connect.url ? old!.entry! : {};
+        const raw: Entry = { ...chosen, ...entry, ...changes };
         if (raw.approval === null) delete raw.approval;
-        try { next = prepare((patch.entry ? parseMcpServer : parseSavedServer)(name, raw), raw); }
+        try { next = prepare((patch.entry ?? connect ? parseMcpServer : parseSavedServer)(name, raw), raw); }
         catch (error) { throw new RuntimeError(400, (error as Error).message); }
       }
       const entries = new Map([...managed].flatMap(([key, m]) => m.entry ? [[key, m.entry] as const] : []));
@@ -249,9 +230,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       else entries.delete(name);
       const contents = JSON.stringify({ mcpServers: Object.fromEntries(entries) }, null, 2) + '\n';
       if (Buffer.byteLength(contents) > settingsLimit) throw new RuntimeError(400, 'The MCP configuration exceeds 2 MiB.');
-      if (!await replacePrivateFile(path, contents, forum)) {
-        throw new RuntimeError(409, 'Forum sign-in cancelled.');
-      }
+      await replacePrivateFile(path, contents);
       const replaced = old && old.id !== next?.id;
       if (old && next && !replaced) {
         pool.inheritLimit(old.server, next.server);
@@ -274,7 +253,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (next && !next.retry) void refresh(next);
       try {
         await removal;
-        if (replaced) await removeDiscourse(data, old.server, next?.server);
       } finally {
         // Even if revocation failed, a queued add must not reuse a home that is still being deleted.
         await retiring;
@@ -297,8 +275,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (useSettings) changes = removeUnused();
       return Promise.all([...managed.values()].map(m => refresh(m)));
     },
-    discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },
-    list: () => [...Array.from(managed.values(), describe), ...discourse.list()],
+    list: () => Array.from(managed.values(), describe),
     issues: () => [...managed.values()].flatMap(({ server, state, catalog }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }]
         : state === 'signin' && catalog ? [{ name: server.name, reason: 'failed' as const, signIn: true as const }] : []),
@@ -340,7 +317,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     enabled: () => [...managed.values()].flatMap(m => m.state === 'off' ? [] : [m.extension.name]),
     async close() {
       closed = true;
-      discourse.close();
       for (const m of managed.values()) cancelRetry(m);
       await changes;
       await pool.close();

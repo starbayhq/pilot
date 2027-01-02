@@ -137,10 +137,9 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
     /** Whether programs run with all of Pilot's rights, because this system cannot confine them. Known after `check()` or a start. */
     get unconfined() { return unconfined; },
     check: () => locked().then(() => unconfined, () => false), // After any other failure programs don't start.
-    /** `profile`: the one file of Pilot's own that this program may read. */
-    async start(server: Program, { args = server.args ?? [], profile }: { args?: string[]; profile?: string } = {}) {
+    async start(server: Program) {
       const dir = home(server);
-      const { cwd = dir } = server;
+      const { cwd = dir, args = [] } = server;
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|USER|LANG|LC_.*|TZ|SHELL)$/.test(key))) as Record<string, string>;
       // npx sits beside the real node. PATH may only have a link to node, as under systemd.
       env.PATH = [env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
@@ -153,7 +152,6 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
       const file = locate(server.command, env.PATH, cwd);
       const [command, ...options] = wrap([
         [dir, ''],
-        ...profile ? [[profile, 'read-file'] as Rule] : [],
         // The folders that the owner named, and to read those of the command, unless that is the whole home folder.
         ...[cwd, ...args].filter(isAbsolute).map(real).filter(isDirectory).flatMap(path => rules(path, true)),
         ...[real(dirname(file)), dirname(real(file))].flatMap(path => rules(within(user, path) ? real(file) : path, false))

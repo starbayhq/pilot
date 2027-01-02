@@ -458,7 +458,7 @@ In passkey mode, confirm each addition, replacement and sign-in with your passke
 
 A program runs as Pilot’s system user, even when the chat uses SSH or Docker. On Linux x64 or arm64 with Landlock and a system call filter (Linux 6.2 or newer and `setpriv` from util-linux 2.41 or newer), Pilot limits the program and its children. **Without this protection**, including on macOS, the program can read everything Pilot can. Settings warns you beside the server.
 
-With the protection in place, the program has its own writable home. It can read system folders such as `/usr`, `/etc` and `/opt` and normally the folder of its command. Pilot keeps its own files private except for the Discourse program’s own profile. Unix sockets are blocked, so a server that starts with `docker run` won’t work.
+With the protection in place, the program has its own writable home. It can read system folders such as `/usr`, `/etc` and `/opt` and normally the folder of its command. Pilot keeps its own files private. Unix sockets are blocked, so a server that starts with `docker run` won’t work.
 
 An existing directory named as `cwd` or as an absolute path in the arguments can give the program **read and write access** there. Give it only the directory it needs. A program that can edit your shell’s startup files can get out.
 
@@ -470,35 +470,25 @@ For Playwright MCP and Chrome DevTools MCP, **Ready** means Pilot got the tool l
 
 ### Connect a Discourse forum
 
-Open **Settings → MCP** and choose **Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
+1. Turn on **Settings → Add-ons → Discourse**.
+2. Enter the forum address or paste a link to one of its topics. Pilot connects to the whole forum.
+3. Choose what Pilot may do there, then choose **Connect**.
+4. Choose **Sign in**. Review the permissions on the forum before you choose **Authorize**. Back in Settings, look for **Ready** beside `discourse`.
 
-Choose **Connect**. If you see **Open** instead of **Continue to**, read the [program warning](#the-discourse-program) first. Otherwise, check the address on **Continue to** and follow the link. Review the permissions before choosing **Authorize**. Back in Settings, look for **Ready** beside `discourse`. If sign-in stops, expand the entry and choose **Sign in**. Starting over with **Connect** reuses an unfinished connection with your latest choices.
+The forum sees Pilot’s queries and your model provider sees the results.
 
-If you’ve already connected that forum, Pilot shows the server name and offers **Add another connection** for a second account. This creates a separate entry such as `discourse-2`. If you authorize the same account with the same client ID, Discourse revokes the earlier tokens as soon as you approve.
-
-If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. Enter a name and an ID, paste the exact callback address Pilot shows into **Redirect URIs**, then choose **Add client**. Enter that same ID in Pilot.
-
-- **Read only** is the default. Pilot requests access to topics, posts, profiles, groups, calendars and documentation indexes.
-- **Let Pilot write posts** also allows posts, reactions, marking solutions and voting.
+- **Reading** is always included. Pilot requests access to topics, posts, profiles, groups, calendars and documentation indexes.
+- **Include private messages, drafts and chat** is off by default. With it, Pilot can read them and, if you allow writing, write them too.
+- **Let Pilot write posts** also allows reactions, marking solutions and voting.
 - **Let Pilot manage the forum** requires writing. It adds profile edits, moderation, users, groups, settings, categories, tags, documentation indexes, themes, webhooks, reports, source code and Data Explorer.
 
-On the forum’s own server, **Include private messages, drafts and chat** is off by default at every level. Select it to let Pilot read them and, if you allow writing, write them too. Signing in again keeps this choice.
+Pilot requests only what the forum offers. To change your choices, choose **Change access** and sign in again. **Connect another forum** adds a second one as `discourse-2`. To disconnect a forum, choose **Remove** in **Settings → MCP**. Turning off the add-on leaves your forums connected.
 
-New forums give only admins MCP access by default. If Discourse says “That page is private” or grants fewer permissions than you requested, ask an admin to check your group at `/admin/config/mcp/access` on the forum. Settings shows the access you requested. Expand the entry to check which tools you got.
+The forum needs its own MCP server, which an admin can turn on at `/admin/config/mcp/settings`. At first it lets in only admins. If Discourse says “That page is private” or grants fewer permissions than you requested, ask an admin to check your group at `/admin/config/mcp/access`.
 
-On a forum you connected in Settings, **Change access** removes the connection before you choose permissions and sign in again. Canceling leaves it disconnected. For an entry from [your own file](#configure-servers-in-a-file), edit the file, restart and sign in again.
+If Pilot needs a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. In Pilot, open the server in **Settings → MCP** and choose **Sign in** to see the callback address. Paste it into **Redirect URIs** on the forum, enter a name and an ID there, then choose **Add client**. Enter that same ID in Pilot.
 
 By default, Discourse ends an MCP sign-in after 30 days or when your account loses access. When renewal fails, look for **Sign-in needed**. A routine can finish with a reply saying the forum was unavailable. Pilot won’t rerun it when access returns. Ask for the missing period in chat.
-
-#### The Discourse program
-
-If the forum has no MCP server, Pilot offers to run `npx -y @discourse/mcp@0.4.1`. **Even the read-only key covers everything you can read**, including private messages, drafts, chat and any admin pages you can see. Allowing writing grants everything your account can do, even with management unchecked. For narrower access, ask an admin to enable the forum’s own server at `/admin/config/mcp/settings`.
-
-Choose **Open** and approve on the forum. Enter the short code there if asked. On older forums, paste the encrypted answer into **Answer from the forum** in Pilot and choose **Finish**. If sign-in expires, choose **Start again**.
-
-**Remove** requests revocation and deletes the profile. If the forum doesn’t confirm, revoke the key in your forum preferences.
-
-To update the program, or if npm no longer has this version, stop Pilot and change only `0.4.1` in the entry’s `args` in the data directory’s `mcp.json` to a [published version](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions). Keep the arguments in order and keys out of them. Restart Pilot to use the new version with the same sign-in.
 
 ### Sign in to a web server
 
@@ -508,15 +498,14 @@ Use HTTPS for sign-in, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. If the se
 
 ### Configure servers in a file
 
-Settings saves entries in the private data directory’s `mcp.json`. If your `mcp.config` already points there, stop Pilot, move your file outside the data directory and update the path before adding servers in Settings. To manage servers yourself, keep the file beside `config.toml`. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.forum"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Use unique names across both files. Only selected entries in your file run. Keep `pilot.mcp` enabled to sign in through Settings. Edit these entries in the file.
+Settings saves entries in the private data directory’s `mcp.json`. If your `mcp.config` already points there, stop Pilot, move your file outside the data directory and update the path before adding servers in Settings. To manage servers yourself, keep the file beside `config.toml`. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.discourse"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Use unique names across both files. Only selected entries in your file run. Keep `pilot.mcp` enabled to sign in through Settings. Edit these entries in the file.
 
 ```json
 {
   "mcpServers": {
-    "forum": {
+    "discourse": {
       "url": "https://forum.example.com/mcp",
-      "protocol": "2026-07-28",
-      "discourse": "read"
+      "scope": "mcp:profile:read mcp:content:read"
     },
     "docs": {
       "url": "https://docs.example.com/mcp",
@@ -530,7 +519,7 @@ Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, 
 
 If a web server uses a private certificate authority, set `NODE_EXTRA_CA_CERTS` to the path of its trusted PEM file. For a proxy, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. List local servers in `NO_PROXY`, such as `localhost,127.0.0.1`. Otherwise the proxy receives their requests, including keys. Set these in Pilot’s environment and restart. They affect other requests from Pilot too. Programs need their own `env` settings.
 
-For a forum’s own `/mcp` server, `discourse` takes `"read"`, `"write"` or `"admin"`. Add `"privateMessages": true` to include private messages, drafts and chat. After restarting, [sign in](#sign-in-to-a-web-server) in Settings.
+For a web server with a sign-in, `scope` limits the permissions Pilot asks for. Separate them with spaces. Pilot leaves out those that the service doesn’t list, refuses a token with others and never asks for more later. Without `scope`, the service decides. After restarting, [sign in](#sign-in-to-a-web-server) in Settings.
 
 Set `"enabled": false` to skip an entry, `"approval": "never"` to skip approvals for new calls or `"offline": true` to keep it in [chats without web access](using-pilot.md#keep-a-chat-off-the-web). The server still receives the model’s arguments.
 
@@ -540,9 +529,9 @@ Pilot can run up to three read-only web MCP calls at once in each chat or delega
 
 Chats have separate connections. Pilot closes them on archive or after ten idle minutes. At the limit of eight, Pilot closes the longest-idle connection only if it can’t reclaim a slot from a closed one. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first, without shortening a longer timeout.
 
-Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries after five seconds, doubling the wait up to five minutes. If a server that offered tools now lists none and has no resource reader, Pilot removes the old tools immediately and checks once more after five seconds. Settings shows **Starting…** until that check finishes. A server can request a longer wait. Choose **Read again** in Settings to retry now. Pilot lists up to 1,024 tools and 4 MiB per server. The model reads up to 32,768 characters of a tool’s description. If the arguments take more than 256 KiB to describe, it only gets the description. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Common tools on a connected Discourse forum stay available directly. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct. Claude models don’t get a tool that has a field name such as `$filter`, because Anthropic would refuse every message in the chat.
+Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries after five seconds, doubling the wait up to five minutes. If a server that offered tools now lists none and has no resource reader, Pilot removes the old tools immediately and checks once more after five seconds. Settings shows **Starting…** until that check finishes. A server can request a longer wait. Choose **Read again** in Settings to retry now. Pilot lists up to 1,024 tools and 4 MiB per server. The model reads up to 32,768 characters of a tool’s description. If the arguments take more than 256 KiB to describe, it only gets the description. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. An add-on can keep some directly available, such as the common ones of a forum. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct. Claude models don’t get a tool that has a field name such as `$filter`, because Anthropic would refuse every message in the chat.
 
-Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives up to 12 pictures, up to 20 KiB of text (160 KiB for a forum’s own MCP server and with the Logbook add-on, because those limit their answers), and one PDF under the [attachment limits](#http-interface). Pilot scales pictures down or converts them if necessary, and leaves out those that it can’t read, such as SVG. Pilot includes structured fields missing from the text and leaves out audio and other binary files.
+Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives up to 12 pictures, up to 20 KiB of text (160 KiB with the Logbook and Discourse add-ons, because those services limit their answers), and one PDF under the [attachment limits](#http-interface). Pilot scales pictures down or converts them if necessary, and leaves out those that it can’t read, such as SVG. Pilot includes structured fields missing from the text and leaves out audio and other binary files.
 
 Pilot doesn’t support questions from servers during a call (elicitation) or model requests from servers (sampling). A tool that relies on these may refuse or skip its own confirmation.
 
@@ -792,17 +781,15 @@ In passkey mode, a Telegram, MCP, workspace, model provider or add-on confirmati
 | POST | `/providers/xai/login` | Send `{}` to start or resume sign-in. Returns HTTP 202 with the current status. Poll status while the attempt is pending or ready. Another session’s pending sign-in or a configuration conflict returns 409. |
 | DELETE | `/providers/xai/login/:id` | Cancel this session’s attempt. Returns `{ok:true}` or 404 if the attempt is missing or belongs to another session. |
 | DELETE | `/providers/xai/connection` | Remove the local Grok connection and return the updated status. A pending sign-in returns 409. |
-| GET | `/mcp/servers` | List server targets, status and tools without credentials. `addonAsks: true` means that an add-on can let some calls run without asking. For a forum, `discourse` shows the requested access (`read`, `write` or `admin`) and `privateMessages` the choice for the forum’s own server. `connectedForum` gives the forum address for a saved connection unless the address needs masking. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
-| POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Use 1–128 ASCII letters, digits, hyphens or underscores for `name`. In passkey mode, adding requires a fresh MCP confirmation, and so does a patch that sets `entry`, `headers`, `enabled: true`, `offline: true` or `approval: "never"`. |
-| PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or `headers`, or replace `entry`. New `headers` keep everything else about the server. |
+| GET | `/mcp/servers` | List server targets, status and tools without credentials. `addonAsks: true` means that an add-on can let some calls run without asking. `scope` lists the permissions that Pilot asks for at sign-in, if they were chosen. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
+| POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Use 1–128 ASCII letters, digits, hyphens or underscores for `name`. In passkey mode, adding requires a fresh MCP confirmation, and so does a patch that sets `entry`, `connect`, `enabled: true`, `offline: true` or `approval: "never"`. |
+| PATCH | `/mcp/servers/:name` | Set `enabled`, `offline` or `approval` (`"never"` or `null`), or replace `entry`. `connect` takes an entry too and turns the server on. If its address is the same, it keeps the owner’s other choices, such as `approval`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
 | POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. A 400 response may include a separate sign-in origin in `authorizationServer`. Send it back only after the owner confirms it. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
 | GET | `/mcp/callback` | Finish OAuth with the one-time state and the initiating browser’s ten-minute callback cookie. No workspace session required. Redirects to Settings. |
 | GET | `/mcp/term-llm` | Returns `{found}`: whether term-llm has MCP servers on this computer that Pilot lacks. |
 | POST | `/mcp/term-llm` | Returns them as `{text}`, the JSON for the add form. A value that only term-llm can look up is in angle brackets. Requires a fresh MCP confirmation in passkey mode. HTTP 409 if there are none. |
-| POST | `/mcp/discourse` | Send `{site,write,admin?,privateMessages?}` with a fresh MCP confirmation in passkey mode. Both options default to false. Admin requires write. Only the forum’s own server can exclude private messages. For `clientRequired: true`, [register the returned `redirectUrl`](#connect-a-discourse-forum) and use `name` for the server sign-in route. Otherwise open `url` in the same browser. With `redirect: true`, wait for the callback. With `code`, enter it if asked and poll `/mcp/servers`. With `paste: true`, use the next route. |
-| POST | `/mcp/discourse/:name` | Send the forum’s encrypted answer as `{payload}` with another fresh MCP confirmation in passkey mode. |
-| DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials, or cancel a pending forum sign-in. Use `?pending=1` to cancel only a pending forum sign-in. If it has already ended, Pilot returns 409 and keeps any saved connection. A 502 on revocation means Pilot removed the credentials locally but the service didn’t confirm. |
+| DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials. A 502 on revocation means Pilot removed the credentials locally but the service didn’t confirm. |
 | GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
 | POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. Passkey mode requires a fresh Telegram confirmation. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
@@ -895,7 +882,7 @@ For a link such as `#message-45.2`, add `&around=45` to read the entries surroun
 
 A parent snapshot’s `delegations` array lists its child tasks with `conversationId`, `assignmentId`, `title`, `status`, optional `approvals`, optional `artifacts`, and `model` if you asked for another one than the chat’s. A running task also has `startedAt`. A follow-up keeps the child ID and history and replaces the assignment ID and title. If the parent has switched models, the child picks up the new model and its thinking level. Otherwise the child keeps its own effort setting. During cancellation the status can be `stopping`. Review the new assignment before retrying a stale cancellation. Reload the web app after a server update. Use the child ID with the snapshot, events, and history routes. Direct input, PATCH, stop, and routine changes on a child return HTTP 409. Use the parent’s cancellation endpoint or delegation tools to manage it.
 
-While an MCP tool runs, `liveTools[].output` shows any progress it reports. A call waiting for a decision appears in `liveTools` with `status: "sleeping"` and an `approval` object. When present, `location` and `workspaceName` describe where the action would run. A routine can still use its original workspace after the chat switches. `external: true` marks a tool with its own approval rule, such as an MCP tool, a routine change, a search of other chats, a page read or a read of service logs. Its request omits `location` and `workspaceName`. `outsideProject: true` marks a file tool on this machine whose path leads out of the project. For an MCP web server, `serverUrl` gives the address at the time of the request, masked as in Settings. With `discourse: true`, the card links topic, category and post IDs to that forum. `remember: {label,value,note?}` is something the owner can allow for good with the decision, such as new notes in one folder. For a routine change, `routine` holds the `name`, `prompt`, `schedule`, and any `condition` and `workspaceName` that would be saved, with the same escapes as `arguments`. The approval’s `taskId` is the Pi task ID of the waiting call, and `arguments` is the call's arguments as indented JSON with characters that have no visible shape or change the text direction written as `\uXXXX` escapes. `hiddenCharacters: true` means that something was escaped, and `stale: true` marks a request made under an earlier project, grant or external tool scope. This includes a changed MCP tool definition. `park` is the sequence number of the park that the call sleeps on, which grows each time the same call asks again. Send it back with the decision, so the route decides only the request that the user saw. A specialist's request appears in the specialist's own snapshot and in the parent's, where its task in `delegations` lists it in `approvals` as `{name, approval}`, with the specialist's tool name and the same `park`. The parent's stream sends a new snapshot when those requests change, so a client can show them without following the specialist. Post the decision to the specialist's conversation, `delegation.conversationId`. Unlike input, patches and stops, approvals work on a delegated child's ID.
+While an MCP tool runs, `liveTools[].output` shows any progress it reports. A call waiting for a decision appears in `liveTools` with `status: "sleeping"` and an `approval` object. When present, `location` and `workspaceName` describe where the action would run. A routine can still use its original workspace after the chat switches. `external: true` marks a tool with its own approval rule, such as an MCP tool, a routine change, a search of other chats, a page read or a read of service logs. Its request omits `location` and `workspaceName`. `outsideProject: true` marks a file tool on this machine whose path leads out of the project. For an MCP web server, `serverUrl` gives the address at the time of the request, masked as in Settings. `pages` holds web addresses by the name of the argument they belong to, such as the topic behind `topic_id`, from the server’s add-on. `remember: {label,value,note?}` is something the owner can allow for good with the decision, such as new notes in one folder. For a routine change, `routine` holds the `name`, `prompt`, `schedule`, and any `condition` and `workspaceName` that would be saved, with the same escapes as `arguments`. The approval’s `taskId` is the Pi task ID of the waiting call, and `arguments` is the call's arguments as indented JSON with characters that have no visible shape or change the text direction written as `\uXXXX` escapes. `hiddenCharacters: true` means that something was escaped, and `stale: true` marks a request made under an earlier project, grant or external tool scope. This includes a changed MCP tool definition. `park` is the sequence number of the park that the call sleeps on, which grows each time the same call asks again. Send it back with the decision, so the route decides only the request that the user saw. A specialist's request appears in the specialist's own snapshot and in the parent's, where its task in `delegations` lists it in `approvals` as `{name, approval}`, with the specialist's tool name and the same `park`. The parent's stream sends a new snapshot when those requests change, so a client can show them without following the specialist. Post the decision to the specialist's conversation, `delegation.conversationId`. Unlike input, patches and stops, approvals work on a delegated child's ID.
 
 To select Grok or OpenCode Go, pass the ID from `/models` as `model` when creating a chat. For OpenCode Go, new requests to `/messages`, `/answers`, `/side-questions` and `/resume` require that ID as `expectedModel`. Omitting it returns 409.
 

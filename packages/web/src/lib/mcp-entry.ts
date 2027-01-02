@@ -1,4 +1,4 @@
-import { record, visibleArguments, type McpServerView } from '@starbayhq/pilot-core/contracts';
+import { record, visibleArguments } from '@starbayhq/pilot-core/contracts';
 
 /** One entry of the usual `mcpServers` form. */
 type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
@@ -164,7 +164,7 @@ export function discourseHint(text: string) {
   const forum = /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?(?:\/(\S*))?$/i.exec(text);
   const link = /^(?:[^/?#\\]+\/)*(?:p\/[1-9]\d*|t\/(?:[^/?#\\]+\/)?[1-9]\d*(?:\/[1-9]\d*)?)\/?(?:[?#].*)?$/;
   if (/^discourse$/i.test(text) || forum && (!forum[1] || link.test(forum[1]))) {
-    return 'To connect a forum, choose Discourse under MCP.';
+    return 'To connect a forum, turn on Discourse in Settings → Add-ons and connect it there.';
   }
 }
 
@@ -200,22 +200,6 @@ export function readMcpInput(input: string): McpDraft[] | string {
   const servers = [json.mcpServers, json.servers, record(json.mcp) && json.mcp.servers, json].find(record)!;
   const drafts = Object.entries(servers).flatMap(([name, value]) => jsonDraft(value, name) ?? []);
   return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
-}
-
-/** A forum that waits for its sign-in is listed with its address in place of a command. */
-export const forumSignIn = (server: McpServerView) => server.kind === 'program' && /^https?:\/\//.test(server.target);
-
-/** Accept a forum address or a link copied from the forum. */
-export function forumAddress(input: string, saved?: string) {
-  const text = input.trim();
-  const url = URL.parse(/^https?:\/\//i.test(text) ? text : 'https://' + text);
-  if (!url) return;
-  const path = url.pathname.replace(/\/+$/, '');
-  // A saved forum can itself live under /p/42, even if the owner pastes it with a trailing slash.
-  const previous = saved && URL.parse(saved);
-  if (previous && url.origin === previous.origin && path === previous.pathname.replace(/\/+$/, '')) return url.origin + path;
-  if (!url.hostname.includes('.') && url.hostname !== 'localhost') return;
-  return url.origin + path.replace(/\/(?:p\/[1-9]\d*|(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)$/, '');
 }
 
 /**

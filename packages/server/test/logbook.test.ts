@@ -298,7 +298,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
 it('asks unless an add-on clearly says no', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const catalog = { tools: [{ name: 'add', inputSchema: { type: 'object' as const, properties: {} } }] };
-  const review = (asks: () => unknown) => (mcpExtension({ name: 'notes', url }, '', catalog, false, pool.call, false, { asks: asks as () => boolean })
+  const review = (asks: () => unknown) => (mcpExtension({ name: 'notes', url }, '', catalog, false, pool.call, { asks: asks as () => boolean })
     .tools![0] as GuardedTool).approval!.review!({} as never, { conversationId: 1 } as never, {} as never);
   expect(await review(() => false)).toBeUndefined();
   for (const unclear of [() => undefined, () => 0, () => { throw new Error('Broken'); }]) expect(await review(unclear)).toBe(true);

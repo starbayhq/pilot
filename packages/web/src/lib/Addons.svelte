@@ -209,7 +209,9 @@
   .own-settings { flex:1 1 100%; min-width:0; margin:.5rem 0 1rem; padding-left:.85rem; border-left:2px solid var(--line); }
   .own-settings :global {
     form { display:grid; justify-items:start; gap:.35rem; }
-    label { display:grid; width:100%; margin-top:.4rem; gap:.3rem; }
+    label { display:grid; width:100%; margin-top:.4rem; gap:.3rem; font-size:.8rem; font-weight:600; }
+    label:has([type=checkbox]) { display:flex; align-items:center; gap:.55rem; cursor:pointer; }
+    [type=checkbox] { flex:none; width:1rem; height:1rem; margin:0; accent-color:var(--pilot-accent); }
     input:not([type=checkbox],[type=radio]) { box-sizing:border-box; width:100%; padding:.5rem .65rem; border-color:var(--control-border); background:var(--pilot-background); font:400 .875rem/1.45 var(--pilot-font); }
     p, li { margin:.2rem 0 0; color:var(--muted); font-size:.78rem; line-height:1.45; overflow-wrap:anywhere; }
     a { color:var(--accent-text); text-underline-offset:.22em; }
