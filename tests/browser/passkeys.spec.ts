@@ -110,8 +110,8 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await server.stop();
     server = start();
     await server.ready;
+    // A restart signs nobody out.
     await page.goto(url);
-    await signIn();
     const dialog = await settings();
     await dialog.getByLabel('New passkey name').fill('Backup key');
     await dialog.getByRole('button', { name: 'Add passkey' }).click();
@@ -130,7 +130,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     server = start(true);
     await server.ready;
     await page.goto(url);
-    await signIn();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
     const recoveryPage = await browser.newPage();
     try {
       await virtualAuthenticator(recoveryPage);

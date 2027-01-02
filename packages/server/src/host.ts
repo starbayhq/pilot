@@ -9,7 +9,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
 import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
-import { keepSession, loadAccessToken, takeKeptSession, type KeptSession } from './auth.ts';
+import { loadAccessToken, openSessionStore } from './auth.ts';
 import { commandName, installedHome, sourceBuild } from './build.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
@@ -101,13 +101,12 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     void mcp?.start(runtime.installExtension);
     let stop = () => {};
     // The service manager starts Pilot again after an error, and then runs the newest version.
-    const restart = async (session?: KeptSession) => {
-      if (session) await keepSession(data, session);
+    const restart = () => {
       process.exitCode = 75;
       setImmediate(stop);
     };
     const updates = { version: build.version, home: installedHome, restart: process.env.PILOT_SERVICE ? restart : undefined };
-    const options = { ...config, build, configPath: file?.path, updates, keptSession: await takeKeptSession(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, build, configPath: file?.path, updates, sessionStore: await openSessionStore(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

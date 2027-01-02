@@ -136,9 +136,11 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
   });
 
-  function signIn(c: Context, credential: string) {
+  async function signIn(c: Context, credential: string) {
     auth.end(getCookie(c, cookieName));
-    setCookie(c, cookieName, auth.issue(credential), { ...cookieOptions, maxAge: sessionSeconds });
+    const id = auth.issue(credential);
+    await auth.saved();
+    setCookie(c, cookieName, id, { ...cookieOptions, maxAge: sessionSeconds.passkey });
     return c.json({ ok: true });
   }
 
@@ -215,6 +217,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
       checkRemoval(target);
       if (!store.remove(target)) rejected();
       auth.revoke(target);
+      await auth.saved();
       if (flow.owner.aborted) deleteCookie(c, cookieName, cookieOptions);
       return c.json({ signedOut: flow.owner.aborted });
     }

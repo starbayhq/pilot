@@ -9,7 +9,7 @@ import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@ear
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
-import { cookieName, sessions, sessionSeconds, type KeptSession } from './auth.ts';
+import { cookieName, sessions, sessionSeconds, type SessionStore } from './auth.ts';
 import { commandName } from './build.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
@@ -127,7 +127,8 @@ export function createApp(options: {
   updates?: Updates;
   /** Settings can change whether Pilot starts at login. The service needs the path of the configuration. */
   configPath?: string;
-  keptSession?: KeptSession;
+  /** Without it, a restart ends all sessions. */
+  sessionStore?: SessionStore;
   mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
@@ -135,7 +136,9 @@ export function createApp(options: {
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
-  const auth = sessions(passkeys ? undefined : options.token, options.keptSession);
+  const seconds = sessionSeconds[passkeys ? 'passkey' : 'token'];
+  const auth = sessions({ seconds, store: options.sessionStore, ...passkeys
+    ? { secret: passkeys.userID, known: credential => passkeys.list().some(key => key.id === credential) } : { accessToken: options.token! } });
   const login = providerLogin(runtime.chatgpt, shutdown);
   const grok = grokLogin(runtime.grok, shutdown);
   function session(c: Context) {
@@ -165,6 +168,11 @@ export function createApp(options: {
   });
   routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
+  api.use('*', async (c, next) => {
+    await next();
+    const id = getCookie(c, cookieName);
+    if (id && auth.renew(id)) setCookie(c, cookieName, id, { ...cookieOptions, maxAge: seconds });
+  });
   const confirm = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
   if (!passkeys) {
     api.get('/access', c => c.json({ mode: 'token', command: commandName + ' sign-in' }));
@@ -172,16 +180,23 @@ export function createApp(options: {
       const { token = '', code } = await body(c, loginToken);
       const id = code === undefined ? auth.login(token) : auth.redeem(code);
       if (!id) return c.json({ error: code === undefined ? 'Invalid access token.' : 'This link was used already or is more than ten minutes old.' }, 401);
-      setCookie(c, cookieName, id, { ...cookieOptions, maxAge: sessionSeconds });
+      await auth.saved();
+      setCookie(c, cookieName, id, { ...cookieOptions, maxAge: seconds });
       return c.json({ ok: true });
     });
   }
   // Whoever is signed in can let another device in, as the link in the terminal does.
   const { token } = options;
-  if (token) api.post('/session/link', c => c.json({ url: signInLink(origin + basePath + '/', token) }));
-  api.delete('/session', c => {
+  if (token) api.post('/session/link', c => c.json({ url: signInLink(origin + basePath + '/', token), others: auth.others(getCookie(c, cookieName)!) }));
+  api.delete('/session', async c => {
     auth.end(getCookie(c, cookieName));
+    await auth.saved();
     deleteCookie(c, cookieName, cookieOptions);
+    return c.json({ ok: true });
+  });
+  api.delete('/session/others', async c => {
+    auth.endOthers(getCookie(c, cookieName)!);
+    await auth.saved();
     return c.json({ ok: true });
   });
   const modelId = boundedText(1, 158);
@@ -320,7 +335,7 @@ export function createApp(options: {
   const agentInfo = () => ({ ...runtime.agent, build: options.build });
   api.get('/agent', c => c.json(agentInfo()));
   if (options.configPath) mountLoginStart(api, options.configPath);
-  if (options.updates) mountUpdates(api, options.updates, session, c => auth.keep(getCookie(c, cookieName)!));
+  if (options.updates) mountUpdates(api, options.updates, session);
   api.get('/settings/workspace', c => {
     const settings = runtime.workspaceSettings;
     if (!settings) throw new RuntimeError(404, 'Project workspace settings are unavailable.');

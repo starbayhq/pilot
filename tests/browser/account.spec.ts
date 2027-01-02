@@ -56,8 +56,18 @@ test('signs in another browser with a link from Settings, and shows a code for a
   await device.goto(link!);
   await expect(device.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 
-  await page.route('**/api/v1/session/link', route => route.fulfill({ json: { url: link!.replace(/^http:\/\/[^/]+/, 'https://pilot.example.test') } }));
+  await page.route('**/api/v1/session/link', route => route.fulfill({ json: { url: link!.replace(/^http:\/\/[^/]+/, 'https://pilot.example.test'), others: 1 } }));
   await account.getByRole('button', { name: 'New link' }).click();
   await expect(account.getByRole('img', { name: 'QR code of the link' })).toBeVisible();
   await expect(account).toContainText('Scan this with the other device');
+
+  // A lost device is signed out from here. The test server has a session too.
+  const others = /^Sign out (?:the other browser|\d+ other browsers)$/;
+  await account.getByRole('button', { name: others }).click();
+  await expect(account.getByRole('status').filter({ hasText: 'Only this browser is signed in now.' })).toBeVisible();
+  await expect(account.getByRole('button', { name: others })).toHaveCount(0);
+  await device.reload();
+  await expect(device.getByRole('heading', { name: 'Open your workspace' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 });

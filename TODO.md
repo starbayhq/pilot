@@ -30,6 +30,8 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Sign in another device from Settings.** It shows a link and a QR code. [Guide](docs/server.md)
 
+- [x] **Stay signed in.** A sign-in lasts for 30 days after the last use and survives restarts. Settings can sign out every other browser. Passkeys keep their twelve hours. [Guide](docs/server.md)
+
 - [ ] **Open Pilot on a phone.** A new Pilot answers only on its own computer, so a phone can’t use the QR code. One button in Settings could turn on private access with Tailscale Serve, without a change to `config.toml`. [T3 Code’s Tailscale module](https://github.com/pingdotgg/t3code/blob/29a3e280/packages/tailscale/src/tailscale.ts)
 
 - [x] **Run in the background from the start.** The installer sets this up on Linux and macOS, and **Automatic start** in Settings turns it off. [Guide](docs/server.md#keep-pilot-running)
@@ -45,8 +47,6 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 - [ ] **Bring a term-llm setup along.** A button in Settings copies its skills and adds its MCP servers, after showing both. The skills have the same format already.
 
 - [ ] **Connect to `term-llm serve mcp`.** Test it, then document it, so that Pilot can use tools such as image generation without code of its own.
-
-- [ ] **Mention a project file with `@` in a message.**
 
 - [x] **Notify in the browser when a reply is done or needs an answer.** [Guide](docs/using-pilot.md)
 
@@ -82,6 +82,8 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [ ] **Give each job its own Git worktree.** The owner’s files stay as they are, and several jobs can work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
 
+- [ ] **Let a job run for hours.** A reply ends after 200 turns or 40 minutes. A job goes on in the next reply, up to its own limit.
+
 - [ ] **Show the result on one card.** What the check said, what changed, what it cost, and **Keep** or **Discard**. It works on the phone too.
 
 - [ ] **Ask for permission once, at the start.** The job gets what it needs in its own worktree and nothing outside it.
@@ -92,7 +94,25 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [ ] **Give one job to several models.** Each works in its own worktree, and the owner keeps the best result.
 
-## ideas from T3 Code
+## A good coding harness
+
+What someone who codes with an agent all day would still miss. [Jobs](#hand-over-a-job) come first.
+
+- [ ] **Wake the chat when a background job ends.** Today nothing happens until the model or the owner asks for its status.
+
+- [ ] **Commit and open a pull request from Changes.** Pilot drafts the message, and the owner picks the files. Then watch the checks without asking a model, and continue the chat when one fails.
+
+- [ ] **Comment on several lines in Changes, and send all comments at once.** Today each line number adds a reference to the draft.
+
+- [ ] **Open any file of the project, and mention one with `@`.** Changes shows only what changed.
+
+- [ ] **Use the skills that are in the project.** Pilot reads its `AGENTS.md` or `CLAUDE.md`, but not its skills.
+
+- [ ] **Pick another model for a delegated task.** One model can then check the work of another. Today a task uses the model of its chat.
+
+- [ ] **Measure coding on real tasks.** Take ten changes from this repository’s history, each with a test that the model doesn’t see. Compare success, time and cost before and after a change to the prompts or tools.
+
+- [ ] **Show Changes in a linked Git worktree.** It needs a `.git` folder today.
 
 - [ ] **Attach any text file, and turn a very long paste into one.** Pilot takes images and PDFs today, and refuses text over 32,768 characters.
 

@@ -4,9 +4,9 @@ The [first start](../README.md#try-it) installs dependencies, builds Pilot and s
 
 Open the link printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
 
-The link in the terminal signs you in once, in the ten minutes after it was made. A sign-in ends after twelve hours.
+The link in the terminal signs you in once, in the ten minutes after it was made. You stay signed in on that browser, also after a restart, until you don’t use Pilot for 30 days. [With a passkey](#sign-in-with-a-passkey), a sign-in ends after twelve hours.
 
-- **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It works once, for ten minutes, and anyone who has it can sign in. A Pilot that only answers on its own computer shows no code, because [other devices can’t reach it](deployment.md).
+- **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It works once, for ten minutes, and anyone who has it can sign in. If you lose a device, the same place signs out every browser but the one you are using. A Pilot that only answers on its own computer shows no code, because [other devices can’t reach it](deployment.md).
 - **Get back in when no browser is signed in:** run `pnpm sign-in` in Pilot’s folder for a new link. It needs the same access to the token file as the way below. A service log never gets such a link.
 
 To sign in without a link, use the 256-bit token that Pilot creates in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
@@ -90,7 +90,7 @@ Set `origin` to the HTTPS origin for remote access, such as `https://home.exampl
 
 To recover when you lose access to every passkey, stop Pilot and start it once with `PILOT_PASSKEY_RECOVERY=1 pnpm start` (write `pnpm dev` instead of `pnpm start` if that is how you run Pilot). Open the workspace URL in a signed-out browser and choose **Recover with a code**. Read `data/passkeys/recovery-code` on the host and use it within ten minutes to enroll a new key. Successful recovery ends all existing sessions. Remove lost keys in Settings, then start Pilot normally without the recovery setting. [Recovery under systemd](deployment.md#enable-https-and-sign-in)
 
-Keep `data/passkeys/` private and back it up with the data directory. `data/passkeys/auth.sqlite` holds credential IDs, names, public keys and counters. Browser sessions expire after 12 hours or on restart. To move to a different hostname, stop Pilot, move `data/passkeys/` to a private backup location, update `server.origin` and start Pilot to enroll a new key for that hostname.
+Keep `data/passkeys/` private and back it up with the data directory. `data/passkeys/auth.sqlite` holds credential IDs, names, public keys and counters. Browser sessions expire after 12 hours. To move to a different hostname, stop Pilot, move `data/passkeys/` to a private backup location, update `server.origin` and start Pilot to enroll a new key for that hostname.
 
 ## Connect ChatGPT
 
@@ -738,8 +738,9 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | POST | `/session` | Exchange `{token}`, or the one-time `{code}` of a sign-in link, for a session cookie in token mode |
 | POST | `/session/passkey/options`, `/session/passkey/verify` | Begin sign-in with `{}` and verify a WebAuthn assertion in passkey mode |
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
-| POST | `/session/link` | In token mode, make a sign-in link for another device. Returns `{url}`. It works once, for ten minutes. |
+| POST | `/session/link` | In token mode, make a sign-in link for another device. It works once, for ten minutes. Returns `{url,others}`, where `others` counts the other signed-in browsers. |
 | DELETE | `/session` | End the current session |
+| DELETE | `/session/others` | End every other session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |
 | POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}`, `{"telegram":true}`, `{"mcp":true}`, `{"workspace":true}`, `{"providers":true}` or `{"addons":true}`. Verification returns registration options, removes the key or authorizes one change of the selected kind |
 | POST | `/passkeys/add/verify` | Complete passkey addition for the current session |
@@ -887,7 +888,7 @@ The upstream watch captures the initial view and subsequent changes together. Th
 
 ## Trust boundary
 
-Run Pilot under a dedicated unprivileged user with private local storage. On Unix, an existing data directory must have owner-only permissions (0700). Keep the token file, passkey store, and setup or recovery codes owner-only. Session cookies expire after 12 hours, are host-only, HttpOnly and SameSite=Strict, and carry Secure on the configured HTTPS origin. The host retains up to 32 sessions in memory. Signing out revokes a session. A process restart requires signing in again. To rotate the token in token mode, stop the server, move the old token to a private location, then start Pilot to generate a fresh token.
+Run Pilot under a dedicated unprivileged user with private local storage. On Unix, an existing data directory must have owner-only permissions (0700). Keep the token file, passkey store, and setup or recovery codes owner-only. Session cookies are host-only, HttpOnly and SameSite=Strict, and carry Secure on the configured HTTPS origin. They expire 30 days after the last use in token mode and 12 hours after sign-in in passkey mode. The host keeps up to 32 sessions. `sessions.json` in the data directory holds a digest and the end of each, so a restart signs nobody out, and the file lets nobody in. Signing out revokes a session. To rotate the token in token mode, stop the server, move the old token to a private location, then start Pilot to generate a fresh token. This ends every session too.
 
 All signed-in sessions share one workspace. Passkey mode requires fresh confirmation for key changes, connecting Telegram, [granting MCP access](#mcp-tools), enabling **This machine** and opening an existing folder on it. An in-process extension runs with the OS privileges of the service user. With the Docker project tools enabled, those privileges include the service user's access to the Docker engine, which is root-equivalent on a rootful engine, as [Project tools and shells](#project-tools-and-shells) describes. Enable only trusted extensions at startup and enable only the tools you need. Configure `pilot.workspace` with a dedicated, operator-controlled directory of shareable text files. Keep secret files out of that directory and prevent untrusted local users from changing its layout. The reader rejects traversal, dotfiles and symlink escapes but canonical path checks depend on trusted parent directories. [Skills](using-pilot.md#skills) are instructions for every chat. A command that runs on **This machine** has the rights of the service user, so it can also write one.
 
@@ -899,7 +900,7 @@ Once a chat or any of its delegated tasks uses MCP or searches your other chats,
 
 Your model provider’s search can still open pages. It can send private text without asking, as can Exa searches and read-only MCP tools. In YOLO mode, so can repository clones and commands that reach the network. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive private text. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
 
-Give Pilot a hostname of its own, not just a port of its own. Browsers ignore the port when they send a cookie, so a service on another port of the same hostname can receive Pilot’s session cookie and use it for up to 12 hours. This also applies on `127.0.0.1`, for example to a development server that you open there. [Shared hostnames](deployment.md#enable-https-and-sign-in)
+Give Pilot a hostname of its own, not just a port of its own. Browsers ignore the port when they send a cookie, so a service on another port of the same hostname can receive Pilot’s session cookie and use it until the session ends. This also applies on `127.0.0.1`, for example to a development server that you open there. [Shared hostnames](deployment.md#enable-https-and-sign-in)
 
 ## Quiesced backup and restore
 

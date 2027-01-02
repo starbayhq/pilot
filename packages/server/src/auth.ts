@@ -1,7 +1,9 @@
 import { createHmac, hash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { arr, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
+import { compileRequest } from './request.ts';
 
 export async function loadAccessToken(dataDir: string) {
   const path = join(dataDir, 'access-token');
@@ -23,57 +25,91 @@ const sign = (token: string, made: string) => made + '.' + createHmac('sha256', 
 /** A code that signs in once, for the next ten minutes. Anyone who can read the access token can make one. */
 export const signInCode = (token: string) => sign(token, Date.now().toString(36));
 
-export const sessionSeconds = 12 * 60 * 60;
+/** A passkey is quick to use again. Without one, a new sign-in takes the computer that Pilot runs on. */
+export const sessionSeconds = { token: 30 * 24 * 60 * 60, passkey: 12 * 60 * 60 };
+const renewSeconds = 24 * 60 * 60, longestTimerMs = 2 ** 31 - 1;
 export const cookieName = 'pilot_session';
 export const tokenDigest = (value: string) => hash('sha256', value, 'buffer');
 
-export type KeptSession = { id: string; expires: number; credential?: string };
-const keptPath = (dataDir: string) => join(dataDir, 'session-after-update');
-/** An update from Settings restarts Pilot. Whoever started it stays signed in, if Pilot is back within five minutes. */
-export const keepSession = (dataDir: string, session: KeptSession) =>
-  replacePrivateFile(keptPath(dataDir), JSON.stringify({ ...session, until: Date.now() + 5 * 60 * 1000 }));
-export async function takeKeptSession(dataDir: string): Promise<KeptSession | undefined> {
-  const text = await readPrivateFile(keptPath(dataDir), 1024).catch(error => { if (error.code !== 'ENOENT') throw error; });
-  if (!text) return;
-  await rm(keptPath(dataDir));
-  const { until, ...session } = JSON.parse(text);
-  if (Date.now() < until) return session;
+/** The ID is a digest, so the file lets nobody in. */
+type SavedSession = { id: string; expires: number; credential?: string };
+export type SessionStore = { saved: SavedSession[]; save(sessions: SavedSession[]): Promise<void> };
+const savedSessions = compileRequest(arr(obj({ id: str(), expires: num(), credential: opt(str()) }), { maxItems: 32 }));
+
+/** Who is signed in, across restarts. */
+export async function openSessionStore(dataDir: string): Promise<SessionStore> {
+  const path = join(dataDir, 'sessions.json');
+  const failed = (event: string) => (error: NodeJS.ErrnoException) => console.error(JSON.stringify({ event, reason: error.code ?? error.message }));
+  const saved = await readPrivateFile(path, 64 * 1024).then(text => {
+    const sessions: unknown = JSON.parse(text);
+    if (savedSessions.check(sessions)) return sessions;
+    throw new Error('Unexpected contents.');
+  }).catch(error => {
+    if (error.code !== 'ENOENT') failed('sessions_unreadable')(error);
+    return []; // Everyone signs in again, which replaces the file.
+  });
+  let writing = Promise.resolve();
+  return { saved, save: sessions => writing = writing.then(() => replacePrivateFile(path, JSON.stringify(sessions))).then(() => {}, failed('sessions_not_saved')) };
 }
 
-export function sessions(accessToken?: string, kept?: KeptSession) {
+/** Another secret, such as a new access token, ends all sessions. */
+export function sessions({ accessToken, secret = accessToken!, seconds, store, known = () => true }: {
+  accessToken?: string; secret?: string | Uint8Array; seconds: number; store?: SessionStore;
+  /** Whether a key can still sign in. Pilot could have stopped between its removal and the end of its sessions. */
+  known?: (credential?: string) => boolean;
+}) {
   const valid = new Map<string, {
-    controller: AbortController; expires: number; timer: NodeJS.Timeout; credential?: string
+    controller: AbortController; expires: number; timer?: NodeJS.Timeout; credential?: string
   }>();
   const key = accessToken === undefined ? undefined : tokenDigest(accessToken);
   const same = (a: Buffer, value: string) => timingSafeEqual(a, tokenDigest(value));
+  const digest = (id: string) => createHmac('sha256', secret).update('session ' + id).digest('base64url');
   // Codes from before this start could have been used already. Nothing remembers that.
   const started = Date.now(), used = new Map<string, number>();
+  let saving = Promise.resolve();
 
-  function end(id?: string) {
-    if (!id) return;
-    const value = valid.get(id);
-    if (!value) return;
-    valid.delete(id);
-    clearTimeout(value.timer);
-    value.controller.abort();
+  function save() {
+    if (store) saving = store.save([...valid].map(([id, { expires, credential }]) => ({ id, expires, credential })));
   }
+  function drop(ids: Iterable<string>) {
+    let ended = 0;
+    for (const id of ids) {
+      const value = valid.get(id);
+      if (!value) continue;
+      valid.delete(id);
+      clearTimeout(value.timer);
+      value.controller.abort();
+      ended++;
+    }
+    if (ended) save();
+  }
+  const end = (id?: string) => { if (id) drop([digest(id)]); };
+
+  /** A timer can't wait for more than 24 days at once. */
+  function watch(id: string) {
+    const value = valid.get(id)!;
+    clearTimeout(value.timer);
+    const left = value.expires - Date.now();
+    value.timer = setTimeout(() => value.expires > Date.now() ? watch(id) : drop([id]), Math.min(left, longestTimerMs)).unref();
+  }
+  function add({ id, expires, credential }: SavedSession) {
+    valid.set(id, { controller: new AbortController(), expires, credential });
+    watch(id);
+  }
+  for (const session of store?.saved ?? []) if (session.expires > Date.now() && known(session.credential)) add(session);
 
   function signal(id?: string) {
-    const value = id ? valid.get(id) : undefined;
+    const value = id ? valid.get(digest(id)) : undefined;
     if (value && value.expires > Date.now()) return value.controller.signal;
     end(id);
   }
 
-  function add({ id, expires, credential }: KeptSession) {
-    valid.set(id, { controller: new AbortController(), expires, timer: setTimeout(() => end(id), expires - Date.now()).unref(), credential });
-  }
-  if (kept) add(kept);
-
   function issue(credential?: string) {
     // A single-user host retains at most 32 browser sessions.
-    if (valid.size >= 32) end(valid.keys().next().value);
+    if (valid.size >= 32) drop([valid.keys().next().value!]);
     const id = randomBytes(32).toString('base64url');
-    add({ id, expires: Date.now() + sessionSeconds * 1000, credential });
+    add({ id: digest(id), expires: Date.now() + seconds * 1000, credential });
+    save();
     return id;
   }
 
@@ -91,15 +127,21 @@ export function sessions(accessToken?: string, kept?: KeptSession) {
       return issue();
     },
     revoke(credential?: string) {
-      for (const [id, value] of valid) {
-        if (credential === undefined || credential === value.credential) end(id);
-      }
+      drop([...valid].filter(([, value]) => credential === undefined || credential === value.credential).map(([id]) => id));
     },
-    /** What another start needs to take this session over. */
-    keep(id: string): KeptSession | undefined {
-      const value = valid.get(id);
-      return value && { id, expires: value.expires, credential: value.credential };
+    /** Move the end of a session that is in use, once a day. Returns whether the browser needs a new cookie. */
+    renew(id?: string) {
+      const value = id ? valid.get(digest(id)) : undefined, now = Date.now();
+      if (!value || seconds <= renewSeconds || value.expires > now + (seconds - renewSeconds) * 1000) return false;
+      value.expires = now + seconds * 1000;
+      watch(digest(id!));
+      save();
+      return true;
     },
+    others: (id: string) => valid.size - Number(valid.has(digest(id))),
+    endOthers(id: string) { const own = digest(id); drop([...valid.keys()].filter(id => id !== own)); },
+    /** Settles once the file holds the last change. */
+    saved: () => saving,
     issue, signal, end
   };
 }

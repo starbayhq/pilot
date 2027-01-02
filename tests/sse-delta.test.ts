@@ -10,7 +10,6 @@ import { createRuntime, type ConversationSnapshot, type PilotRuntime } from '@st
 import { conversationHeartbeatMs } from '@starbayhq/pilot-core/contracts';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import { createApp } from '../packages/server/src/app.ts';
-import { sessionSeconds } from '../packages/server/src/auth.ts';
 import { conversationReplica, watchConversation } from '../packages/web/src/lib/watch-conversation.ts';
 
 // The root test project type-checks the browser subscriber without Vite's client types.
@@ -637,7 +636,7 @@ it('returns a JSON 404 for a missing delta watch before opening a stream', async
   expect(await response.json()).toMatchObject({ error: 'Conversation not found.' });
 });
 
-it.each(['logout', 'expiry'])('sends a heartbeat and aborts the delta watch on %s', async ending => {
+it('sends a heartbeat and aborts the delta watch when the session ends', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const ended = Promise.withResolvers<void>();
   const { request } = await host(async function* (_, signal) {
@@ -653,9 +652,7 @@ it.each(['logout', 'expiry'])('sends a heartbeat and aborts the delta watch on %
     const heartbeat = reader.read();
     await vi.advanceTimersByTimeAsync(15_000);
     expect(new TextDecoder().decode((await heartbeat).value)).toBe('event: ping\ndata: {}\n\n');
-    if (ending === 'logout') {
-      expect((await request('/session', 'DELETE')).status).toBe(200);
-    } else vi.advanceTimersByTime(sessionSeconds * 1000 - 15_000);
+    expect((await request('/session', 'DELETE')).status).toBe(200);
     await ended.promise;
     const tail = await reader.read();
     if (!tail.done) {

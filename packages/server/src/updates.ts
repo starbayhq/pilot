@@ -6,7 +6,6 @@ import { text } from 'node:stream/consumers';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import { obj, str } from '@earendil-works/pi-schema';
 import type { Context, Hono } from 'hono';
-import type { KeptSession } from './auth.ts';
 import { body, compileRequest } from './request.ts';
 
 const releases = 'https://github.com/starbayhq/pilot/releases';
@@ -57,10 +56,10 @@ export type Updates = {
   /** The installer's folder. Without it, this copy was built from its source. */
   home?: string;
   /** End Pilot so that it starts again with the new version. Works only in the background. */
-  restart?: (session?: KeptSession) => Promise<void>;
+  restart?: () => void;
   url?: string;
 };
-export function mountUpdates(api: Hono, { version: current, home, restart, url }: Updates, session: (c: Context) => AbortSignal, keep: (c: Context) => KeptSession | undefined) {
+export function mountUpdates(api: Hono, { version: current, home, restart, url }: Updates, session: (c: Context) => AbortSignal) {
   let running = false;
   api.get('/updates', async c => {
     const version = await newestVersion(AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(10_000)]), url);
@@ -73,7 +72,7 @@ export function mountUpdates(api: Hono, { version: current, home, restart, url }
     if (running) throw new RuntimeError(409, 'An update is running already.');
     running = true;
     try { await install(home, version, url); } finally { running = false; }
-    await restart?.(keep(c));
+    restart?.();
     return c.json({ restarting: !!restart });
   });
 }
