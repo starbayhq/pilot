@@ -7,6 +7,10 @@ import type { PanelComponent, UiComponent, UiContext, UiExtension, UiPassage } f
 
 /** `source` is “Pilot” for one that comes with Pilot. */
 export type Addon = { id: string; name: string; description: string; source: string; on: boolean; version?: string; web?: true;
+  /** It turns something on and off that Pilot has built in for the model. */
+  feature?: true;
+  /** About how many tokens its tools add to each request. */
+  tokens?: number;
   themes?: Theme[]; error?: string };
 
 /** What an add-on's page part gets. It has no access to Svelte, so a change reaches it through `update`. */

@@ -702,7 +702,7 @@ The owner’s assistant name lives in `workspace-settings.json`. When set, it go
 
 ### Host extensions
 
-[The built-in catalog](../packages/server/src/builtins.ts) determines the defaults, reserved names and four core runtime flags. [Configuration](../packages/server/src/config.ts) sets each flag explicitly, including `false` when its extension is disabled. Core still runs saved routines and delegated tasks and serves saved artifacts. Disabling `pilot.routines` removes the model’s routine tools while the editor and HTTP routes remain available.
+[The built-in catalog](../packages/server/src/builtins.ts) determines the defaults, reserved names and four core runtime flags. [Configuration](../packages/server/src/config.ts) sets each flag explicitly, including `false` when its extension is disabled. An entry with `addon` has a folder of that name in [addons](../addons) and a switch in Settings. [The host](../packages/server/src/host.ts) passes the switch on as the extension’s `available()`, or as a function in place of the flag. Core reads it for each message, and before a routine starts. An alarm that comes due while routines are off sleeps and looks again every 15 seconds. Questions that wait for an answer, running delegated tasks and saved artifacts stay usable. `GET /extensions` leaves out what is off, and the page hides its controls for routines.
 
 While holding the store lock, [the host](../packages/server/src/host.ts) loads custom modules through the [module loader](../packages/server/src/extensions.ts), and then the add-ons. It calls each enabled `open` in catalog order through the host project reader. Next it loads the workspace tools as a group, then the entries marked `afterLocations` (the workspace reader and Code Mode), then saved MCP tools. Core appends hosted search last. The workspace group also supplies Settings when both project tools are disabled.
 
@@ -808,7 +808,7 @@ The web client creates the frame only when the user opens a preview, with the sa
 
 ### Parallel delegation
 
-The `pilot.delegate` extension offers `delegate`, `delegation_status`, `wait_delegate`, `continue_delegate`, and `cancel_delegate`. It is enabled by default and can be disabled through the host extension list. Children cannot delegate again. Calls can start independent research, writing, or coding assignments without requiring a workspace.
+The `pilot.delegate` extension offers `delegate`, `delegation_status`, `wait_delegate`, `continue_delegate`, and `cancel_delegate`. The owner can turn it off. Children cannot delegate again. Calls can start independent research, writing, or coding assignments without requiring a workspace.
 
 `delegate({task})` creates a durable supervisor owned by the parent conversation and a child owned by the supervisor, then returns its ID immediately. A retry of the same tool invocation reuses that task. Cancellation records a marker and wakes its durable supervisor in the same commit, so a restart cannot lose an acknowledged cancellation. The child receives its assignment, inherits the parent’s model, thinking level, workspace binding and applicable approval mode, and has its own deadline and turn budget. It cannot schedule routines or ask the user questions. Multiple children can run concurrently within the configured limits. Workspaces are shared, so callers must avoid conflicting edits. [Implementation](../packages/core/src/workers.ts)
 

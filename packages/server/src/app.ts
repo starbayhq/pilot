@@ -22,6 +22,7 @@ import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
 import { termLlmServers } from './term-llm.ts';
+import { builtins } from './builtins.ts';
 import { addonsExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
@@ -309,7 +310,10 @@ export function createApp(options: {
   const enabledExtensions = options.enabledExtensions ?? Array.from(options.extensionRoutes?.keys() ?? []);
   api.get('/extensions', c => {
     const unavailable = runtime.unavailableWorkspaceExtensions;
-    const enabled = new Set(enabledExtensions.filter(name => !unavailable?.includes(name)));
+    const enabled = new Set(enabledExtensions.filter(name => {
+      const addon = builtins.find(builtin => builtin.name === name)?.addon;
+      return !unavailable?.includes(name) && (!addon || !options.addons || options.addons.on(addon));
+    }));
     for (const name of mcp?.enabled() ?? []) enabled.add(name);
     return c.json([...enabled]);
   });

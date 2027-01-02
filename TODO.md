@@ -26,7 +26,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Make Telegram an add-on.** You connect your bot and choose a channel for routines under its switch, without a configuration file. Any add-on can now be a [messenger](docs/add-ons.md#a-messenger), such as one for Slack or ntfy. [Guide](docs/server.md#connect-telegram)
 
-- [ ] **Then routines.**
+- [x] **Turn off what you don’t use.** Routines, delegated tasks, questions, plans, skills, web search, previews, computer health and the search of other chats each have a switch in Settings, which shows how many tokens their tools take. They stay built in, because Pilot saves their state together with the chat. [Guide](docs/add-ons.md#choose-what-the-model-can-do)
 
 - [ ] **Remove `extensions.modules`.** Add-ons have to supply models first.
 

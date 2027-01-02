@@ -61,6 +61,7 @@
     }
     addons = await api<Addon[]>(path, method, data);
     void extensions.loadAddons();
+    void extensions.refresh();
     return true;
   }
   const add = ({ id, name, version, replaces }: Found) => run(async () => {
@@ -165,10 +166,9 @@
   {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
 </section>
 
-<section aria-labelledby="included-title">
-  <h3 id="included-title">Included with Pilot</h3>
-  {#each addons?.filter(isOwn) as addon (addon.id)}
-    {const { id, name, description, on, error } = $derived(addon)}
+{#snippet included(addons: Addon[] | undefined)}
+  {#each addons as addon (addon.id)}
+    {const { id, name, description, on, error, tokens } = $derived(addon)}
     <label class="option">
       <input id={'own-' + id} type="checkbox" checked={on} disabled={busy || !canChange} aria-labelledby={`own-${id}-name`} aria-describedby={`own-${id}-description`} onchange={event => turnOwn(addon, event.currentTarget)}>
       <span>
@@ -176,9 +176,21 @@
         <span id={`own-${id}-description`}>{description}</span>
         {#if error}<span class="error">It could not load. {error}</span>{/if}
       </span>
+      {#if tokens}<small>About {tokens} tokens</small>{/if}
     </label>
     {@render settings(addon)}
   {/each}
+{/snippet}
+
+<section aria-labelledby="included-title">
+  <h3 id="included-title">Included with Pilot</h3>
+  {@render included(addons?.filter(addon => isOwn(addon) && !addon.feature))}
+</section>
+
+<section aria-labelledby="features-title">
+  <h3 id="features-title">What the model can do</h3>
+  <p>Each brings tools that the model reads with every message. Turn off what you don’t use.</p>
+  {@render included(addons?.filter(addon => addon.feature))}
   {#if extensions.registry.errors.length}
     <details><summary>Errors in this page ({extensions.registry.errors.length})</summary>
       <ul>{#each extensions.registry.errors as message}<li>{message}</li>{/each}</ul>
@@ -230,6 +242,7 @@
   .option input { flex:none; width:1rem; height:1rem; margin:0; padding:0; accent-color:var(--pilot-accent); }
   .option span span { display:block; margin-top:.15rem; color:var(--muted); font-size:.78rem; line-height:1.45; text-wrap:pretty; }
   .option .error { color:var(--danger); }
+  .option small { flex:none; margin-left:auto; color:var(--muted); font-size:.72rem; }
   .remove { color:var(--danger); }
   @media (pointer:coarse) { input { font-size:1rem; } }
 </style>

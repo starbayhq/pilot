@@ -303,8 +303,8 @@
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
     { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: () => openDetails('/ask') },
-    { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
-    { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
+    { label: 'Manage routines', command: '/routines', get available() { return routinesEnabled && !!selectedRow; }, run: () => { panel = 'routines'; } },
+    { label: 'Schedule message', command: '/schedule', get available() { return routinesEnabled && hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated; }, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
     { label: 'Add an MCP server', get available() { return mcpEnabled; }, run: () => { panel = 'mcp-add'; } },
     { label: 'Make an add-on', command: '/add-on', get available() { return addonsEnabled && uiContext.canEditDraft; },
@@ -375,6 +375,7 @@
   });
   const sideView = $derived([wantedView, '/tasks', hasFiles || !changesUrl ? '/files' : '', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
+  const routinesEnabled = $derived(extensions.host?.includes('pilot.routines') ?? true);
   const addonsEnabled = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
   const commands = $derived([...uiRegistry.commands, ...defaultCommands.filter(({ command }) => !uiRegistry.commands.some(entry => entry.command === command))]);
   let actions: Action[] = $derived([...builtInActions, ...commands.map(entry => ({
@@ -690,7 +691,7 @@
 
 {#snippet info()}
   {#await loadSessionDetails() then SessionDetails}
-    <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
+    <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')} {routinesEnabled}
       managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
       manage={id => { managedRoutine = id; panel = 'routines'; }}
       open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>
@@ -809,7 +810,7 @@
     {/if}
     {#if drawer}<button class="scrim" aria-hidden="true" tabindex="-1" onclick={() => setDrawer(false)}></button>{/if}
     <Sidebar bind:this={sidebar} {workspace} {drawer} hidden={saved.listHidden} {shortcut} {shellWidth} documentVisible={visibility === 'visible'}
-      {newChat} {choose} {openChatRoutines}
+      {newChat} {choose} openChatRoutines={routinesEnabled ? openChatRoutines : undefined}
       close={() => setDrawer(false)} resize={width => { sidebarWidth = width; }}
       openPanel={name => panel = name}>
       <ExtensionSlot extensions={uiRegistry.sidebar} context={uiContext} />

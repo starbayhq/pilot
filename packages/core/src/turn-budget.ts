@@ -237,7 +237,7 @@ function repeatedRounds(messages: readonly Message[]) {
 /** What the top folder of a project tells an agent: `AGENTS.md` or `CLAUDE.md`, and a list of its skills. */
 export type ProjectRules = { rules?: string; skills?: string; /** The file with the rules is there, but not usable. */ unreadable?: true };
 
-export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
+export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [],
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
   projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<ProjectRules | undefined>,
   describeProject?: (pin: WorkspacePin) => string,
@@ -337,7 +337,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const earlier = run?.taskId === api.taskId ? await earlierInstructions(tx, id, run, chat) : undefined;
           keepSteers(chat, steer => !run?.inputs.includes(steer.id));
           const limit = earlier && model ? api.models.getModel(model.provider, model.modelId)?.contextWindow : undefined;
-          const questions = questionsEnabled && run?.taskId === api.taskId && canAsk(chat, run);
+          const questions = run?.taskId === api.taskId && canAsk(chat, run);
           return { earlier, limit, available, questions, input: run?.inputs.at(-1), modelId: model && `${model.provider}/${model.modelId}`, thinkingLevel };
         }, ctx);
         const request = messages.slice();

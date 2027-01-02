@@ -106,6 +106,8 @@ The checks in the format prevent accidents, such as two tools with one name. The
 
 Chats, models, projects, approvals, files, search and the add-on loader. Everything else is a candidate to become an add-on. A new feature starts as one unless it can’t work outside the base.
 
+Routines, delegated tasks and questions can’t. Pilot has to save “this prompt was sent” in the same step as the prompt itself, or a crash at the wrong moment loses or repeats it. They and six smaller features stay built in, and each has an `addon.json` with `"builtIn": true`. That gives them the same switch as an add-on. The owner gets a small Pilot by turning off what they don’t use, without a second copy of the code that keeps chats consistent.
+
 ## Left out
 
 - **Model providers.** Pilot reads them once at the start. An add-on that supplies one is refused with an explanation.
@@ -123,7 +125,7 @@ Chats, models, projects, approvals, files, search and the add-on loader. Everyth
 4. Adding from **Settings**, and “make me an add-on that…” in a chat, with the same question before anything runs.
 5. Logbook, which proves settings, an MCP server with its own approval rules, and links in **Files**.
 6. Eclipse and the prompt starters, and with them the end of page extensions that had to be built into Pilot. Eclipse uses Pilot’s own components, so its page part is still compiled with Pilot, as is that of Notes.
-7. Discourse, routines and Telegram.
+7. Discourse and Telegram, and a switch for each feature that stays built in, such as routines.
 8. Remove `extensions.modules`, which add-ons replace.
 
 ## Acceptance

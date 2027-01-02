@@ -27,6 +27,7 @@ async function open() {
   const directory = await mkdtemp(join(tmpdir(), 'pilot-routine-tools-'));
   let harness!: Harness;
   const routines = createRoutines({
+    enabled: () => true,
     writable: async id => (await harness.conversation(Number(id) as ConversationId, context))!,
     exclusive: fn => fn(), checkModel() {}, prepare: () => null
   });

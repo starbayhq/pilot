@@ -11,7 +11,7 @@ import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
 import { loadAccessToken, openSessionStore } from './auth.ts';
 import { commandName, installedHome, sourceBuild } from './build.ts';
-import { builtins } from './builtins.ts';
+import { builtins, type RuntimeFlag } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { mcpSettingsName } from './extension-names.ts';
@@ -61,7 +61,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const modules = await loadExtensionModules(config.extensionModules, data);
       const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
-      const addons = await openAddons(data, extensionRoutes, messengers);
+      const addons = await openAddons(data, extensionRoutes, messengers, config.enabledExtensions);
       resources.defer(addons.close);
       addOns = addons;
       const extensions = [...chatExtensions(modules), ...addons.extensions()];
@@ -72,15 +72,20 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
         return project.workspaceApproval;
       }
       let workspaceApproval, routineServiceCheck, skillNames: (() => string[]) | undefined;
-      for (const { name, open, afterLocations } of builtins) {
-        if (!open || !config.enabledExtensions.includes(name)) continue;
+      const flags: Partial<Record<RuntimeFlag, () => boolean>> = {};
+      for (const { name, addon, flag, open, afterLocations } of builtins) {
+        if (!config.enabledExtensions.includes(name)) continue;
+        const on = () => !addon || addons.on(addon);
+        if (flag) flags[flag] = on;
+        if (!open) continue;
         if (afterLocations) workspaceApproval ??= await openLocations();
         const feature = await open(context);
         if (feature.close) resources.defer(feature.close);
         if (feature.fetch) extensionRoutes.set(name, feature.fetch);
         routineServiceCheck ??= feature.routineServiceCheck;
         skillNames ??= feature.skillNames;
-        extensions.push(feature.extension);
+        const { available } = feature.extension;
+        extensions.push({ ...feature.extension, available: () => on() && (available?.() ?? true) });
       }
       workspaceApproval ??= await openLocations();
       mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName), configFiles, addons.mcp);
@@ -92,11 +97,11 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const port = createServer().listen(config.port, config.host);
       await once(port, 'listening');
       port.close();
-      return { agent, extensions, modelProviders, workspaceApproval, routineServiceCheck };
+      return { agent, extensions, modelProviders, workspaceApproval, routineServiceCheck, ...flags };
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
-    addOns?.start(runtime.installExtension, mcp);
+    addOns?.start(runtime, mcp);
     void mcp?.start(runtime.installExtension);
     let stop = () => {};
     // The service manager starts Pilot again after an error, and then runs the newest version.

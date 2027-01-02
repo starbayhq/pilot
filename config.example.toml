@@ -54,10 +54,10 @@ max_concurrent_runs = 2
 [extensions]
 # Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search,
 # MCP servers in Settings (pilot.mcp), add-ons from a chat or Settings (pilot.add-ons), coding and Bash.
-# Settings → Add-ons turns Pilot’s own add-ons on and off, such as Notes.
+# Settings → Add-ons turns most of them on and off while Pilot runs, and also Pilot’s own add-ons, such as Notes.
 # Use add to keep current and future defaults. Codemode combines and filters diagnostics.
 # add = ["codemode"]
-# Explicitly opt out of a default capability.
+# Leave out a default for good. Settings then has no switch for it.
 # disabled = ["pilot.system-diagnostics"]
 # For a strict allowlist, use enabled instead of add/disabled. It replaces all
 # defaults, including future ones; enabled = [] disables every host extension.

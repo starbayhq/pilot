@@ -98,7 +98,7 @@ async function open(data: string, servers: McpServer[] = []) {
   const routes = new Map<string, ExtensionFetch>();
   const addons = await openAddons(data, routes);
   const mcp = await loadMcpExtensions(data, servers, [], undefined, true, undefined, addons.mcp);
-  addons.start(() => {}, mcp);
+  addons.start({ installExtension() {}, toolTokens: () => 0 }, mcp);
   const folders = async (remove?: string) => {
     const query = remove === undefined ? '/status' : '/folders?folder=' + encodeURIComponent(remove);
     return (await (await routes.get('addon.logbook')!(new Request('https://pilot.example' + query, { method: remove === undefined ? 'GET' : 'DELETE' }), query.split('?')[0]!)).json()).folders;

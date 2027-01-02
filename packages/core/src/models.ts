@@ -83,13 +83,16 @@ interface HostProvider {
   mayRequireApproval?: boolean;
 }
 
+/** Whether Pilot has a feature. A function lets the owner turn it on and off while Pilot runs. Chats follow with their next message. */
+export type FeatureSwitch = boolean | (() => boolean);
+export const featureOn = (value: FeatureSwitch = true) => typeof value === 'function' ? value : () => value;
 export interface ModelRegistryOptions {
   dataDir: string;
   apiModels?: readonly string[];
   modelProviders?: readonly HostProvider[];
   openaiModel?: string;
   deepseekModel?: string;
-  hostedSearchEnabled?: boolean;
+  hostedSearchEnabled?: FeatureSwitch;
   mockResponse?: FauxResponseFactory;
 }
 

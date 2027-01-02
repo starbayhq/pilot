@@ -15,7 +15,7 @@
 
 Pilot has one configurable agent. Edit the plain Markdown file `agents/chat.md`, or set `[agent] instructions` to another file. Instructions load at startup. Host configuration selects enabled tools and model defaults; chats keep their selected model and thinking level. [Bundled instructions](../agents/chat.md)
 
-Delegation is enabled by default through `pilot.delegate`. If you set `extensions.enabled`, include it there. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit the model, thinking level, web access and workspace. They cannot delegate, schedule routines or ask the owner questions. [Parallel delegation](server.md#parallel-delegation)
+Delegation is on by default, and [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit the model, thinking level, web access and workspace. They cannot delegate, schedule routines or ask the owner questions. [Parallel delegation](server.md#parallel-delegation)
 
 Start with the [clock module](../examples/tools/clock.mjs) and [host setup and approvals](server.md#custom-tool-extensions). The optional `namespace` describes a module’s tools in Code Mode.
 

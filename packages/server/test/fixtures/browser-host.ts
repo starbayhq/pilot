@@ -23,11 +23,12 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
     const shutdown = new AbortController();
     const messengers = createMessengers(id => origin + base + 'chats/' + id);
     const extensionRoutes = new Map<string, ExtensionFetch>();
-    const addons = withAddons && await openAddons(dataDir, extensionRoutes, messengers);
+    const addons = withAddons && await openAddons(dataDir, extensionRoutes, messengers, ['pilot.routines']);
     const mcp = !addons ? undefined : await loadMcpExtensions(dataDir, [], [], undefined, true, undefined, addons.mcp);
-    const runtime = await createRuntime({ ownerNotifier: messengers.owner, directMessenger: messengers.direct, routineNotifier: messengers.routines, ...options, dataDir },
+    const runtime = await createRuntime({ ownerNotifier: messengers.owner, directMessenger: messengers.direct, routineNotifier: messengers.routines,
+      routinesEnabled: () => !addons || addons.on('routines'), ...options, dataDir },
       addons && (async () => ({ agent: { model: 'faux/faux-1', instructions: '' }, extensions: [createAddonTools(dataDir, addons)] })));
-    addons?.start(runtime.installExtension, mcp);
+    addons?.start(runtime, mcp);
     void mcp?.start(runtime.installExtension);
     const server = createServer();
     try {
@@ -36,7 +37,7 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
       origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
       const token = 'browser-fixture-token';
       const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, shutdown: shutdown.signal,
-        ...addons && { addons, extensionRoutes, mcp, enabledExtensions: ['pilot.add-ons', 'pilot.mcp'] } });
+        enabledExtensions: ['pilot.routines', ...addons ? ['pilot.add-ons', 'pilot.mcp'] : []], ...addons && { addons, extensionRoutes, mcp } });
       server.on('request', getRequestListener(app.fetch));
       messengers.start(runtime, app.uploads);
       await use({ url: origin + base, token });

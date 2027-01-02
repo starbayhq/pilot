@@ -37,7 +37,7 @@ type Due = { key: string; chat: ConversationId; alert: OwnerAlert; question?: En
  * chats themselves, so nothing gets lost while Pilot restarts, the service is down or nobody is connected. After a crash
  * or a lost answer from the service, the same message can go out twice.
  */
-export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questionsEnabled: boolean, { clock, commit, approvals }: {
+export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, commit, approvals }: {
   clock: { now(): number; setTimer(callback: () => unknown, delayMs: number): () => void };
   commit: <T>(change: (tx: Tx) => Promise<T>) => Promise<T>;
   approvals: (tx: Tx) => Promise<WaitingApproval[]>;
@@ -82,7 +82,7 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questions
     for (const key of failed.keys()) if (!open.has(key)) failed.delete(key);
     const titled = async (chat: ConversationId) => ({ conversationId: String(chat), title: (await tx.doc(Chat, chat)).title, entry: await firstUnseen(tx, chat) });
     for (const { chat, key, since, ...call } of waiting) {
-      if (since + alertDelayMs > now || told.has(key) || !ready(key) || (!questionsEnabled && 'question' in call)) continue;
+      if (since + alertDelayMs > now || told.has(key) || !ready(key)) continue;
       return 'question' in call ? { key, chat, alert: await titled(chat), question: call.question } : { key, chat, alert: { ...await titled(chat), ...call } };
     }
     for (const { id: chat, key, since, answers, ...result } of results) {

@@ -55,9 +55,6 @@ it('lists the chats whose question is still open, also after a restart', async (
   await runtime.close();
   runtime = await open({ dataDir: roots[0] });
   expect(await asking()).toEqual([waiting]);
-  await runtime.close();
-  runtime = await open({ dataDir: roots[0], questionsEnabled: false });
-  expect(await asking()).toEqual([]);
 });
 
 it('refuses questions until the last follow-up without changing the tools, and refuses a follow-up once the tool has asked', async () => {

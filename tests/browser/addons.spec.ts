@@ -164,6 +164,16 @@ test('turns on an add-on that comes with Pilot in Settings, without a reload', a
     }
     await turn(true);
     await turn(false);
+
+    // A part that is built into Pilot has the same switch.
+    const routines = page.getByRole('button', { name: 'All routines' });
+    await expect(routines).toBeVisible();
+    await message.fill('/settings');
+    await message.press('Enter');
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
+    await page.getByRole('region', { name: 'What the model can do' }).getByRole('checkbox', { name: 'Routines' }).uncheck();
+    await page.keyboard.press('Escape');
+    await expect(routines).toBeHidden();
   });
 });
 

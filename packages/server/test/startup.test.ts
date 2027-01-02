@@ -31,7 +31,7 @@ vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async 
   extensions: [{ name: 'pilot.bash' }], workspaceApproval: { scope: 'workspace-locations', extensions: ['pilot.bash'] }
 }) }));
 vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => ({ extensions: () => [{ name: 'mcp.docs' }], close() {}, start() {} }) }));
-vi.mock('../src/addons.ts', () => ({ openAddons: async () => ({ extensions: () => [{ name: 'addon.goal' }], skills: () => [], close() {}, start() {} }) }));
+vi.mock('../src/addons.ts', () => ({ openAddons: async () => ({ on: (id: string) => id !== 'computer-health', extensions: () => [{ name: 'addon.goal' }], skills: () => [], close() {}, start() {} }) }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 const address = { origin: 'http://127.0.0.1:1969', localOrigin: 'http://127.0.0.1:1969' };
@@ -132,6 +132,9 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
   createRuntime.mockImplementation(async (_options, load) => {
     const { extensions, routineServiceCheck } = await load();
     expect(extensions.map((ext: HostExtension) => ext.name)).toEqual(order);
+    // Chats go without the one that the owner has turned off.
+    const on = (name: string) => extensions.find((ext: HostExtension) => ext.name === name).available();
+    expect([on('pilot.system-diagnostics'), on('pilot.web-artifacts')]).toEqual([false, true]);
     expect(!!routineServiceCheck).toBe(['linux', 'darwin'].includes(process.platform));
     return { close };
   });

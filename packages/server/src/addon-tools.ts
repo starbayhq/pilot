@@ -35,7 +35,7 @@ async function checkSyntax(path: string, code: string, signal?: AbortSignal) {
 async function changed(dataDir: string, { id, name, description, base, files }: Static<typeof change>) {
   const current = (await currentAddons(dataDir))[id];
   if (current?.source === ownSource && (await readAddonFolder(current.dir)).builtIn) {
-    throw new Error(`The part of ${id} for the page is built into Pilot, and a copy of the add-on would lose it. Make one with another ID instead.`);
+    throw new Error(`Part of ${id} is built into Pilot, and a copy of the add-on would lose it. Make one with another ID instead.`);
   }
   if (base !== undefined && !/^[0-9a-f]{16}$/.test(base)) throw new Error('Use the version that read_addon shows as base.');
   const before = base === undefined ? undefined : await readAddonFolder(current?.version === base ? current.dir : addonDir(dataDir, id, base)).catch(() => {

@@ -176,18 +176,36 @@ it('rejects invalid schedules and keeps routine tools scoped to the calling chat
   expect(await runtime.routines.list(owner.id)).toEqual([saved]);
 });
 
-it('revokes routine tools in saved chats when disabled while retaining UI scheduling', async () => {
-  let runtime = await open();
+it('has no routine tools and starts no routine while the owner has routines off, and catches up after', async () => {
+  const start = Date.parse('2027-01-01T06:59Z');
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+  let on = true;
+  const offered: boolean[] = [];
+  const options: Partial<RuntimeOptions> = { routinesEnabled: () => on, mockResponse: ctx => {
+    offered.push(getCurrentTools(ctx.messages).some(tool => routineToolNames.includes(tool.name)));
+    return fauxAssistantMessage('Done.');
+  } };
+  let runtime = await open(options);
   const { id } = await runtime.create();
+  await runtime.routines.create(id, { ...morningRoutine, schedule: { kind: 'once', localTime: '2027-01-01T07:00', timezone: 'UTC' } });
   await runtime.close();
-  runtime = await open({ dataDir: roots[0], routinesEnabled: false, mockResponse: ctx => {
-    expect(getCurrentTools(ctx.messages).some(tool => routineToolNames.includes(tool.name))).toBe(false);
-    return lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Unavailable.')
-      : fauxAssistantMessage(fauxToolCall('create_routine', morningRoutine), { stopReason: 'toolUse' });
-  } });
-  expect(await routineCall(runtime, id, 'create_routine', morningRoutine)).toMatchObject({ failed: true });
-  expect(await runtime.routines.list(id)).toEqual([]);
-  expect(await runtime.routines.create(id, morningRoutine)).toMatchObject({ ...morningRoutine, state: 'active' });
+
+  on = false;
+  clock.mockReturnValue(start + 120_000);
+  runtime = await open({ ...options, dataDir: roots[0] });
+  const other = await runtime.create();
+  await runtime.submit(other.id, 'Hello', 'one');
+  await settled(runtime, other.id);
+  expect(await runtime.routines.list(id)).toMatchObject([{ state: 'active', lastRun: null }]);
+  on = true;
+  await runtime.submit(other.id, 'Hello again', 'two');
+  await settled(runtime, other.id);
+  expect(offered).toEqual([false, true]);
+  await runtime.close();
+
+  clock.mockReturnValue(start + 180_000);
+  runtime = await open({ ...options, dataDir: roots[0] });
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ state: 'finished', lastRun: { status: 'completed' } }]));
 });
 
 it('checks a service without a model until its state changes and remembers each change across restart', async () => {
@@ -323,7 +341,7 @@ it('tells the model when a delayed report was due, and when the owner chose Run 
   await runtime.close();
   clock.mockReturnValue(Date.parse('2027-02-01T09:00Z'));
   const requests: string[] = [];
-  runtime = await open({ dataDir: roots[0], routinesEnabled: false, mockResponse: ctx => {
+  runtime = await open({ dataDir: roots[0], mockResponse: ctx => {
     requests.push(contentText(ctx.messages.findLast(m => m.role === 'user')!.content));
     return fauxAssistantMessage('Done.');
   } });

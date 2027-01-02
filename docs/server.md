@@ -162,7 +162,7 @@ Pilot skips automatic titles and background summaries. It can still summarize du
 
 Copy `config.example.toml` to `config.toml` to override the defaults. Set `PILOT_CONFIG` to select a different file. Relative paths resolve from the configuration directory. An explicitly selected missing configuration file is an error. Restart to apply changes.
 
-Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add tools, custom modules, or MCP servers without copying that list. Use `extensions.disabled` to opt out of named defaults. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each custom module and each MCP server from a file in `add`. Servers added in Settings are enabled by default.
+Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add tools, custom modules, or MCP servers without copying that list. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns most of these off and on while Pilot runs. Use `extensions.disabled` to leave out a named default for good. Settings then offers no switch for it. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each custom module and each MCP server from a file in `add`. Servers added in Settings are enabled by default.
 
 [Notes](using-pilot.md#notes) is an add-on that is on by default. Turn it off for everyone in **Settings → Add-ons**.
 
@@ -185,9 +185,9 @@ add = ["codemode"]
 
 Restart, select a tool-capable model, and ask for overall memory and the three processes using the most RAM. The direct diagnostics tools are also available. Existing conversations pick up the host’s enabled tools on the next message. Remove `"codemode"` and restart to turn it off. Pi exposes approval-gated actions, including `service_logs`, and delegation only as direct model calls. A script can search the project and read its visible files. When it asks for a hidden one that needs approval, the call fails and tells the model to call the tool directly. Await every call. Pilot cancels pending calls when the script ends. A script gets up to two minutes and 64 MiB of memory. The time it waits for a sleeping tool of an extension doesn’t count.
 
-Pilot can search through a compatible model provider with `pilot.web-search`, which is enabled by default. Put it in `extensions.disabled` to turn hosted search off. The provider receives the queries. Compaction runs without this grant.
+Pilot can search through a compatible model provider with `pilot.web-search`. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off together with `pilot.public-web`, and `extensions.disabled` can leave out either of them. The provider receives the queries. Compaction runs without this grant.
 
-The independent `pilot.public-web` extension is also enabled by default. Its `read_url` tool sends public page URLs to Jina Reader for Markdown extraction. Its `search_public_web` tool sends queries to Exa and returns titles, URLs, excerpts and any publication dates Exa supplies in ISO format. Both services use keyless access and are subject to provider rate limits. These tools run outside the project, so the Docker workspace shell stays offline.
+`pilot.public-web` has two tools. Its `read_url` tool sends public page URLs to Jina Reader for Markdown extraction. Its `search_public_web` tool sends queries to Exa and returns titles, URLs, excerpts and any publication dates Exa supplies in ISO format. Both services use keyless access and are subject to provider rate limits. These tools run outside the project, so the Docker workspace shell stays offline.
 
 Pilot uses Jina Reader’s [`X-Assert-Status-Code` header](https://docs.jina.ai/openapi.json) to require HTTP 200 from the page. If the site returns a different status, such as 403 or 404, Reader returns HTTP 422 and Pilot marks the read as failed. This check can’t detect error pages served with HTTP 200.
 
@@ -201,7 +201,7 @@ Pilot selects the search backend for each model request. When the model and requ
 
 The model decides whether to call `read_url`. The default instructions reserve it for page content that existing results and the provider’s built-in tools cannot supply. Pilot sends a URL to Jina Reader only when the tool runs. To use Exa even on compatible models, disable `pilot.web-search`. To turn off both Exa and Jina Reader, disable `pilot.public-web`. Restart after changing the extension list.
 
-The default `pilot.plan` extension lets the model write a plan for longer work, which the chat shows above the message box. It stores the plan with the chat and runs nothing. Put it in `extensions.disabled` to turn it off.
+The default `pilot.plan` extension lets the model write a plan for longer work, which the chat shows above the message box. It stores the plan with the chat and runs nothing. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off.
 
 The default `pilot.clock` extension supplies current UTC time so Pilot can calculate date windows without relying on model knowledge.
 
@@ -329,7 +329,7 @@ New chats start with an extension’s first model only when [no other model is s
 
 ### Parallel delegation
 
-`pilot.delegate` is enabled by default. Put it in `extensions.disabled` to turn delegation off. Each `delegate({task,model?})` call starts a durable child agent and immediately returns its ID. The parent can continue its work and launch other independent tasks. Research and writing tasks need no development workspace.
+`pilot.delegate` is on by default, and [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off. Each `delegate({task,model?})` call starts a durable child agent and immediately returns its ID. The parent can continue its work and launch other independent tasks. Research and writing tasks need no development workspace.
 
 Children receive the explicit assignment rather than the parent transcript. They inherit the workspace binding and applicable approval mode, and the model and thinking level unless the user asked for another model. A routine passes on its saved workspace. Children cannot schedule routines or ask the user questions. Give each child enough context, clear constraints, and an expected result. Avoid overlapping writes in their shared workspace. Delegation is one level deep, with bounded active tasks.
 
@@ -343,7 +343,7 @@ The preview has no storage (localStorage, sessionStorage, IndexedDB, cookies) an
 
 A delegated specialist's artifacts appear with its result in the parent conversation. Every conversation in that delegation tree, the top-level chat and the specialists it delegated to, can read and revise them. Other conversations get not found.
 
-`pilot.web-artifacts` is on by default for local and remote origins. Put it in `extensions.disabled` to turn its tools off. Saved conversations gain the tools on their next message after restart. Published versions are entries in `durable.sqlite` and are included in a quiesced backup.
+`pilot.web-artifacts` is on by default, and [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off. Published versions are entries in `durable.sqlite` and are included in a quiesced backup.
 
 ## Project tools and shells
 
@@ -621,7 +621,7 @@ To disable a module, remove it from `extensions.add` or `extensions.enabled` and
 
 A new message or answer sets the chat’s default timezone from the browser. Steering leaves it unchanged. An explicit timezone in the request takes precedence. A routine’s run uses the timezone of its schedule for words like “today”, and tells the model that nobody may be there to answer. Each retry keeps the original timezone, and replaying an accepted request does not change the saved default. A later new message can update it after travel. Clients that omit it retain the chat’s saved default; without one, the agent asks when the timezone is unclear. Scheduled routines retain their own saved timezone.
 
-The default `pilot.routines` extension lets the main chat manage its own routines. Delegated specialists cannot manage them. Include `pilot.routines` in an explicit `extensions.enabled` allowlist or use `extensions.disabled` to switch off the chat tools. Changes take effect for existing chats on their next message. With the tools off, Pilot offers a prompt and schedule for **Routines → New routine**. The web app and HTTP API still use the same scheduler. Jobs scheduled outside Pilot do not appear in Routines.
+The default `pilot.routines` extension lets the main chat manage its own routines. Delegated specialists cannot manage them. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns routines off. Pilot then starts none, hides them in the page and gives chats no tools for them. The saved ones stay. After you turn routines on again, Pilot catches up within 15 seconds, as it does after a restart. Jobs scheduled outside Pilot do not appear in Routines.
 
 Use `create_routine` with a name, self-contained prompt and schedule. If an identical routine is already active in this chat with the same workspace and revision, the tool returns that routine. This includes routines you created manually. You can still create a separate copy in **Routines**.
 
@@ -715,7 +715,7 @@ In the web sidebar, open **Telegram** to see your questions and full answers, ch
 
 The bot messages you about any chat in two cases:
 
-- **It needs you.** The chat has waited a minute for you to approve an action or answer a question. Each request sends one alert. An approval alert names the tool and, when applicable, its workspace. Turning off `pilot.questions` also silences alerts for unanswered questions.
+- **It needs you.** The chat has waited a minute for you to approve an action or answer a question. Each request sends one alert. An approval alert names the tool and, when applicable, its workspace.
 - **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. While a task that the reply delegated still runs, Pilot waits for its end before it says that the reply finished. Replies that you stop send none.
 
 An alert gives the title of the chat and links to it at `server.origin`, at the first result that you have not seen. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the [routine channel](#telegram-routine-notifications). If one is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through, you have read the result, or you have answered the request. An alert can therefore arrive late or, rarely, twice.

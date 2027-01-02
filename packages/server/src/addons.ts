@@ -4,9 +4,10 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
-import type { HostExtension } from '@starbayhq/pilot-core';
+import type { HostExtension, PilotRuntime } from '@starbayhq/pilot-core';
 import { Marked } from 'marked';
-import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
+import { addonName, addonRoot, currentAddons, ownSource, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
+import { builtins } from './builtins.ts';
 import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
 import type { McpAddonFor, McpServers } from './mcp.ts';
 import type { Messenger, Messengers } from './messengers.ts';
@@ -16,6 +17,10 @@ export type AddonStatus = {
   id: string; name: string; description: string; source: string; on: boolean;
   /** The version in use. */
   version?: string;
+  /** It turns something on and off that Pilot has built in for the model. */
+  feature?: true;
+  /** About how many tokens its tools add to each request. */
+  tokens?: number;
   web?: true;
   themes?: AddonTheme[];
   error?: string;
@@ -79,11 +84,14 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
 export type Addons = Awaited<ReturnType<typeof openAddons>>;
 
 /** Add-ons in the data directory. They load at the start and again whenever the owner changes them. */
-export async function openAddons(dataDir: string, routes: Map<string, ExtensionFetch>, messengers?: Messengers) {
+export async function openAddons(dataDir: string, routes: Map<string, ExtensionFetch>, messengers?: Messengers, enabledExtensions?: readonly string[]) {
+  const features = new Set(builtins.flatMap(({ addon }) => addon ?? []));
+  const available = new Set(builtins.flatMap(({ addon, name }) => addon && (enabledExtensions?.includes(name) ?? true) ? [addon] : []));
   const loaded = new Map<string, Loaded>();
   let statuses: AddonStatus[] = [];
   let install: ((extension: HostExtension) => void) | undefined;
   let servers: McpServers | undefined;
+  let toolTokens = (_extension: string) => 0;
   let closed = false;
 
   async function unload(id: string) {
@@ -118,6 +126,8 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
 
   async function sync() {
     const current = await currentAddons(dataDir);
+    // config.toml leaves out the feature behind it, so there is nothing to turn on.
+    for (const id of features.difference(available)) if (current[id]?.source === ownSource) delete current[id];
     for (const id of loaded.keys()) if (!current[id] || current[id].off) await unload(id);
     const next: AddonStatus[] = [];
     for (const [id, addon] of Object.entries(current)) {
@@ -134,8 +144,10 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
       const running = loaded.get(id);
       // Show an add-on that is off, or that never loaded, by the name it gives itself.
       const info = running ?? await readAddonFolder(addon.dir).catch(() => undefined);
+      const feature = addon.source === ownSource && features.has(id);
+      const tokens = (feature ? builtins.filter(builtin => builtin.addon === id).map(({ name }) => name) : [addonName(id)]).reduce((sum, name) => sum + toolTokens(name), 0);
       next.push({ id, name: info?.name ?? id, description: info?.description ?? '', source: addon.source, on: !addon.off,
-        ...running && { version: running.version }, ...running?.parts.web && { web: true as const },
+        ...running && { version: running.version }, ...feature && { feature: true as const }, ...tokens && { tokens }, ...running?.parts.web && { web: true as const },
         ...running?.themes.length && { themes: running.themes }, ...error && { error } });
     }
     statuses = next;
@@ -158,10 +170,12 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   } catch { /* The system can run out of watchers. Opening Settings → Add-ons still loads what changed. */ }
 
   return {
+    on: (id: string) => loaded.has(id),
     extensions: () => [...loaded.values()].flatMap(addon => addon.extension ?? []),
     /** From now on, chats get changes while Pilot runs. */
-    start(installExtension: (extension: HostExtension) => void, mcpServers?: McpServers) {
-      install = installExtension;
+    start(runtime: Pick<PilotRuntime, 'installExtension' | 'toolTokens'>, mcpServers?: McpServers) {
+      install = runtime.installExtension;
+      toolTokens = runtime.toolTokens;
       servers = mcpServers;
     },
     /** The first add-on that is about this server. */

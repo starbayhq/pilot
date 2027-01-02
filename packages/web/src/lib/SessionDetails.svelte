@@ -6,8 +6,8 @@
   import Icon from './Icon.svelte';
   import RoutineStatus, { guardReportPress, routineRequest } from './RoutineStatus.svelte';
 
-  let { chat, runtime, summary, visible, mcp, managing, waiting, manage, open }: {
-    chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
+  let { chat, runtime, summary, visible, mcp, routinesEnabled, managing, waiting, manage, open }: {
+    chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; routinesEnabled: boolean; managing: boolean; waiting: boolean;
     manage: (id: string) => void; open: (message?: string) => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -60,7 +60,7 @@
   // A routine can fail to start in the middle of a different reply.
   const failure = $derived(messages?.findLast(m => m.role === 'system' && m.failed)?.id);
   $effect(() => {
-    if (!visible || !id || managing) return;
+    if (!visible || !id || managing || !routinesEnabled) return;
     void run; void waiting; void ended; void failure; void archived; void refresh;
     const signal = getAbortSignal();
     let timer: ReturnType<typeof setTimeout>;
@@ -122,8 +122,8 @@
 </script>
 
 <div class="session" {@attach guardReportPress}>
-  {#if stale}<p class="error" role="alert">{routines ? 'Routines may be out of date.' : 'Could not load routines.'} {stale}</p>{/if}
-  {#if routines?.length}
+  {#if routinesEnabled && stale}<p class="error" role="alert">{routines ? 'Routines may be out of date.' : 'Could not load routines.'} {stale}</p>{/if}
+  {#if routinesEnabled && routines?.length}
     <h2 class="title-row">Routines in this chat</h2>
     {#each routines as item (item.id)}
       {const labelId = $derived('info-routine-' + item.id)}

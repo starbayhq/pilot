@@ -56,6 +56,7 @@ const ToolResult = defineDoc<{ text?: string }>({
 const Changed = defineSignal({ name: 'pilot.routines-changed', version: 1, schema: obj({}) });
 const done = { status: 'terminal', outcome: { status: 'completed', result: null } } as const;
 const retryMs = 5000;
+const offMs = 15_000;
 // Split only the first five seconds of a full host into shorter waits for simultaneous reports.
 const busyDelays = [125, 375, 1500, 3000];
 const routineLimit = 50;
@@ -257,7 +258,7 @@ export function routineReader(harness: Harness) {
 /** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */
 export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string; requestId?: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId | undefined>;
 export function createRoutines(options: {
-  enabled?: boolean;
+  enabled: () => boolean;
   notifier?: RoutineNotifier;
   checkService?: RoutineServiceCheck;
   writable: (id: string) => Promise<Conversation>;
@@ -275,6 +276,8 @@ export function createRoutines(options: {
         status: 'sleeping', until: task.input.at, signals: [Changed.key('changed')], checkpoint: { phase: 'dispatch' }
       }), ctx),
       async dispatch(task, runtime, ctx) {
+        // Nothing starts while the owner has routines off. Turning them on again catches up, as a restart does.
+        if (!options.enabled()) return runtime.commit(() => ({ status: 'sleeping', until: runtime.now() + offMs, checkpoint: task.state.checkpoint }), ctx);
         const snapshot = await runtime.snapshot(Routines, task.conversationId, ctx);
         const candidate = snapshot?.alarm?.id === task.id && earliest(snapshot);
         let check = task.state.checkpoint.check;
@@ -535,7 +538,7 @@ export function createRoutines(options: {
     };
   }
   async function authorize(tx: Tx, id: ConversationId) {
-    if (options.enabled === false) throw new Error('Routine tools are disabled.');
+    if (!options.enabled()) throw new Error('Routine tools are disabled.');
     const conversation = await tx.conversation(id);
     if (!conversation) throw new RuntimeError(404, 'Conversation not found.');
     if (conversation.owner) throw new RuntimeError(409, 'Use the parent conversation to manage routines.');

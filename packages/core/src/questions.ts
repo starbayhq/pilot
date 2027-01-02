@@ -111,30 +111,28 @@ export function canAsk(meta: Metadata, run?: LiveRun) {
     && run.taskId !== meta.closeoutRun && !meta.archived && !meta.routineWorkspace);
 }
 
-export function createQuestions(enabled: boolean) {
-  return defineExtension({ name: questionExtensionName, tools: [defineTool({
-    name: questionTool, callers: ['model'], replay: 'safe', parameters, prepareArguments: prepare,
-    description: 'Ask 1–3 questions only when a missing answer changes the work. Call alone to end this turn. Give 0 or 2–4 short options each, with "" for no description. Free text is always available. Never request secrets or authorization.',
-    async execute(args, api, ctx) {
-      const id = api.conversationId;
-      const { questions } = prepare(args);
-      const allowed = enabled && await api.snapshot(Chat, id, ctx) && await api.commit(async tx => {
-        const { run, tools } = await tx.doc(LiveDoc, id);
-        const chat = await tx.doc(Chat, id);
-        // The next message would close the question. Keep the tool on offer, because a change to the tools empties the provider's cache.
-        if (chat.steers?.some(item => item.followUp && !item.lost)) throw new Error('Another message waits for this reply. Answer with the information already available.');
-        if (!chat.interactive || !run || tools?.length !== 1 || tools[0].taskId !== api.taskId || tools[0].name !== questionTool
-            || !canAsk(chat, run) || (await tx.conversation(id))?.owner || (await tx.task(run.taskId))?.abortRequested) return false;
-        chat.interactive.asked = true;
-        const open = await tx.doc(OpenQuestions);
-        if (!open.chats.includes(id)) open.chats.push(id);
-        return true;
-      }, ctx);
-      if (!allowed) throw new Error('Ask alone in an interactive chat or answer with the information already available.');
-      return {
-        output: [{ type: 'text', text: 'Questions shown. Choices express preferences only.' }],
-        details: { questions }, control: { terminate: true }
-      };
-    }
-  })] });
-}
+export const questions = defineExtension({ name: questionExtensionName, tools: [defineTool({
+  name: questionTool, callers: ['model'], replay: 'safe', parameters, prepareArguments: prepare,
+  description: 'Ask 1–3 questions only when a missing answer changes the work. Call alone to end this turn. Give 0 or 2–4 short options each, with "" for no description. Free text is always available. Never request secrets or authorization.',
+  async execute(args, api, ctx) {
+    const id = api.conversationId;
+    const { questions } = prepare(args);
+    const allowed = await api.snapshot(Chat, id, ctx) && await api.commit(async tx => {
+      const { run, tools } = await tx.doc(LiveDoc, id);
+      const chat = await tx.doc(Chat, id);
+      // The next message would close the question. Keep the tool on offer, because a change to the tools empties the provider's cache.
+      if (chat.steers?.some(item => item.followUp && !item.lost)) throw new Error('Another message waits for this reply. Answer with the information already available.');
+      if (!chat.interactive || !run || tools?.length !== 1 || tools[0].taskId !== api.taskId || tools[0].name !== questionTool
+          || !canAsk(chat, run) || (await tx.conversation(id))?.owner || (await tx.task(run.taskId))?.abortRequested) return false;
+      chat.interactive.asked = true;
+      const open = await tx.doc(OpenQuestions);
+      if (!open.chats.includes(id)) open.chats.push(id);
+      return true;
+    }, ctx);
+    if (!allowed) throw new Error('Ask alone in an interactive chat or answer with the information already available.');
+    return {
+      output: [{ type: 'text', text: 'Questions shown. Choices express preferences only.' }],
+      details: { questions }, control: { terminate: true }
+    };
+  }
+})] });

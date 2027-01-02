@@ -442,10 +442,8 @@ it('answers only the current form and keeps web replays idempotent across restar
     { text: 'Injected' }, { steerId: '7' }, { allow: true }, { requestId: 'alternate' }]) {
     expect((await request('POST', path, { ...reply, ...invalid })).status).toBe(400);
   }
-  await restart({ questionsEnabled: false });
-  expect((await runtime.get(id)).pendingQuestionId).toBeUndefined();
-  expect((await request('POST', path, reply)).status).toBe(409);
-  await restart({ mockResponse: () => fauxAssistantMessage('Done') });
+  // Without the feature, a chat can still get the answer that it waits for.
+  await restart({ questionsEnabled: false, mockResponse: () => fauxAssistantMessage('Done') });
   const accepted = await request('POST', path, reply);
   expect(accepted.status).toBe(202);
   const receipt = await accepted.json();

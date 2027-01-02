@@ -10,7 +10,7 @@
     created?: string;
     running: boolean;
     save: (patch: ConversationPatch) => Promise<boolean>;
-    routines: () => void;
+    routines?: () => void;
   } = $props();
 
   const id = $props.id();
@@ -103,7 +103,7 @@
     <button class="action" type="button" disabled={busy} onclick={() => apply({ pinned: row.pinnedAt === undefined })}>
       <Icon name="pin" />{row.pinnedAt === undefined ? 'Pin' : 'Unpin'}
     </button>
-    <button class="action" type="button" aria-haspopup="dialog" onclick={() => { dismiss(); routines(); }} disabled={busy}><Icon name="calendar" />Routines</button>
+    {#if routines}<button class="action" type="button" aria-haspopup="dialog" onclick={() => { dismiss(); routines(); }} disabled={busy}><Icon name="calendar" />Routines</button>{/if}
     <a class="action" href={apiPath('conversations/' + row.id + '/export')} download onclick={dismiss}><Icon name="down" />Save as Markdown</a>
     <button class="action" type="button" onclick={() => apply({archived:!row.archived})} disabled={busy || running}>
       <Icon name="archive" />{row.archived ? 'Restore' : 'Archive'}

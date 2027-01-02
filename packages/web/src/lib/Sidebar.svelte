@@ -23,7 +23,8 @@
     shellWidth: number;
     newChat: () => void;
     choose: (row: ConversationSummary, hash: string) => void;
-    openChatRoutines: (row: ConversationSummary) => void;
+    /** Absent while routines are off. */
+    openChatRoutines?: (row: ConversationSummary) => void;
     openPanel: (name: 'settings' | 'all-routines' | 'switcher') => void;
     close: () => void;
     resize: (width: number) => void;
@@ -261,8 +262,10 @@
     <Icon name="plus" /> New chat
     {#if hasDraft}<small id="new-chat-draft" aria-hidden="true">Draft</small>{/if}
   </button>
-  <button class="sidebar-routines" aria-label="All routines" aria-haspopup="dialog" disabled={busy}
-    onclick={() => openPanel('all-routines')}><Icon name="calendar"/> Routines</button>
+  {#if openChatRoutines}
+    <button class="sidebar-routines" aria-label="All routines" aria-haspopup="dialog" disabled={busy}
+      onclick={() => openPanel('all-routines')}><Icon name="calendar"/> Routines</button>
+  {/if}
   <div class="chat-search">
     <label for="chat-search"><Icon name="search" /></label>
     <input id="chat-search" type="search" dir="auto" aria-label="Search chats" title="Search titles and messages"
@@ -310,7 +313,7 @@
         </a>
         <SidebarChatActions row={chatQuery && row.id === selected && current ? workspace.byId.get(row.id) ?? row : row}
           {busy} created={created?.full} running={row.id === selected && running}
-          routines={() => openChatRoutines(row)}
+          routines={openChatRoutines && (() => openChatRoutines(row))}
           save={patch => workspace.saveConversation(row.id, patch)} />
       </div>
     {/each}

@@ -2,7 +2,7 @@
 
 An add-on gives Pilot something new: tools for the model, instructions, a command, a button, a side panel or a theme. It is one folder, and you add it while Pilot runs. There is nothing to build, configure or restart.
 
-**Settings → Add-ons** has two lists. **Added by you** has the ones you added and the ones Pilot made for you. Under **Included with Pilot** you switch Pilot’s own extras on and off.
+**Settings → Add-ons** has three lists. **Added by you** has the ones you added and the ones Pilot made for you. Under **Included with Pilot** you switch Pilot’s own extras on and off, and under **What the model can do** the parts that are built into Pilot.
 
 ## Turn on Goal
 
@@ -12,10 +12,18 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 Four add-ons come with Pilot and are on at first. Turning one off removes it from every browser. What you saved with it and your choices stay.
 
-- [**Eclipse**](../packages/web/src/addons/eclipse/README.md) brings the welcome screen and lets you choose fonts, an accent and the text size.
+- [**Eclipse**](../packages/web/src/addons/eclipse/README.md) is Pilot’s look. It brings the welcome screen and lets you choose fonts, an accent and the text size.
 - [**Notes**](using-pilot.md#notes) keeps Markdown notes beside the chat.
-- [**Palettes**](../addons/palettes) adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine.
+- [**Palettes**](../addons/palettes) adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. They change only colors, and work with and without Eclipse.
 - [**Prompt starters**](../addons/prompt-starters/web.js) offers prompts for a new chat with the **Starters** menu or `/starter`. To have your own prompts there, ask for them in a chat. Pilot then uses its copy with your changes.
+
+## Choose what the model can do
+
+Delegated tasks, questions, plans, routines, skills, web search, web previews, computer health and the search of your other chats are built into Pilot. Each has a switch under **What the model can do**, which applies to all chats from their next message.
+
+The number beside a switch says about how many tokens its tools add to each request. A new chat without a project starts with about 3,200 tokens of Pilot’s own tools and instructions. With everything off, it is about 800.
+
+Turning one off deletes nothing. Routines wait, and Pilot catches up when you turn them on again. Delegated tasks that are running finish, and you can still answer a question that is open.
 
 ## Add one
 

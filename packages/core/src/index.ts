@@ -28,7 +28,7 @@ import type {
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
-import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
+import { clientIdentity, featureOn, modelRegistry, type FeatureSwitch, type ModelRegistryOptions } from './models.ts';
 import type { ApiChange } from './api-models.ts';
 import { Chat, RoutineFailure, UndoneReply, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
@@ -48,7 +48,7 @@ import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type Rou
 import type { RoutineNotifier } from './routine-notifications.ts';
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
-import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
+import { isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questions, questionsFrom, restoreQuestion } from './questions.ts';
 import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
 import { chatsAtWork, closeResult, continueResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
@@ -62,7 +62,7 @@ import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 export { RuntimeError } from './errors.ts';
 export { waitingChat, type BackgroundJobs, type WaitingChat } from './background-jobs.ts';
 export { ChatGPTAccountMismatch } from './credentials.ts';
-export { NoEligibleModels } from './models.ts';
+export { NoEligibleModels, type FeatureSwitch } from './models.ts';
 export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
@@ -160,9 +160,9 @@ export interface RuntimeOptions extends ModelRegistryOptions {
   agent?: AgentConfig;
   extensions?: readonly HostExtension[];
   onArchive?(chat: string): void;
-  delegationEnabled?: boolean;
-  routinesEnabled?: boolean;
-  questionsEnabled?: boolean;
+  delegationEnabled?: FeatureSwitch;
+  routinesEnabled?: FeatureSwitch;
+  questionsEnabled?: FeatureSwitch;
   routineNotifier?: RoutineNotifier;
   routineServiceCheck?: RoutineServiceCheck;
   directMessenger?: DirectMessenger;
@@ -242,7 +242,7 @@ function validateRunId(id: string) {
 
 /** Acquire exclusive ownership before loading host modules or opening any store. */
 export async function createRuntime(options: RuntimeOptions,
-  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'modelProviders' | 'workspaceApproval' | 'routineServiceCheck'>>) {
+  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'modelProviders' | 'workspaceApproval' | 'routineServiceCheck' | 'delegationEnabled' | 'routinesEnabled' | 'questionsEnabled' | 'hostedSearchEnabled'>>) {
   const release = acquireStoreLock(options.dataDir);
   let providers: ReturnType<typeof modelRegistry> | undefined;
   try {
@@ -258,13 +258,13 @@ export async function createRuntime(options: RuntimeOptions,
 
 async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof modelRegistry>, release: () => void) {
   const {
-    delegationEnabled = true, routinesEnabled = true, questionsEnabled = true,
     maxConcurrentRuns = 2, maxTurns, workerMaxTurns, workerTimeoutMs, runTimeoutMs,
     toolStopMs = 10_000, clock = systemClock
   } = options;
+  const delegationOn = featureOn(options.delegationEnabled), routinesOn = featureOn(options.routinesEnabled), questionsOn = featureOn(options.questionsEnabled);
   const extensions = [...options.extensions ?? []];
   const publicWeb = extensions.find(extension => extension.name === 'pilot.public-web');
-  if (options.hostedSearchEnabled) extensions.push(createHostedSearchExtension(!!publicWeb));
+  if (options.hostedSearchEnabled) extensions.push({ ...createHostedSearchExtension(!!publicWeb), available: featureOn(options.hostedSearchEnabled) });
   // Resolve capabilities once, after host modules have loaded. The readers share a tool name.
   const enabled: HostExtension[] = extensions.some(ext => ext.name === 'pilot.coding')
     ? extensions.filter(ext => ext.name !== 'pilot.project-read') : extensions;
@@ -326,12 +326,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   const registry = createRegistry();
-  const alerts = createOwnerAlerts(options.ownerNotifier, questionsEnabled, {
+  const alerts = createOwnerAlerts(options.ownerNotifier, {
     clock, commit: change => harness.commit(change, context), approvals: waitingApprovals
   });
-  const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject, awaitsJob, clock.now);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, beginFollowUp, projectRules, describeProject, awaitsJob, clock.now);
   const jobRetry = createJobRetry({ now: clock.now, async resume(chat, runId, watcher) {
     try {
       await resume(String(chat), runId, {}, watcher);
@@ -349,7 +348,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   const naming = { name: 'pilot.assistant-name', sections: [section('pilot_assistant_name', nameInstruction, { tag: false })] };
   async function authorizeDelegate(tx: Tx, parentId: ConversationId) {
-    if (!delegationEnabled || (await tx.conversation(parentId))?.owner ||
+    if (!delegationOn() || (await tx.conversation(parentId))?.owner ||
       requiresInteractiveSession((await tx.doc(AgentDoc, parentId)).model?.provider)) throw new Error('This chat cannot delegate tasks.');
   }
   async function delegationParent(tx: Tx, child: ConversationId) {
@@ -403,13 +402,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     finishWait: id => exclusive(() => checkRunDeadline(id))
   });
   const routines = createRoutines({
-    enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
+    enabled: routinesOn, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
     writable, exclusive, checkModel: getModel, prepare: prepareRoutineAdmission
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
   /** A chat gets these with the first file that needs them. */
   const fileReaders = enabled.flatMap(({ hidden, tools }) => hidden && tools || []);
-  const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : []), ...fileReaders];
+  const initiallyHidden = [...routines.controls, ...workerControls, ...fileReaders];
   const direct = createDirectMessages(options.directMessenger, {
     get harness() { return harness; }, createConversation, exclusive, checkOpen, admission, checkRunDeadline,
     supportsImages: agent => submissionModel(agent).input.includes('image'),
@@ -519,6 +518,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     });
   }
   for (const extension of [routines.extension, ...extensions]) installExtension(extension);
+  /** About how many tokens the tools of an extension add to each request. Leaves out those that a chat gets when it needs them. */
+  function toolTokens(extension: string) {
+    const tools = registry.snapshot().extension(extension)?.tools?.filter(tool => !tool.deferred && !initiallyHidden.some(({ name }) => name === tool.name)) ?? [];
+    return Math.round(tools.reduce((sum, { name, description, parameters }) => sum + JSON.stringify({ name, description, parameters }).length, 0) / 40) * 10;
+  }
   function getModel(id: string) {
     const slash = id.indexOf('/');
     const model = slash > 0 ? providers.models.getModel(id.slice(0, slash), id.slice(slash + 1)) : undefined;
@@ -554,15 +558,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     } else if (isChild) {
       instructions += '\n\nReturn your result, evidence and any blockers to the parent. Leave scheduling to the parent chat.';
     } else {
-      instructions += '\n\nUse Pilot Routines for scheduling. Do not substitute a cron job, timer or service unless explicitly requested.';
-      if (routinesEnabled) {
+      if (routinesOn()) {
         selected.push(routines.extension);
-        instructions += ' Use create_routine for future work. Check list_routines before retrying or changing a schedule. Confirm the saved schedule, timezone and next run.';
+        instructions += '\n\nUse Pilot Routines for scheduling. Do not substitute a cron job, timer or service unless explicitly requested. Use create_routine for future work. Check list_routines before retrying or changing a schedule. Confirm the saved schedule, timezone and next run.';
         if (options.routineServiceCheck) instructions += ' For Pilot host service changes, use a cron routine with a service condition.';
-      } else {
-        instructions += ' Scheduling tools are off. Offer a prompt and schedule for the user to enter in Routines → New routine.';
       }
-      if (delegationEnabled) {
+      if (delegationOn()) {
         selected.push(workers.extension);
         instructions += '\n\nDelegate only when independent work benefits from parallelism. Continue your own work, then collect and verify results. Stopping your reply leaves tasks running. Cancel unneeded tasks.';
       }
@@ -584,7 +585,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return {
       ...selection,
       ...grants(false, locations || location === 'none' ? backend : workspace, location, { provider: selection.model?.provider, offline }),
-      ...(initiallyHidden.length && { modelTools: { remove: initiallyHidden } })
+      modelTools: { remove: initiallyHidden }
     };
   }
   function workspaceToolGranted(name: string) {
@@ -782,7 +783,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const state = snapshot(meta, view, {
       used: measured?.used ?? 0, limit: limit && limit > 0 ? limit : null,
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
-    }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier, kept);
+    }, workspaceStatus(meta), approvalRequest, requests, transcript, earlier, kept);
     // Pi's start includes any wait for approval. A step that waited says only that it is running.
     // A step is running shortly before Pi stores its `execute` phase, and a quiet one has no later snapshot.
     for (const [i, tool] of state.liveTools.entries()) {
@@ -1097,7 +1098,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         const parent = await delegationParent(tx, id);
         if (!parent?.stopping) running.add(parent?.id ?? id);
       }
-      return { waiting, running, asking: questionsEnabled ? [...(await openQuestions(tx)).keys()] : [], unread };
+      return { waiting, running, asking: [...(await openQuestions(tx)).keys()], unread };
     }, context);
     // A chat can be running, awaiting approval and have unread results in the same poll.
     const rows = new Map<ConversationId, ReturnType<typeof storedSummary>>();
@@ -1538,7 +1539,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function endReply(id: ConversationId) {
     const meta = await harness.snapshot(Chat, id, context);
     if (!meta) return;
-    const done = meta.reply ? finishedReply(id, meta) : delegationEnabled && await harness.commit(async tx => {
+    const done = meta.reply ? finishedReply(id, meta) : await harness.commit(async tx => {
       const parent = await delegationParent(tx, id);
       if (parent && parent.reply === parent.meta.reply) return finishedReply(parent.id, parent.meta);
     }, context);
@@ -1676,7 +1677,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         meta.interactive = false;
         if (!resume) meta.request = id;
       } else {
-        meta.interactive = { inputs: [id], ...(allowQuestions === true && questionsEnabled && { questionInputs: [id] }) };
+        meta.interactive = { inputs: [id], ...(allowQuestions === true && questionsOn() && { questionInputs: [id] }) };
         if (isAttachmentInput(draft.entry) && draft.entry.data.attachments.length) {
           meta.interactive.attachment = attachmentInstruction(id, draft.entry.data);
         }
@@ -1689,11 +1690,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!resume) delete meta.routineZone;
       delete meta.switchedSinceRun;
       const execution = executionWorkspace(meta);
-      // A custom tool can reuse a built-in name after the extension is disabled.
-      if (!routinesEnabled) revealControls(agent, routines.controls);
-      if (!delegationEnabled) revealControls(agent, workerControls);
       const access = grants(false, boundWorkspace(execution), execution.location, { provider: model.provider, offline: meta.offline, job: !!activeJob(meta) });
-      if (questionsEnabled && meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
+      if (meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
       await configure(tx, conv.id, access);
       delete meta.delegationWait;
       if (!unfinishedPlan(meta.plan)) delete meta.plan;
@@ -1804,7 +1802,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           // Pi drops the text of an input that it withdraws when the run fails.
           meta.steers = [...meta.steers ?? [], { id, text, ...(followUp && { followUp }) }];
           const inputs = meta.interactive.questionInputs;
-          if (questionsEnabled && options.allowQuestions === true) {
+          if (questionsOn() && options.allowQuestions === true) {
             if (!inputs) {
               const access = await chatGrants(tx, conv.id, meta);
               await configure(tx, conv.id, { extensions: [...access.extensions, questions] });
@@ -1827,7 +1825,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             throw submissionConflict('The chat changed. Review it before sending again.');
           }
         }
-        const asked = questionsEnabled && await openQuestion(tx, conv.id);
+        const asked = await openQuestion(tx, conv.id);
         if (reply && !asked) {
           throw submissionConflict('This question is no longer active. Send a new message instead.');
         }
@@ -2128,6 +2126,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, grok: providers.grok, goUsage: providers.goUsage,
     receiveDirectMessage: direct.receiveDirectMessage,
+    toolTokens,
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: HostExtension) {
       installExtension(extension);

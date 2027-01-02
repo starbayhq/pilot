@@ -1,0 +1,1 @@
+{ "id": "web-search", "name": "Web search", "description": "Searches the web and reads pages. You can also turn off web access for a single chat.", "on": true, "builtIn": true }

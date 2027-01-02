@@ -1,0 +1,1 @@
+{ "id": "skills", "name": "Skills", "description": "Reads your instructions for one kind of work when a task needs them.", "on": true, "builtIn": true }

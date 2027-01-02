@@ -1,1 +1,1 @@
-{ "id": "eclipse", "name": "Eclipse", "description": "Fonts, accents, text sizes and the welcome screen.", "on": true, "builtIn": true }
+{ "id": "eclipse", "name": "Eclipse", "description": "Pilot’s look: the fonts, accents, text sizes and the welcome screen. It works with every color theme.", "on": true, "builtIn": true }

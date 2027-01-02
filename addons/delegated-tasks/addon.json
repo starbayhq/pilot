@@ -1,0 +1,1 @@
+{ "id": "delegated-tasks", "name": "Delegated tasks", "description": "Gives parts of the work to other models or copies of itself, which work at the same time.", "on": true, "builtIn": true }

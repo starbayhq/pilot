@@ -249,13 +249,13 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
   const original = child;
   await runtime.close();
   runtime = await open({ dataDir: roots[0], agent: { instructions: 'New instructions.' },
-    routinesEnabled: false, extensions: [capability('new_tool'), capability('update_routine')], mockResponse });
+    routinesEnabled: false, extensions: [capability('new_tool')], mockResponse });
   await runtime.submit(parent.id, 'follow', 'follow', { timezone: 'Europe/London' });
   const result = await settled(runtime, parent.id);
   expect(child).toBe(original);
   expect(result.messages.findLast(m => m.name === 'wait_delegate')?.text).toContain(followUp);
   expect(result.delegations?.[0].title).toBe(followUp.slice(0, 158));
-  expect(offered).toEqual([['old_tool'], ['new_tool', 'update_routine']]);
+  expect(offered).toEqual([['old_tool'], ['new_tool']]);
   expect(childPrompts[0]).toContain('First instructions.');
   expect(childPrompts[1]).toContain('New instructions.');
   for (const prompt of childPrompts) expect(prompt).not.toMatch(/create_routine|wait_delegate|Delegate only/);

@@ -354,7 +354,7 @@ function retrySchedule(retry: { from: number; at: number; error: string }): Retr
 export function snapshot(
   meta: Metadata, view: ConversationView, contextWindow: ConversationSnapshot['contextWindow'], workspace: WorkspaceStatus,
   approvalRequest: (meta: Metadata, slot: ToolSlot) => WorkspaceApprovalRequest | undefined, requests?: SpecialistRequests,
-  transcript = messages(view.entries, view.conversation.id), questionsEnabled = false,
+  transcript = messages(view.entries, view.conversation.id),
   /** The entries before the window that routines which could not start have pushed out of it. */
   earlier: readonly EntryRecord[] = [],
   /** The entry of `meta.question` once the chat is idle. */
@@ -377,7 +377,7 @@ export function snapshot(
   const lost = undelivered(meta, live);
   const job = meta.job?.reply === meta.reply ? meta.job : undefined;
   const asked = kept ?? (!failure && !meta.closeoutRun && meta.interactive ? last : undefined);
-  const question = questionsEnabled && asked && !meta.archived && !meta.switchedSinceRun
+  const question = asked && !meta.archived && !meta.switchedSinceRun
     && !view.conversation.owner && asked.model?.[0]?.role === 'toolResult'
     && asked.model[0].toolName === questionTool && messages([asked]).find(message => message.questions);
   return {

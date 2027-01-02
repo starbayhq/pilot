@@ -1,0 +1,1 @@
+{ "id": "computer-health", "name": "Computer health", "description": "Checks the load, the services and, after you agree, the logs of Pilot’s computer.", "on": true, "builtIn": true }

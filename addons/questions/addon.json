@@ -1,0 +1,1 @@
+{ "id": "questions", "name": "Questions", "description": "Asks you, with answers to choose from, when it can’t decide something alone.", "on": true, "builtIn": true }

@@ -11,7 +11,7 @@ import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/u
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { approvalOrIdle, settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
-import { addonDir, addonState, fetchAddon, installAddon, packAddon, readAddonFolder } from '../src/addon-files.ts';
+import { addonDir, addonState, changeAddon, fetchAddon, installAddon, packAddon, readAddonFolder } from '../src/addon-files.ts';
 import { runAddonCommand } from '../src/addon-command.ts';
 import { createAddonTools } from '../src/addon-tools.ts';
 import { openAddons, type Addons } from '../src/addons.ts';
@@ -53,7 +53,7 @@ async function host() {
       return typeof next === 'function' ? next(options?.signal) : next;
     } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, createAddonTools(data, addons), ...addons.extensions()] }));
     const installed = Promise.withResolvers<void>();
-    addons.start(extension => { runtime.installExtension(extension); installed.resolve(); });
+    addons.start({ toolTokens: runtime.toolTokens, installExtension(extension) { runtime.installExtension(extension); installed.resolve(); } });
     const close = async () => { addons.close(); await runtime.close(); };
     onTestFinished(close);
     const { id } = await runtime.create({});
@@ -115,6 +115,18 @@ it('adds, updates, turns off and removes an add-on while a chat is open', async 
   expect(await pilot.added()).toEqual([]);
   expect((await pilot.ask()).tools).not.toContain('my_echo__say');
   expect(await readdir(join(data, 'addons'))).toEqual(['addons.json']);
+});
+
+it('offers a switch for what is built in, unless the configuration leaves it out, and says how much its tools take', async () => {
+  await using data = await mkdtempDisposable(join(tmpdir(), 'pilot-addons-'));
+  const addons = await openAddons(data.path, new Map(), undefined, ['pilot.routines', 'pilot.public-web']);
+  onTestFinished(addons.close);
+  addons.start({ installExtension() {}, toolTokens: name => name === 'pilot.public-web' ? 200 : 0 });
+  const features = async () => (await addons.list()).filter(addon => addon.feature);
+  expect(await features()).toMatchObject([{ id: 'routines', on: true }, { id: 'web-search', on: true, tokens: 200 }]);
+  await changeAddon(data.path, 'web-search', false);
+  expect(await features()).toMatchObject([{ on: true }, { on: false, tokens: 200 }]);
+  expect([addons.on('routines'), addons.on('web-search')]).toEqual([true, false]);
 });
 
 it('keeps the previous version when an update is broken, and starts without an add-on that fails', async () => {

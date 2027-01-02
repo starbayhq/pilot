@@ -1,0 +1,1 @@
+{ "id": "routines", "name": "Routines", "description": "Works at a time that you set, or when a service on Pilot’s computer stops or starts. While this is off, no routine starts.", "on": true, "builtIn": true }
