@@ -145,6 +145,29 @@ it('lets the tasks of a trusted job work without asking, and checks again after 
   expect(state.job).toMatchObject({ result: 'passed' });
 });
 
+it('takes a message for after the reply into the job, and its trust away from delegated tasks once the owner stops it', async () => {
+  const { calls, options } = project();
+  const delegate = fauxAssistantMessage(fauxToolCall('delegate', { task: 'Make the fix.' }), { stopReason: 'toolUse' });
+  const parent = [run('first'), say('Half done.'), delegate, run('slow')], stopped = Promise.withResolvers<void>();
+  const runtime = await open({ ...options, delegationEnabled: true, async mockResponse({ messages }) {
+    if (getCurrentTools(messages).some(tool => tool.name === 'delegate')) return parent.shift()!;
+    await stopped.promise;
+    return calls.includes('fix') ? say('I made the fix.') : run('fix');
+  } });
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Fix the bug.', 'one', { job: { check, minutes: 60, trusted: true } });
+  await runtime.submit(id, 'Then tidy up.', 'two', { steerId, followUp: true });
+  await eventually(() => expect(calls).toEqual(['first', 'slow']));
+  const { job } = await runtime.get(id);
+  expect(job).toMatchObject({ trusted: true });
+  expect(job).not.toHaveProperty('result');
+  await runtime.stop(id);
+  await settled(runtime, id);
+  stopped.resolve();
+  await eventually(async () => expect((await runtime.get(id)).delegations).toMatchObject([{ status: 'waiting' }]));
+  expect(calls).toEqual(['first', 'slow']);
+});
+
 it('works without asking only for a trusted job and only while that job runs', async () => {
   const { calls, options } = project(run('fix'), run(check), say('Fixed.'), run('more'), say('Done.'));
   const runtime = await open(options);

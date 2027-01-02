@@ -111,6 +111,10 @@ export type Metadata = WorkspacePin & {
   plan?: ChatPlan;
   /** What the owner handed over with the message `reply`, and how it ended. `notices` counts how often Pilot sent the model back to work. */
   job?: { reply: SubmissionId; check: string; limitMs: number; yoloScope?: string; notices?: number; result?: 'passed' | 'open' | 'waiting'; retry?: JobRetry;
+    /** How long it may still work once the background command it waits for has ended. */
+    left?: number;
+    /** It had passed when its reply went on with something else. */
+    over?: true;
     /** When it started, and what the chat had cost by then. */
     started?: { at: number; cost: number };
     /** What the job may cost, and what the chat has cost once it has used that up. */

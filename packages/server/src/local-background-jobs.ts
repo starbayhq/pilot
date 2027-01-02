@@ -123,8 +123,11 @@ export function localBackgroundJobs(root: string): LocalBackgroundJobs {
       await Promise.all((await running()).map(requestStop));
       for (const end = performance.now() + 5000; performance.now() < end && (await running()).length;) await sleep(100);
     },
-    async awaited(chat) {
-      for (const id of await files()) if ((await waiting(id))?.chat === chat) return true;
+    async awaited(chat, reply) {
+      for (const id of await files()) {
+        const job = await waiting(id);
+        if (job?.chat === chat && job.reply === reply) return true;
+      }
       return false;
     },
     watch(wake) {

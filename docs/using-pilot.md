@@ -107,7 +107,7 @@ Hand Pilot a job when you want a result rather than an answer, such as “Make t
 1. In a [project chat](#project-access), write what should be done and choose **Hand over as a job** beside **Send**. You can also enter `/job`.
 2. Under **Done when this command succeeds**, enter a command such as `pnpm test`. Pilot runs it in the project folder. Choose one that fails now and that would pass only if the work is right.
 3. Choose a **Time limit** of 1 to 24 hours. The usual limits for a reply don’t apply to a job. Choose a **Cost limit** too if you like. It counts delegated tasks and uses reported charges or API prices, also for a plan such as ChatGPT’s. Pilot checks it between steps, so a job can go a little over, and then asks for a final answer. The choice is missing for a model whose price Pilot doesn’t know.
-4. Select **Edit files and run commands without asking** if you won’t be there to approve them. This ends with the job. Without it, Pilot waits for your approval each time, and waiting doesn’t use up the time limit.
+4. Select **Edit files and run commands without asking** if you won’t be there to approve them. This ends with the job, and when you stop it, also for its delegated tasks. Without it, Pilot waits for your approval each time, and waiting doesn’t use up the time limit.
 5. In a new chat on a folder that you opened, select **Work in a separate copy** if you want to go on with the project yourself meanwhile. [How copies work](#work-in-a-separate-copy)
 6. Choose **Start job**.
 
@@ -118,7 +118,7 @@ The line above the message box shows how the job stands. Pilot reads the result 
 | **Job done · check passed** | The command succeeded after the last change. The time the job took and its cost, if known, follow. |
 | **Job not done · check not passed** | The model stopped working on it. Its last message says why. |
 | **Job ended at its cost limit · check not passed** | The last message says what is left. **Resume response** goes on with as much money again. |
-| **Job waits for a background command** | A [long build or test](#long-builds-and-tests) still runs. The job goes on when it ends. |
+| **Job waits for a background command** | A [long build or test](#long-builds-and-tests) still runs. The job goes on when it ends, with the time it had left. |
 | **Job paused · tries again at …** | The provider can’t answer for now. [Pilot goes on by itself](#when-a-plan-runs-out-during-a-job). |
 | **Job waits for your answer** | Answer the question above the message box, and the job goes on. |
 | **Job stopped · check not passed** | You stopped it, it reached its time limit, or the model failed in a way that waiting doesn’t fix. **Resume response** goes on with the job and gives it the full time again. |
@@ -127,7 +127,7 @@ Choose **Review changes** to see what the job changed. **Undo** in the same plac
 
 A passing check shows only what it checks, so read the changes too. The model is told not to weaken the command or its tests, but only the changes show whether it did. Pilot runs your command without asking, and that includes any script that the job has changed.
 
-While a job works, you can **Steer** it as usual. It takes no slot from ordinary replies in other chats. Pilot remembers the command, the limits and the choice of a copy for each project in this browser.
+While a job works, you can **Steer** it as usual. A message that you send for after the reply becomes part of the job too. A routine in the same chat waits until the job has ended. It takes no slot from ordinary replies in other chats. Pilot remembers the command, the limits and the choice of a copy for each project in this browser.
 
 ### When a plan runs out during a job
 

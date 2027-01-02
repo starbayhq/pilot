@@ -241,7 +241,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
   projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<ProjectRules | undefined>,
   describeProject?: (pin: WorkspacePin) => string,
-  awaitsJob = async (_chat: string) => false) {
+  awaitsJob = async (_chat: string, _reply: string) => false, now = Date.now) {
   function recordToolError({ conversationId: id, taskId }: HookApi, ctx: Context) {
     return harness().commit(async tx => {
       const { routineZone, request } = await tx.doc(Chat, id);
@@ -424,7 +424,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if (!job && (!notice || last)) return;
         const first = (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.first;
         if (first === undefined) return;
-        const open = job && await continueJob(harness(), api, first, last, () => api.now(), awaitsJob, ctx);
+        const open = job && await continueJob(harness(), api, first, last, now, awaitsJob, ctx);
         if (open) return { kind: 'continue', continue: [open] };
         if (!notice || last) return;
         // The saved request itself shows that this run has had one, so a crash cannot leave a record without the request.

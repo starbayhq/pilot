@@ -17,13 +17,13 @@ const harmless = [...projectReaders, planTool, historyTool, 'publish_file', 'bac
 
 /** The job of the reply that runs or ran last. A later message starts a reply without one. */
 export function activeJob(meta: Metadata | undefined) {
-  return meta?.job && meta.job.reply === meta.reply ? meta.job : undefined;
+  return meta?.job && meta.job.reply === meta.reply && !meta.job.over ? meta.job : undefined;
 }
 
 /** The project in which the chat's tools run without asking: as its setting says, or while the owner's job works. */
-export function autoApproved(meta: Metadata) {
+export function autoApproved(meta: Metadata, halted = false) {
   const job = activeJob(meta);
-  return meta.yoloScope ?? (job?.result ? undefined : job?.yoloScope);
+  return meta.yoloScope ?? (job?.result || halted ? undefined : job?.yoloScope);
 }
 
 export function jobFrom({ check, minutes, trusted, dollars }: JobInput) {
@@ -87,18 +87,20 @@ async function progress(job: { check: string }, first: EntryId, api: HookApi, ct
 
 /** Sends the model back to work, or records how the job ended. `last`: this answer ends the reply in any case. */
 export async function continueJob(harness: Harness, api: HookApi, first: EntryId, last: boolean, now: () => number,
-  awaitsJob: (chat: string) => Promise<boolean>, ctx: Context): Promise<Notice | undefined> {
+  awaitsJob: (chat: string, reply: string) => Promise<boolean>, ctx: Context): Promise<Notice | undefined> {
   const job = activeJob(await api.snapshot(Chat, api.conversationId, ctx));
   if (!job) return;
   const state = await progress(job, first, api, ctx);
-  const waiting = state !== 'passed' && await awaitsJob(String(api.conversationId));
+  // Nothing goes on once the money is gone.
+  const waiting = state !== 'passed' && !job.budget?.spent && await awaitsJob(String(api.conversationId), String(job.reply));
   const goOn = !last && !waiting && state === 'open' && (job.notices ?? 0) < noticeLimit;
   await harness.commit(async tx => {
-    const current = activeJob(await tx.doc(Chat, api.conversationId));
+    const meta = await tx.doc(Chat, api.conversationId), current = activeJob(meta);
     if (!current) return;
     if (goOn) current.notices = (current.notices ?? 0) + 1;
     else {
       current.result = state === 'passed' ? 'passed' : waiting ? 'waiting' : 'open';
+      if (waiting) current.left = meta.deadline - now();
       if (!current.started) return; // From an older version
       current.cost = await chatCost(tx, api.conversationId) - current.started.cost;
       current.ms = now() - current.started.at;

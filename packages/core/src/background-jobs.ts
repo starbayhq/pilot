@@ -16,7 +16,8 @@ export type EndedJob = WaitingChat & {
 export interface BackgroundJobs {
   /** Calls `wake` for every job that has ended and that a chat waits for. It resolves to false while the chat can’t go on yet. */
   watch(wake: (job: EndedJob) => Promise<boolean>): () => void;
-  awaited(chat: string): Promise<boolean>;
+  /** Whether a job that this reply of the chat started will call `wake`. */
+  awaited(chat: string, reply: string): Promise<boolean>;
 }
 
 /** The input with which a chat goes on by itself. `reply` is the one that started the job. */

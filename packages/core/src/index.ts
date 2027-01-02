@@ -55,7 +55,7 @@ import { createChatHistory, historyTool, offerHistory } from './chat-history.ts'
 import { createDrain } from './drain.ts';
 import { BackgroundJobEnd, jobEnd, jobNotice, wakeLimit, type BackgroundJobs, type EndedJob } from './background-jobs.ts';
 import { activeJob, autoApproved, jobFrom, jobTurns, runsCheck } from './jobs.ts';
-import { createJobRetry, passingFailure } from './job-retry.ts';
+import { awaitsRetry, createJobRetry, passingFailure } from './job-retry.ts';
 import { undoneMessage, undoneText, type UndoneFiles } from './undone-reply.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
@@ -331,7 +331,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   });
   const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject, async chat => await locations?.backgroundJobs?.awaited(chat) ?? false);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject, awaitsJob, clock.now);
   const jobRetry = createJobRetry({ now: clock.now, async resume(chat, runId, watcher) {
     try {
       await resume(String(chat), runId, {}, watcher);
@@ -470,8 +470,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const supported = backend.toolNames;
             if (supported && !supported.includes(tool.name)) throw new Error('This tool is unavailable in the selected workspace.');
             if (parent) await authorizeDelegate(tx, parent.id);
+            // Nothing works on a job any more once the owner or its time limit has stopped it.
+            const live = parent && await tx.doc(LiveDoc, parent.id);
+            const halted = !!live && !live.run && !awaitsRetry(parent!.meta, live);
             // A routine in an older workspace can never revive a child's pre-switch grant.
-            const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && autoApproved(parent.meta) === meta.yoloScope);
+            const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && autoApproved(parent.meta, halted) === meta.yoloScope);
             const autoScope = !inherited ? undefined : parent || chat?.routineWorkspace ? meta.yoloScope : autoApproved(chat!);
             const reply = parent ? parent.reply : chat?.reply;
             return { location, backend, bound, autoScope,
@@ -1323,6 +1326,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Admission also counts Pi-only conversations and queued writes, which have no Pilot deadline.
   const pending = new Map<SubmissionId, ConversationId>();
   let closed: Promise<void> | undefined;
+  async function awaitsJob(chat: string, reply: string) { return await locations?.backgroundJobs?.awaited(chat, reply) ?? false; }
+  /** Whether a job has more to do although no reply runs: once its background command has ended, or its provider answers again. */
+  async function jobPauses(id: ConversationId, meta: Metadata, live: LiveState) {
+    return awaitsRetry(meta, live) || (activeJob(meta)?.result === 'waiting' && await awaitsJob(String(id), String(meta.reply)));
+  }
   function beginRun(meta: Metadata, worker = false) {
     const timeout = (worker ? undefined : activeJob(meta)?.limitMs) ?? (worker ? workerTimeoutMs : runTimeoutMs) ?? (projectScope(executionWorkspace(meta)) ? 2_400_000 : 1_200_000);
     meta.deadline = clock.now() + timeout;
@@ -1336,6 +1344,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const next = meta.steers?.find(item => item.followUp && run?.inputs.includes(item.id));
     if (!next) return;
     delete next.followUp;
+    // A job goes on until its check passes, so the message joins its reply.
+    if (activeJob(meta) && meta.job!.result !== 'passed') return;
     meta.reply = next.id;
     beginRun(meta);
     if (meta.interactive) meta.interactive.inputs = []; // rememberInputs picks up this run, including any late steers.
@@ -1640,11 +1650,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           ...(job.dollars && { budget: { dollars: job.dollars, until: cost + job.dollars } }), ...(job.trusted && { yoloScope: projectScope(meta) }) };
         else delete meta.job;
       } else if (activeJob(meta) && !retry) {
-        // It works again, for as long as at first. So does its money, if that had run out.
-        const { budget } = meta.job!;
-        if (budget?.spent) meta.job!.budget = { dollars: budget.dollars, until: cost + budget.dollars };
-        delete meta.job!.result;
-        delete meta.job!.notices;
+        const job = meta.job!;
+        if (job.result === 'passed') job.over = true;
+        else {
+          // The owner lets it work again, for as long as at first and with as much money if that had run out.
+          if (job.budget?.spent) job.budget = { dollars: job.budget.dollars, until: cost + job.budget.dollars };
+          delete job.result;
+          delete job.notices;
+        }
       }
       if (continued) {
         continued.continuationId = id;
@@ -1678,8 +1691,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       delete meta.delegationWait;
       if (!unfinishedPlan(meta.plan)) delete meta.plan;
       beginRun(meta);
-      if (retry?.left) meta.deadline = clock.now() + retry.left;
       const working = activeJob(meta);
+      const left = retry ? retry.left : ended && working?.left;
+      if (left !== undefined) meta.deadline = clock.now() + left;
+      delete working?.left;
       if (working && !requiresInteractiveSession(model.provider)) working.retry = await jobRetry.watch(tx, conv.id, id, retry?.tries);
       else if (working) delete working.retry;
       return id;
@@ -1694,7 +1709,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Wait for a busy chat as usual, then advance the alarm without recording another run.
       const prior = !item.requestId && await tx.submissionByRequest(conv.id, requestId);
       if (prior && !(await tx.doc(LiveDoc, conv.id)).run) return;
-      const { place, meta } = await admission(tx, conv);
+      const { place, meta, live } = await admission(tx, conv);
+      if (await jobPauses(conv.id, meta, live)) throw new AdmissionBusy(409, 'The job in this chat has not ended.');
       const pin = item.workspace;
       // An unpinned standalone routine must never inherit a later workspace or its approvals.
       if (pin ? pin.location !== 'none' && !boundWorkspace(pin) : meta.location !== undefined) {
@@ -1902,11 +1918,18 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         const started = await conv.commit(async tx => {
           if (await tx.submissionByRequest(conv.id, requestId)) return;
           const meta = await tx.doc(Chat, conv.id), live = await tx.doc(LiveDoc, conv.id);
+          const working = activeJob(meta), own = job.reply === String(meta.reply);
           // What the owner stopped, put away or moved to another project stays as it is.
-          if (!meta.interactive || meta.archived || projectScope(meta) !== job.scope || (meta.wakes ?? 0) >= wakeLimit) return;
+          if (!meta.interactive || meta.archived || projectScope(meta) !== job.scope || (meta.wakes ?? 0) >= wakeLimit) {
+            if (own && working?.result === 'waiting') working.result = 'open';
+            return;
+          }
+          // So does a job that has ended without its check.
+          if (own && working?.result === 'open') return;
+          if (!(own && working?.result === 'waiting') && await jobPauses(conv.id, meta, live)) throw new AdmissionBusy(409, 'The job in this chat has not ended.');
           if (!live.run && live.runFailure) return;
           if (await openQuestion(tx, conv.id)) throw new AdmissionBusy(409, 'The chat waits for an answer.');
-          const { place } = await admission(tx, conv, { job: job.reply === String(meta.reply) && !!activeJob(meta) });
+          const { place } = await admission(tx, conv, { job: own && !!working && working.result !== 'passed' });
           return place({ content: [jobNotice(job)], entry: { kind: BackgroundJobEnd.kind, data: { reply: job.reply } }, requestId },
             undefined, !!meta.interactive.questionInputs);
         }, context);
