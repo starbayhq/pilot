@@ -12,8 +12,8 @@ import type { RuntimeOptions } from '../src/index.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import {
-  approval, decide, inputText, onceIn, recordingNotifier, routineAlarm, running, runtimeFixture, settled, switchingFixture,
-  until, workspaceTool
+  approval, decide, eventually, inputText, onceIn, recordingNotifier, routineAlarm, running, runtimeFixture, settled,
+  switchingFixture, until, workspaceTool
 } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -74,7 +74,7 @@ it.each(['live', 'recovered'])('expires a %s routine queued behind a retained Pi
   if (mode === 'live') {
     expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
     // Closing between the send and its confirmation deliberately leaves an unconfirmed delivery.
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const tasks = await chat.commit(tx => tx.scanTasks({ conversationId: chat.id, kind: 'pilot.routine-notification' }, 2), BACKGROUND_CONTEXT);
       expect(tasks.items).toMatchObject([{ state: { status: 'terminal', outcome: { status: 'completed' } } }]);
     });
@@ -124,7 +124,7 @@ it('notifies only for the scheduled answer after retained follow-ups and a resta
   const harness: Harness = await opening.mock.results[0].value;
   try {
     await saved.promise;
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const { tasks } = await harness.inspect(BACKGROUND_CONTEXT);
       expect(tasks.find(t => t.record.kind === 'pilot.routine-notification')?.record.state.status).toBe('waiting');
     });
@@ -441,7 +441,7 @@ it('ends a call on Stop while the check before its approval request hangs, and n
         : fauxAssistantMessage('Done.') });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Write it.', 'one');
-  await vi.waitFor(() => expect(fileState).toHaveBeenCalledOnce());
+  await eventually(() => expect(fileState).toHaveBeenCalledOnce());
   await runtime.stop(id, (await runtime.get(id)).runId!);
   const stopped = await runtime.get(id);
   expect(stopped.status).toBe('stopped');
@@ -657,24 +657,40 @@ it('reports each conversation’s own settings when a routine continues a child 
 });
 
 it('reports a run that its wall-clock deadline ended as a failure, in the chat and in its routine', async () => {
-  using setTimer = vi.spyOn(routineSchedule, 'wallClockTimer');
+  const clock = manualClock();
+  const { wallClockTimer } = routineSchedule;
+  using _now = vi.spyOn(Date, 'now').mockImplementation(clock.now);
+  // Deadlines and the alarm wait for the test. Pi's short timers save the streaming reply.
+  using setTimer = vi.spyOn(routineSchedule, 'wallClockTimer').mockImplementation((callback, delayMs, options) =>
+    delayMs < 30_000 ? wallClockTimer(callback, delayMs, options) : clock.setTimer(callback, delayMs));
+  const armed = (delay: number) => eventually(() => expect(setTimer.mock.calls.map(([, ms]) => ms)).toContain(delay));
+  const replying = () => until(runtime, id, 'partial reply', state => state.partial || undefined);
   const routineNotifier = recordingNotifier();
-  const runtime = await open({ runTimeoutMs: 120, routineNotifier });
+  const runtime = await open({ runTimeoutMs: 60_000, routineNotifier });
   const { id } = await runtime.create();
   const timerCalls = setTimer.mock.calls.length;
   await runtime.submit(id, 'a'.repeat(4096), 'long');
   expect(setTimer.mock.calls.slice(timerCalls).some(([, delayMs, { background }]) =>
-    background && delayMs > 0 && delayMs <= 120)).toBe(true);
+    background && delayMs === 60_000)).toBe(true);
+  await replying();
+  // A reply that has started gets one more minute.
+  await clock.advance(120_000);
   expect(await settled(runtime, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
   // The chat's next message clears the marker, so a run the user stops reports a stop.
   await runtime.submit(id, 'a'.repeat(4096), 'stopped');
   await runtime.stop(id);
   const stopped = await runtime.get(id);
   expect([stopped.status, stopped.error]).toEqual(['stopped', undefined]);
-  await runtime.routines.create(id, { name: 'Long', prompt: 'a'.repeat(4096), schedule: onceIn(250) });
-  await vi.waitFor(async () => expect(await runtime.routines.list(id))
-    .toMatchObject([{ state: 'finished', revision: 2, lastRun: { status: 'failed', reason: 'time limit reached' } }]), { timeout: 5000 });
-  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  setTimer.mockClear();
+  await runtime.routines.create(id, { name: 'Long', prompt: 'a'.repeat(4096), schedule: onceIn(30_000) });
+  await armed(30_000);
+  await clock.advance(30_000);
+  await armed(60_000);
+  await replying();
+  await clock.advance(120_000);
+  expect(await settled(runtime, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  await eventually(async () => expect(await runtime.routines.list(id))
+    .toMatchObject([{ state: 'finished', revision: 2, lastRun: { status: 'failed', reason: 'time limit reached' } }]));
   await routineNotifier.waitFor();
   expect(routineNotifier.sent[0]).toMatchObject({ name: 'Long', status: 'failed', detail: 'time limit reached' });
 });
@@ -958,13 +974,15 @@ it('rejects a disabled host tool after restart', async () => {
 });
 
 it('checks tool permission again when Pi wakes an invocation parked before restart', async () => {
+  const start = Date.now();
+  using now = vi.spyOn(Date, 'now').mockReturnValue(start);
   let woke = false;
   const params = obj({});
   const extension = defineExtension({ name: 'pilot.park', tools: [defineTool<typeof params, never, { ready: boolean }>({
     name: 'park', description: 'Pause before returning.', parameters: params, replay: 'safe',
     async execute(_args, api) {
       if (api.checkpoint) { woke = true; return {}; }
-      return { kind: 'sleep', checkpoint: { ready: true }, until: api.now() + 350 };
+      return { kind: 'sleep', checkpoint: { ready: true }, until: start + 60_000 };
     }
   })] });
   const agent = { model: 'faux/faux-1', instructions: '' };
@@ -981,6 +999,7 @@ it('checks tool permission again when Pi wakes an invocation parked before resta
   }
   expect(sleeping).toBe(true);
   await first.close();
+  now.mockReturnValue(start + 60_000);
   const second = await open({ ...options, dataDir: roots[0], extensions: [], agent: { ...agent } });
   const state = await settled(second, id);
   expect(woke).toBe(false);

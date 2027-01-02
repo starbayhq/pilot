@@ -7,7 +7,7 @@ import type { AuthInteraction, LoginOptions, OAuthCredential } from '@earendil-w
 import { createRuntime, NoEligibleModels, type PilotRuntime } from '../src/index.ts';
 import { ChatGPTStore } from '../src/credentials.ts';
 import { modelRegistry } from '../src/models.ts';
-import { settled } from './runtime-fixture.ts';
+import { eventually, settled } from './runtime-fixture.ts';
 
 vi.mock('../src/chatgpt-session.ts', async (original) => ({
   ...await original<typeof import('../src/chatgpt-session.ts')>(),
@@ -114,7 +114,7 @@ it('stages a verified account model and restores its private credentials without
   transport.mockReturnValueOnce(response.promise);
   await runtime.submit(id, 'Hold the run', 'active');
   try {
-    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+    await eventually(() => expect(transport).toHaveBeenCalledTimes(2));
     await runtime.chatgpt.logout();
     await expect(runtime.submit(id, 'Still busy', 'busy')).rejects.toMatchObject({ status: 409 });
   } finally { response.resolve(new Response(null, { status: 400 })); }
@@ -152,7 +152,7 @@ it('hides a disconnecting account immediately and revokes the latest token exact
     await registry.chatgpt.login(interaction);
     fixture.rotating.mockReturnValueOnce(rotation.promise);
     const refresh = registry.models.getAuth('openai');
-    await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
+    await eventually(() => expect(fixture.refreshes).toBe(1));
     transport.mockClear().mockResolvedValueOnce(Response.json({ issuer, revocation_endpoint: issuer + '/revoke' }))
       .mockReturnValueOnce(confirmed.promise);
     const disconnect = Promise.all([registry.chatgpt.logout(), registry.chatgpt.logout()]);
@@ -161,7 +161,7 @@ it('hides a disconnecting account immediately and revokes the latest token exact
     expect(transport).not.toHaveBeenCalled();
     rotation.resolve();
     await refresh;
-    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+    await eventually(() => expect(transport).toHaveBeenCalledTimes(2));
     expect(transport.mock.calls[1][1].body.get('token')).toBe('rotated-refresh');
     expect(await registry.models.getAuth('openai')).toBeUndefined();
     expect(await readFile(join(dir, 'chatgpt-auth.json'), 'utf8')).toContain('rotated-refresh');

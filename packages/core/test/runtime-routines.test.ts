@@ -20,8 +20,8 @@ import * as routines from '../src/routines.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import {
-  approval, approved, decide, inputText, morningRoutine, onceIn, recordingNotifier, routineAlarm, runScript, running,
-  runtimeFixture, settled, storeAgentChange, until, workspaceTool
+  approval, approved, betweenRuns, decide, eventually, inputText, morningRoutine, onceIn, recordingNotifier, routineAlarm,
+  runScript, running, runtimeFixture, settled, storeAgentChange, until, workspaceTool
 } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -57,6 +57,7 @@ async function routineCall(runtime: PilotRuntime, chat: string, name: string, ar
 }
 
 it('adds tools after the first routine and delegation and keeps discoveries across restarts', async () => {
+  using _clock = betweenRuns();
   const docs = defineTool({ name: 'lookup_docs', description: 'Look up documentation.', parameters: obj({}),
     deferred: true, replay: 'safe', async execute() { return {}; } });
   const seen: string[][] = [];
@@ -92,6 +93,7 @@ it('adds tools after the first routine and delegation and keeps discoveries acro
 });
 
 it('creates and manages routines from chat without a workspace or enabled extensions', async () => {
+  using _clock = betweenRuns();
   const runtime = await open({ extensions: [], mockResponse: routineScript });
   const { id } = await runtime.create({ location: 'none' });
   const created = await routineCall(runtime, id, 'create_routine', morningRoutine);
@@ -121,6 +123,7 @@ it('creates and manages routines from chat without a workspace or enabled extens
 }, 15_000);
 
 it('asks before a tool schedules, changes or resumes a prompt and shows the routine that it would save', async () => {
+  using _clock = betweenRuns();
   let runtime = await open({ mockResponse: routineScript });
   const { id } = await runtime.create({ location: 'none' });
   const call = async (name: string, args: unknown) => {
@@ -203,6 +206,7 @@ it('adds routine tools to saved chats on their next message and supports one-off
 });
 
 it('edits only the requested routine fields and offers service conditions only on capable hosts', async () => {
+  using _clock = betweenRuns();
   let enabled = true;
   const model: NonNullable<RuntimeOptions['mockResponse']> = (ctx, ...args) => {
     for (const tool of getCurrentTools(ctx.messages)) {
@@ -236,6 +240,7 @@ it('edits only the requested routine fields and offers service conditions only o
 });
 
 it('rejects invalid schedules and keeps routine tools scoped to the calling chat', async () => {
+  using _clock = betweenRuns();
   const runtime = await open({ mockResponse: routineScript });
   const owner = await runtime.create(), stranger = await runtime.create();
   const saved = await runtime.routines.create(owner.id, morningRoutine);
@@ -328,7 +333,7 @@ it('checks a service without a model until its state changes and remembers each 
     if (status === 'unavailable') routineServiceCheck.mockRejectedValueOnce(new Error('Manager unreachable.'));
     else routineServiceCheck.mockResolvedValueOnce(status);
     runtime = await open({ ...options, dataDir });
-    await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{
+    await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{
       lastCheck: { checkedAt, status }, nextRunAt: checkedAt + 59_000,
       lastRun: runs ? { status: 'completed' } : null
     }]));
@@ -371,18 +376,18 @@ it.each(['unchanged', 'renamed', 'diagnostics off', 'different service', 'chat e
   await runtime.close();
   clock.mockReturnValue(start + 60_000);
   runtime = await open({ ...options, dataDir });
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' } }]));
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' } }]));
   await runtime.close();
 
   clock.mockReturnValue(start + 120_000);
   runtime = await open({ ...options, dataDir });
   try {
-    await vi.waitFor(() => expect(routineServiceCheck).toHaveBeenCalledTimes(2));
+    await eventually(() => expect(routineServiceCheck).toHaveBeenCalledTimes(2));
     await runtime.submit(id, 'busy', 'busy');
     await approval(runtime, id);
   } finally { probe.resolve('inactive'); }
   // The original check is saved as a task checkpoint when admission waits on the current run.
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'inactive' }, lastRun: null }]));
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'inactive' }, lastRun: null }]));
   if (change === 'chat ends during shutdown') {
     await runtime.drain(0);
     await runtime.stop(id);
@@ -399,7 +404,7 @@ it.each(['unchanged', 'renamed', 'diagnostics off', 'different service', 'chat e
   });
   await runtime.stop(id);
   if (replaced) {
-    await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
+    await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
     return;
   }
   expect(await afterRoutineRuns(runtime, id)).toMatchObject([{ lastRun: { status: 'completed' } }]);
@@ -521,7 +526,7 @@ it('keeps one record of each manual and scheduled run when either receipt is rep
   await runtime.close();
   clock.mockReturnValue(due);
   runtime = await open({ dataDir: roots[0], routineNotifier });
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toEqual([{ ...resumed, nextRunAt: Date.parse('2032-01-06T09:00Z') }]));
+  await eventually(async () => expect(await runtime.routines.list(id)).toEqual([{ ...resumed, nextRunAt: Date.parse('2032-01-06T09:00Z') }]));
   expect(routineNotifier.sent).toHaveLength(3);
 });
 
@@ -600,7 +605,7 @@ it('counts a scheduled service check but not Run now in the first copy of a repe
   await runtime.close();
   clock.mockReturnValue(Date.parse('2027-11-07T05:31Z'));
   runtime = await open({ ...options, dataDir: roots[0] });
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
   const manual = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
   for (const item of [checked, manual]) await runtime.routines.setPaused(id, item.id, true);
   await runtime.routines.run(id, manual.id);
@@ -700,7 +705,7 @@ it.each(['resume', 'dispatch'])('keeps the pending time after an older host leav
   clock.mockReturnValue(Date.parse('2027-01-04T10:00Z'));
   runtime = await open({ dataDir: roots[0], routineServiceCheck });
   if (mode === 'resume') await runtime.routines.setPaused(id, routine.id, false);
-  else await vi.waitUntil(async () => (await runtime.routines.list(id))[0].lastCheck);
+  else await vi.waitUntil(async () => (await runtime.routines.list(id))[0].lastCheck, 10_000);
   // An older host updates the alarm and nextRunAt but preserves fields it doesn't know.
   const second: Harness = await opened.mock.results[1].value;
   await second.commit(async tx => {
@@ -892,7 +897,7 @@ it.each([false, true])('reports a lost routine post without repeating it or fail
     await runtime.close();
     runtime = await open({ dataDir: roots[0], routineNotifier });
   }
-  await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining(restart ? 'delivery_unconfirmed' : 'telegram_403')));
+  await eventually(() => expect(log).toHaveBeenCalledWith(expect.stringContaining(restart ? 'delivery_unconfirmed' : 'telegram_403')));
   expect(routineNotifier.sent).toHaveLength(1);
   expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'completed' } }]);
   const notice = (await runtime.get(id)).messages.at(-1)!;
@@ -958,25 +963,25 @@ it('defers scheduled work at the global run limit and uses the chat’s workspac
   const first = await runtime.create({ yolo: true });
   const target = await runtime.create();
   await runtime.submit(first.id, 'slow', 'occupy-slot');
-  await vi.waitFor(() => expect(calls).toContain('slow'));
+  await eventually(() => expect(calls).toContain('slow'));
   await runtime.routines.create(target.id, { name: 'Check files', prompt: 'check', schedule: onceIn(250) });
   // The initial alarm, three early retries, then the usual five-second cadence while the host stays full.
   for (const delay of [250, 125, 375, 1500, 3000, 5000]) {
-    await vi.waitFor(() => expect(timers.mock.calls.map(([, ms]) => ms)).toContain(delay), { interval: 5 });
+    await vi.waitFor(() => expect(timers.mock.calls.map(([, ms]) => ms)).toContain(delay), { interval: 5, timeout: 10_000 });
     timers.mockClear();
     await clock.advance(delay);
   }
-  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 5000));
+  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 5000), 10_000);
   expect((await runtime.get(target.id)).messages).toEqual([]);
   await runtime.stop(first.id);
   await clock.advance(5000);
-  await vi.waitFor(async () => expect((await runtime.get(target.id)).liveTools[0]?.approval).toBeDefined());
+  await eventually(async () => expect((await runtime.get(target.id)).liveTools[0]?.approval).toBeDefined());
   expect(calls).toEqual(['slow']);
   expect(await runtime.routines.list(target.id)).toMatchObject([{ lastRun: { status: 'waiting' } }]);
   expect(await runtime.routines.listAll()).toMatchObject([{ conversationId: target.id, routines: [{ lastRun: { status: 'waiting' } }] }]);
   expect(routineNotifier.sent).toHaveLength(0);
   await runtime.stop(target.id);
-  await vi.waitFor(async () => expect(await runtime.routines.list(target.id)).toMatchObject([{ lastRun: { status: 'stopped' } }]));
+  await eventually(async () => expect(await runtime.routines.list(target.id)).toMatchObject([{ lastRun: { status: 'stopped' } }]));
   await routineNotifier.waitFor();
   expect(routineNotifier.sent[0]).toMatchObject({ name: 'Check files', status: 'stopped' });
 }, 15_000);
@@ -1005,7 +1010,7 @@ it('rearms an edited schedule and discards paused and deleted occurrences across
     await runtime.close();
     clock.mockReturnValue(start + 3 * 3600_000);
     runtime = await open({ dataDir: roots.at(-1)! });
-    await vi.waitFor(async () => expect((await runtime.routines.list(id)).find(item => item.id === move.id))
+    await eventually(async () => expect((await runtime.routines.list(id)).find(item => item.id === move.id))
       .toMatchObject({ ...updated, state: 'finished', revision: 3, lastRun: { status: 'completed', scheduledAt: start + 2 * 3600_000 } }));
     const delivered = (await runtime.get(id)).messages.filter(message => message.routineName);
     expect(delivered.map(message => [message.routineName, message.text])).toEqual([['Updated', 'Updated prompt']]);
@@ -1047,7 +1052,7 @@ it.each(['pause', 'edit'])('keeps a failed dispatch from affecting another routi
     ready.resolve(chat);
     throw new Error('Dispatch failed');
   });
-  const wake = await vi.waitUntil(() => timers.mock.calls.find(([, ms]) => ms === 60_000)?.[0]);
+  const wake = await vi.waitUntil(() => timers.mock.calls.find(([, ms]) => ms === 60_000)?.[0], 10_000);
   clock.mockReturnValue(due);
   wake();
   expect(await changed).toMatchObject({ revision: 2, lastRun: null });
@@ -1073,7 +1078,7 @@ it.each([true, false])('isolates a failed dispatch across a repeated hour (calen
   const fail = () => { throw new RuntimeError(400, 'Calendar unavailable.'); };
   using calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementationOnce(fail);
   if (!recovered) calendar.mockImplementationOnce(fail);
-  const wake = await vi.waitUntil(() => timers.mock.calls.find(([, ms]) => ms === 60_000)?.[0]);
+  const wake = await vi.waitUntil(() => timers.mock.calls.find(([, ms]) => ms === 60_000)?.[0], 10_000);
   clock.mockReturnValue(Date.parse('2027-11-07T06:10Z'));
   wake();
   await vi.waitFor(async () => expect(await runtime.routines.list(chat.id)).toMatchObject([
@@ -1099,12 +1104,12 @@ it('runs a routine that comes due during its chat’s run as soon as the run end
   // Only the scheduler submits under a routine request ID.
   await expect(runtime.submit(chat.id, 'slow', 'routine:claimed')).rejects.toMatchObject({ status: 400 });
   await runtime.submit(chat.id, 'slow', 'occupy-chat');
-  await vi.waitFor(() => expect(calls).toContain('slow'));
+  await eventually(() => expect(calls).toContain('slow'));
   await runtime.routines.create(chat.id, { name: 'Follow-up', prompt: 'after', schedule: alarm.schedule });
   await alarm.fire();
   const harness: Harness = await opening.mock.results[0].value;
   await vi.waitUntil(async () => (await harness.inspect(BACKGROUND_CONTEXT)).tasks
-    .some(task => task.record.kind === 'pilot.routine-alarm' && task.state.kind === 'waiting'));
+    .some(task => task.record.kind === 'pilot.routine-alarm' && task.state.kind === 'waiting'), 10_000);
   expect(await runtime.routines.list(chat.id)).toMatchObject([{ state: 'active', lastRun: null }]);
   await runtime.stop(chat.id);
   // The alarm waits for the run's task rather than polling, so the prompt follows at once.

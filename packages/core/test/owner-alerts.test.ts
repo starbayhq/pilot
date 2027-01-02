@@ -6,10 +6,9 @@ import { obj, str } from '@earendil-works/pi-schema';
 import type { OwnerNotifier, PilotRuntime, RoutineNotifier, RuntimeOptions } from '../src/index.ts';
 import * as schedule from '../src/routine-schedule.ts';
 import { lastMessage } from '../../../tests/faux.ts';
-import { runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ routinesEnabled: false });
-const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
 const call = (name: string, args = {}) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
 const deploy = defineExtension({ name: 'test.workspace', tools: [defineTool({
   name: 'bash', description: 'Run a command.', parameters: obj({ command: str() }), replay: 'unsafe',

@@ -21,8 +21,8 @@ import { withoutRequestTime } from '../src/request-time.ts';
 import { transcriptPageSize } from '../src/view.ts';
 import { WebArtifactEntry, webArtifactsExtension } from '../src/web-artifacts.ts';
 import {
-  approval, approved, decide, follow, inputText, recordingNotifier, routineAlarm, runScript, runtimeFixture, settled,
-  storeAgentChange, switchingFixture, until, workspaceTool
+  approval, approved, betweenRuns, decide, eventually, follow, inputText, recordingNotifier, routineAlarm, runScript,
+  runtimeFixture, settled, storeAgentChange, switchingFixture, until, workspaceTool
 } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -45,7 +45,7 @@ it('restores the same Telegram chat for a new DM and ignores redeliveries across
   const directMessenger = { destination: 'telegram:dm:123:321', send };
   let runtime = await open({ directMessenger });
   await Promise.all([runtime.receiveDirectMessage(7, 'First question'), runtime.receiveDirectMessage(7, 'First question')]);
-  await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Local echo: First question' }]));
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Local echo: First question' }]));
   const [chat] = await runtime.list();
   expect(chat.title).toBe('Telegram');
   await runtime.configure(chat.id, { title: 'My bot' });
@@ -59,7 +59,7 @@ it('restores the same Telegram chat for a new DM and ignores redeliveries across
   await runtime.receiveDirectMessage(2, 'Second question');
   await runtime.receiveDirectMessage(7, 'First question');
   await runtime.receiveDirectMessage(2, 'Second question');
-  await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([
     { messageId: 7, text: 'Local echo: First question' }, { messageId: 2, text: 'Local echo: Second question' }
   ]));
   expect(await runtime.list()).toMatchObject([{ id: chat.id, title: 'My bot', archived: false }]);
@@ -83,16 +83,16 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   onTestFinished(() => { vi.unstubAllEnvs(); });
   let runtime = await open(options);
   await runtime.receiveDirectMessage(1, '', undefined, true);
-  await vi.waitFor(() => expect(sent()).toEqual([[1, 'This is a new chat. Earlier ones stay in Pilot.']]));
+  await eventually(() => expect(sent()).toEqual([[1, 'This is a new chat. Earlier ones stay in Pilot.']]));
   const [first] = await runtime.list();
   await runtime.configure(first.id, { location: 'local', project: 'Garden', workspaceRevision: 0 });
   await runtime.configure(first.id, { offline: true });
   await runtime.configure(first.id, { yolo: true });
   await runtime.receiveDirectMessage(2, 'Long task');
   await Promise.all([3, 3].map(id => runtime.receiveDirectMessage(id, 'Second topic', undefined, true)));
-  await vi.waitFor(() => expect(sent().slice(1)).toEqual([[3, 'Re: Second topic']]));
+  await eventually(() => expect(sent().slice(1)).toEqual([[3, 'Re: Second topic']]));
   task.resolve();
-  await vi.waitFor(() => expect(sent().slice(2)).toEqual([[2, 'Re: Long task']]));
+  await eventually(() => expect(sent().slice(2)).toEqual([[2, 'Re: Long task']]));
   // Pilot stops after it started the chat and before it saved the message.
   await expect(runtime.receiveDirectMessage(4, 'Third topic', async () => { throw new Error('stopped'); }, true)).rejects.toThrow('stopped');
   await runtime.close();
@@ -100,9 +100,9 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   await runtime.receiveDirectMessage(3, 'Second topic', undefined, true);
   await runtime.receiveDirectMessage(4, 'Third topic', undefined, true);
   await runtime.receiveDirectMessage(4, 'Third topic', undefined, true);
-  await vi.waitFor(() => expect(sent().slice(3)).toEqual([[4, 'Re: Third topic']]));
+  await eventually(() => expect(sent().slice(3)).toEqual([[4, 'Re: Third topic']]));
   await runtime.receiveDirectMessage(5, 'More');
-  await vi.waitFor(() => expect(sent().slice(4)).toEqual([[5, 'Re: More']]));
+  await eventually(() => expect(sent().slice(4)).toEqual([[5, 'Re: More']]));
   const third = (await runtime.list()).find(chat => chat.title === 'Telegram')!;
   const settings = { location: 'local', project: 'Garden', offline: true };
   const state = await runtime.get(third.id);
@@ -113,7 +113,7 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   // Another project that takes the name is not the one this bot worked in.
   local.projects[0].scope = 'replacement';
   await runtime.receiveDirectMessage(6, '', undefined, true);
-  await vi.waitFor(() => expect(sent().slice(5)).toEqual([[6, 'This is a new chat. Earlier ones stay in Pilot.']]));
+  await eventually(() => expect(sent().slice(5)).toEqual([[6, 'This is a new chat. Earlier ones stay in Pilot.']]));
   const chats = await runtime.list();
   expect(chats.map(chat => chat.title).sort()).toEqual(['Telegram', 'Telegram · Long task', 'Telegram · Second topic', 'Telegram · Third topic']);
   const latest = await runtime.get(chats.find(chat => chat.title === 'Telegram')!.id);
@@ -142,7 +142,7 @@ it('counts a Pi input committed just ahead of a Telegram message', async () => {
   await Promise.all([...writes, internal.submit({ type: 'input', content: 'Hold' }, BACKGROUND_CONTEXT),
     runtime.receiveDirectMessage(2, 'Next')]);
   expect((await harness.inspect(BACKGROUND_CONTEXT)).submissions.map(s => s.conversationId)).toEqual([internal.id]);
-  await vi.waitFor(() => expect(send.mock.calls[0]?.[0].text).toMatch(/concurrent run limit/));
+  await eventually(() => expect(send.mock.calls[0]?.[0].text).toMatch(/concurrent run limit/));
 });
 
 it('replies to a DM queued behind a retained Pi follow-up', async () => {
@@ -161,7 +161,7 @@ it('replies to a DM queued behind a retained Pi follow-up', async () => {
   await runtime.receiveDirectMessage(2, 'New');
   // Earlier needs approval before Pi can place the DM.
   await decide(runtime, id, true);
-  await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ messageId: 2, text: 'New answer', link: expect.objectContaining({ conversationId: id }) }, expect.anything()));
+  await eventually(() => expect(send).toHaveBeenCalledWith({ messageId: 2, text: 'New answer', link: expect.objectContaining({ conversationId: id }) }, expect.anything()));
 });
 
 it.each(['Telegram', 'routine', 'web'])('preserves the origin and request of a %s reply across Resume and compaction', async origin => {
@@ -209,13 +209,13 @@ it('uses web approvals and busy replies for DMs', async () => {
   const [{ id }] = await runtime.list();
   await approval(runtime, id);
   await runtime.receiveDirectMessage(12, 'Another question');
-  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.', plain: true }));
+  await eventually(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.', plain: true }));
   expect(calls).toEqual([]);
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
   await runtime.receiveDirectMessage(11, 'check');
   await decide(runtime, id, true);
-  await vi.waitFor(() => expect(send.mock.calls[1]?.[0]).toMatchObject({ messageId: 11, text: 'Done.', link: { conversationId: id } }));
+  await eventually(() => expect(send.mock.calls[1]?.[0]).toMatchObject({ messageId: 11, text: 'Done.', link: { conversationId: id } }));
   expect(calls).toEqual(['check']);
 });
 
@@ -232,12 +232,12 @@ it.each(['is offline', 'cannot open its project'])('answers the first DM when th
       binding: id => down && offline ? undefined : locations.binding(id) } } });
   let runtime = await start(true);
   await runtime.receiveDirectMessage(1, 'Hello');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await eventually(() => expect(send).toHaveBeenCalledTimes(1));
   expect(send.mock.calls[0][0]).toMatchObject({ messageId: 1, text: 'Local echo: Hello' });
   await runtime.close();
   runtime = await start(false);
   await runtime.receiveDirectMessage(2, 'Again');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   // It follows the web access of chats without a workspace, not that of the project it could not open.
   expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none', offline: true }]);
 });
@@ -256,7 +256,7 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   await decide(runtime, id, true);
   await settled(runtime, id);
   await runtime.receiveDirectMessage(7, 'read file');
-  await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Done.' }]));
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 7, text: 'Done.' }]));
   const chats = await runtime.list();
   expect(chats).toHaveLength(2);
   const current = chats.find(chat => chat.id !== id)!;
@@ -264,13 +264,13 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   // The owner can also connect another account while Pilot runs.
   directMessenger.destination = 'telegram:dm:123:555';
   await runtime.receiveDirectMessage(7, 'read file');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   expect(await runtime.list()).toHaveLength(3);
   // The account can change while the delivery of an answer is being saved, after its first look at the destination.
   let looks = 0;
   Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 3 ? '777' : '555') });
   await runtime.receiveDirectMessage(8, 'read file');
-  await vi.waitFor(() => expect(looks).toBe(4));
+  await eventually(() => expect(looks).toBe(4));
   expect(send).toHaveBeenCalledTimes(2);
 });
 
@@ -335,7 +335,7 @@ it('keeps the failure category of a scheduled model request after a later messag
   });
 
   await runtime.receiveDirectMessage(1, 'Any news?');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await eventually(() => expect(send).toHaveBeenCalledOnce());
   await routineNotifier.waitFor();
   const dm = (await runtime.list()).find(chat => chat.title === 'Telegram')!;
   const last = (await runtime.get(dm.id)).messages.at(-1)!;
@@ -647,12 +647,12 @@ it('offers Resume and reports a failure when the model stays silent', async () =
   expect(routineNotifier.sent[0]).toMatchObject({ status: 'failed', detail: reason });
   expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed', reason } }]);
   await runtime.receiveDirectMessage(1, 'Check the log.');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ messageId: 1, text: reason, link: expect.objectContaining({ label: 'Details in Pilot' }) }, expect.anything()));
+  await eventually(() => expect(send).toHaveBeenCalledWith({ messageId: 1, text: reason, link: expect.objectContaining({ label: 'Details in Pilot' }) }, expect.anything()));
 
   // The link leads to what the chat shows last, not to the empty reply or to Pilot's request to go on.
   mockResponse.mockReturnValueOnce(fauxAssistantMessage('')).mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401' }));
   await runtime.receiveDirectMessage(2, 'Check it again.');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   const { conversationId, entry } = send.mock.calls[1][0].link!;
   expect(entry).toBe(parseInt((await runtime.get(conversationId)).messages.at(-1)!.id));
 });
@@ -1116,20 +1116,20 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   const prepare = vi.fn(async () => [{ ...picture, parts: [image] }]);
   await runtime.receiveDirectMessage(1, 'What is this?', prepare);
   await runtime.receiveDirectMessage(1, 'What is this?', prepare);
-  await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 1, text: 'A cat.' }]));
+  await eventually(() => expect(send.mock.calls.map(([reply]) => reply)).toMatchObject([{ messageId: 1, text: 'A cat.' }]));
   expect(prepare).toHaveBeenCalledExactlyOnceWith(true);
   expect(received).toEqual([[{ type: 'text', text: 'What is this?' }, image]]);
   const [{ id }] = await runtime.list();
   expect((await runtime.get(id)).messages[0]).toMatchObject({ text: 'What is this?', attachments: [picture] });
   await runtime.receiveDirectMessage(2, '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
-  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.', plain: true }));
+  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.', plain: true }));
   await expect(runtime.receiveDirectMessage(3, '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   // The file goes only to the model that was selected when it came, and nowhere once the bot is disconnected.
   await runtime.receiveDirectMessage(3, '', async () => {
     await runtime.configure(id, { model: 'deepseek/deepseek-v4-pro' });
     return prepare();
   });
-  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed'), plain: true }));
+  await eventually(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed'), plain: true }));
   await runtime.receiveDirectMessage(4, '', async () => {
     directMessenger.destination = undefined;
     return prepare();
@@ -1330,6 +1330,7 @@ it('rejects invalid browser timezones and keeps the last accepted default across
 });
 
 it('supplies the browser timezone to a model creating a 9 AM routine, and the routine’s own when it runs', async () => {
+  using _clock = betweenRuns();
   const prompts: string[] = [];
   const runtime = await open({ mockResponse: ctx => {
     const prompt = getCurrentSystemPrompt(ctx.messages);
@@ -1979,7 +1980,7 @@ it('labels cut-off direct replies even without visible text', async () => {
   const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse });
   for (const id of [1, 2, 3]) {
     await runtime.receiveDirectMessage(id, 'Question ' + id);
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(id));
+    await eventually(() => expect(send).toHaveBeenCalledTimes(id));
   }
   const [{ id: conversationId }] = await runtime.list();
   const { messages } = await runtime.get(conversationId);

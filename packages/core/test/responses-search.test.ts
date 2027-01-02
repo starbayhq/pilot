@@ -11,6 +11,7 @@ import { createHostedSearchExtension, hostedSearchPayload } from '../src/hosted-
 import { modelRegistry } from '../src/models.ts';
 import { addSummaryCitations, citationNote, withCitations, withSearchMetadata } from '../src/search-metadata.ts';
 import { createTurnContext } from '../src/turn-budget.ts';
+import { settled } from './runtime-fixture.ts';
 
 const modelId = 'gpt-5.5';
 const localTools = ['local_read', 'search_public_web', 'read_url'].map(name => ({
@@ -311,11 +312,12 @@ it('requests a text-only Responses closeout when local and hosted tools are enab
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Check the artifact.', 'check');
-    await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Finished.'));
+    const chat = await settled(runtime, id);
+    expect(chat.messages.at(-1)?.text).toBe('Finished.');
     expect(bodies).toHaveLength(2);
     expect(bodies[0].tools).toContainEqual({ type: 'web_search' });
     expect(bodies[1].tool_choice).toBe('none');
-    expect((await runtime.get(id)).resumableRunId).toBeDefined();
+    expect(chat.resumableRunId).toBeDefined();
   } finally { await runtime.close(); }
 });
 
@@ -378,8 +380,8 @@ it('keeps hosted search on delegated provider requests and returns the cited res
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Delegate the news research and report back.', 'delegate-search');
-    await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Collected the delegated research.'));
-    const parent = await runtime.get(id);
+    const parent = await settled(runtime, id);
+    expect(parent.messages.at(-1)?.text).toBe('Collected the delegated research.');
     expect(parent.delegations).toEqual([expect.objectContaining({ status: 'completed' })]);
     expect(parentBodies).toHaveLength(3);
     expect(childBodies).toHaveLength(1);

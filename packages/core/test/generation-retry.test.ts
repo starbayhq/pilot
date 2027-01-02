@@ -241,6 +241,13 @@ it('waits for a complete answer to generate the first title', async () => {
   expect(JSON.stringify(requests[2].body.input)).toContain('April planting advice');
 });
 
+/** Gives a new chat its title, with one request for the reply and one for the title. An earlier reply's title request comes first. */
+async function titleAnotherChat() {
+  const { id } = await runtime!.create({ title: 'Untitled', autoTitle: true });
+  await runtime!.submit(id, 'Plan a garden', 'another');
+  await waitForChat(runtime!, id, s => s.title !== 'Untitled');
+}
+
 it('protects even an identical manual rename while a title request is in flight', async () => {
   const titleRequest = Promise.withResolvers<ServerResponse>();
   reply = (res, n) => { if (n === 2) titleRequest.resolve(res); else answer(res); };
@@ -255,8 +262,9 @@ it('protects even an identical manual rename while a title request is in flight'
     await runtime.submit(id, 'Continue', String(turn));
     expect((await settled(runtime, id)).status).toBe('idle');
   }
+  await titleAnotherChat();
   expect((await runtime.get(id)).title).toBe('Keep this title');
-  expect(requests).toHaveLength(6);
+  expect(requests).toHaveLength(6 + 2);
 });
 
 it('skips automatic titles for explicit names and Local echo', async () => {
@@ -268,7 +276,8 @@ it('skips automatic titles for explicit names and Local echo', async () => {
     await runtime.submit(id, 'Plan a garden', 'first');
     expect((await settled(runtime, id)).status).toBe('idle');
   }
-  expect(requests).toHaveLength(1);
+  await titleAnotherChat();
+  expect(requests).toHaveLength(1 + 2);
   expect(mockResponse).toHaveBeenCalledOnce();
 });
 

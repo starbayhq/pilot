@@ -76,8 +76,9 @@ it('drops a chat whose queued message followed the question, and lists it again 
   await started.promise;
   await runtime.submit(id, 'Medium', 'two', { ...web, steerId });
   release.resolve();
-  await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Medium it is.'));
-  expect((await settled(runtime, id)).pendingQuestionId).toBeUndefined();
+  const answered = await settled(runtime, id);
+  expect(answered.messages.at(-1)?.text).toBe('Medium it is.');
+  expect(answered.pendingQuestionId).toBeUndefined();
   expect(await asking()).toEqual([]);
 
   await runtime.submit(id, 'Order another', 'three', web);

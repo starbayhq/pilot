@@ -6,7 +6,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { RuntimeError, type RuntimeOptions, type UndoneFiles } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { waitForAbort } from '../../../tests/faux.ts';
-import { runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
 const files = (restored: string[], kept: string[] = [], omitted = false): UndoneFiles => ({ omitted,
@@ -36,7 +36,7 @@ it('tells the model and the chat what was undone, and takes no message until the
   const { messages: before } = await settled(runtime, id);
   await expect(runtime.undoReply(id, 1, 'now')).rejects.toMatchObject({ status: 409 });
   const undone = runtime.undoReply(id, 0, 'now');
-  await vi.waitFor(() => expect(undo).toHaveBeenCalledOnce());
+  await eventually(() => expect(undo).toHaveBeenCalledOnce());
   expect(undo).toHaveBeenCalledWith({ chat: id, id: String(reply), revision: 0 }, 'now', expect.anything());
   await expect(runtime.submit(id, 'Go on', 'two')).rejects.toThrow('still undoing');
   await expect(runtime.undoReply(id, 0, 'now')).rejects.toMatchObject({ status: 409 });
@@ -94,7 +94,7 @@ it('keeps Resume and an open question, and finishes before Pilot closes', async 
     return last === 'Ask' ? fauxAssistantMessage(asked, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
   });
   await runtime.submit(id, 'Stop', 'one');
-  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  await eventually(() => expect(seen).toHaveLength(1));
   await runtime.stop(id);
   const stopped = await settled(runtime, id);
   expect(stopped.resumableRunId).toBeDefined();
@@ -112,7 +112,7 @@ it('keeps Resume and an open question, and finishes before Pilot closes', async 
   release = Promise.withResolvers();
   const undone = runtime.undoReply(id, 0, 'now');
   const closed = vi.fn();
-  await vi.waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(undo).toHaveBeenCalledTimes(2));
   expect((await runtime.get(id)).pendingQuestionId).toBe(pendingQuestionId);
   const closing = runtime.close().then(closed);
   await new Promise(resolve => setTimeout(resolve, 50));

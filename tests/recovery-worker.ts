@@ -206,8 +206,12 @@ try {
     const { id } = await runtime.create({ title: 'Recovery test' });
     let receipt = '';
     if (scenario === 'routine') {
-      const localTime = new Date(Date.now() + 250).toISOString().slice(0, -1);
+      // Hold the clock until the routine is saved. Its time may not have passed by then.
+      const { now } = Date, saving = now();
+      Date.now = () => saving;
+      const localTime = new Date(saving + 250).toISOString().slice(0, -1);
       const routine = await runtime.routines.create(id, { name: 'Crash probe', prompt, schedule: { kind: 'once', timezone: 'UTC', localTime } });
+      Date.now = now;
       while (!(await runtime.get(id)).partial) await delay(10);
       assert.equal((await runtime.routines.list(id))[0].lastRun?.status, 'running');
       // A client cannot claim the occurrence's request ID, which only the scheduler uses.
@@ -243,7 +247,9 @@ try {
     } else if (scenario !== 'mcp') {
       while (!(await runtime.get(id)).partial) await delay(10);
     }
-    process.send!({ conversationId: id, submissionId: receipt, childId });
+    await new Promise(sent => process.send!({ conversationId: id, submissionId: receipt, childId }, sent));
+    // The reply is still streaming. Stop this process, so it can't finish before the driver's SIGKILL.
+    if (scenario === 'model' || scenario === 'routine') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
     // Stay alive for the driver's SIGKILL, including while a contender opens the store.
     await delay(30_000);
     throw new Error('Driver did not terminate the child process.');

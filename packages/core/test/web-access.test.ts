@@ -7,7 +7,7 @@ import { obj } from '@earendil-works/pi-schema';
 import { lastMessage } from '../../../tests/faux.ts';
 import type { GuardedTool, HostExtension, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
-import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ maxConcurrentRuns: 2 });
 const call = (name: string, args: Record<string, string | number> = {}) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
@@ -46,7 +46,7 @@ it('keeps online tools from a chat without web access, its delegated tasks and i
   await settled(runtime, id);
   const routine = await runtime.routines.create(id, { name: 'Later', prompt: 'scheduled', schedule: onceIn(3600_000) });
   await runtime.routines.run(id, routine.id);
-  await vi.waitFor(() => expect(offered.has('scheduled')).toBe(true));
+  await eventually(() => expect(offered.has('scheduled')).toBe(true));
   await settled(runtime, id);
   for (const input of ['look', 'child', 'scheduled']) {
     expect(offered.get(input)!.tools).toContain('local');
@@ -150,7 +150,7 @@ it('changes web access only between replies and delegated tasks, and keeps it ac
   expect((await settled(runtime, id)).status).toBe('idle');
   await expect(runtime.configure(id, { offline: true })).rejects.toThrow('Finish or cancel all delegated tasks before changing web access.');
   release.resolve();
-  await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
+  await eventually(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
   expect((await runtime.configureSummary(id, { offline: true })).offline).toBe(true);
   await runtime.close();
   expect((await (await open({ dataDir: roots.at(-1), extensions })).get(id)).offline).toBe(true);

@@ -12,8 +12,8 @@ import { Chat } from '../src/chat.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { webArtifactsExtension } from '../src/web-artifacts.ts';
 import {
-  approval, decide, follow, inputText, morningRoutine, onceIn, routineAlarm, runScript, running, runtimeFixture, settled,
-  switchingFixture, until, workspaceTool
+  approval, betweenRuns, decide, follow, inputText, morningRoutine, onceIn, routineAlarm, runScript, running, runtimeFixture,
+  settled, switchingFixture, until, workspaceTool
 } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -931,6 +931,7 @@ it('switches an idle conversation without transferring YOLO, project access or s
 });
 
 it('rejects stale routine creation but replays a committed request in its original workspace', async () => {
+  using _clock = betweenRuns();
   const runtime = await open(switchingFixture().options);
   const { id } = await runtime.create({ location: 'none' });
   const key = crypto.randomUUID();
@@ -949,7 +950,7 @@ it.each([undefined, 'none'] as const)('keeps a routine with location %s out of a
   const { options, calls } = switchingFixture();
   let runtime = await open();
   const { id } = await runtime.create({ location });
-  const saved = await runtime.routines.create(id, morningRoutine);
+  const saved = await runtime.routines.create(id, { ...morningRoutine, schedule: onceIn(3600_000) });
   await runtime.close();
 
   using alarm = routineAlarm();
@@ -1004,6 +1005,7 @@ it('rejects a competing workspace switch while a project is being opened', async
 });
 
 it('keeps a routine’s child in its own workspace and blocks switching or continuing it under another grant', async () => {
+  using _clock = betweenRuns();
   const { options, calls } = switchingFixture();
   let childId = '';
   const runtime = await open({ ...options, delegationEnabled: true, mockResponse: (ctx, ...rest) => {

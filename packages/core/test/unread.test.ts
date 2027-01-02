@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
-import { routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
 // The model also gets the time of each request.
@@ -143,12 +143,12 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
   expect(await unread(runtime)).toEqual([]);
 
   // Nobody got these: one that Telegram did not confirm, and one for an account that is gone. The chat says so.
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(send).toHaveBeenCalledTimes(2));
   send.mockRejectedValueOnce(new Error('No answer.'));
   for (const [message, destination] of [[3, 'test'], [4, 'other']] as const) {
     await runtime.receiveDirectMessage(message, 'Again');
     directMessenger.destination = destination;
-    await vi.waitFor(async () => expect((await runtime.activity()).unread).toHaveLength(1));
+    await eventually(async () => expect((await runtime.activity()).unread).toHaveLength(1));
     const report = await runtime.get(id);
     expect(report.messages.slice(-2)).toMatchObject([{ text: 'Hello.' }, { role: 'system', failed: true, text: 'One of Pilot’s messages may not have reached Telegram.' }]);
     expect((await runtime.activity()).unread).toMatchObject([{ failures: [last(report).messageId] }]);
@@ -379,7 +379,7 @@ it('runs a routine now, in any state, without touching its schedule', async () =
   const state = await settled(runtime, id);
   expect(state.messages[0]).toMatchObject({ routineName: 'Morning', text: 'Check the trains.' });
   expect(await runtime.routines.list(id)).toMatchObject([{ ...routine, lastRun: { status: 'completed', messageId: last(state).messageId } }]);
-  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
+  await eventually(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
   expect(routineNotifier.send.mock.calls[0][0]).toMatchObject({ name: 'Morning', status: 'completed', detail: 'Two trains are late.' });
   expect(await unread(runtime)).toEqual(['Trains']);
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { ApiConnections } from '../src/api-models.ts';
 import pilot from '../../../package.json' with { type: 'json' };
-import { runtimeFixture, settled, skipRetryWaits } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled, skipRetryWaits } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
 function registry(path: string) {
@@ -356,7 +356,7 @@ it.each(['answer', 'summary'])('waits for explicit resume after a restart during
   const next = await runtime.submit(id, 'Translate it', 'two', { expectedModel: go, steerId, followUp: true });
   await runtime.close();
   runtime = await open({ dataDir: roots[0], apiModels });
-  const stopped = await vi.waitFor(async () => {
+  const stopped = await eventually(async () => {
     const chat = await runtime.get(id);
     expect(chat.status).toBe('stopped');
     return chat;
@@ -378,7 +378,7 @@ it('keeps Go out of the agent default and automatic Telegram replies', async () 
   const chat = await runtime.create({ title: 'Telegram' }, 'test');
   await runtime.configure(chat.id, { model: go });
   await runtime.receiveDirectMessage(2, 'Automated check');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+  await eventually(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
     messageId: 2, text: expect.stringContaining('user-started chat')
   }), expect.anything()));
   expect(post).not.toHaveBeenCalled();

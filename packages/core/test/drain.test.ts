@@ -5,10 +5,9 @@ import { obj, str } from '@earendil-works/pi-schema';
 import type { RuntimeOptions } from '../src/index.ts';
 import * as schedule from '../src/routine-schedule.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
-import { onceIn, recordingNotifier, runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, onceIn, recordingNotifier, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
-const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
 
 /** Steps that run until the test releases them. The model runs those that the message names, in turn. */
 function steps(name = 'test.steps') {

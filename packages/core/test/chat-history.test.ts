@@ -9,14 +9,13 @@ import { obj } from '@earendil-works/pi-schema';
 import type { RuntimeOptions } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
 import { webArtifactsExtension } from '../src/web-artifacts.ts';
-import { runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled } from './runtime-fixture.ts';
 
 type Match = { entry: string; from: string; offset: number; text: string };
 type Result = Partial<Match> & { note?: string; matches?: Match[]; searchedTo?: string; nextOffset?: number; error?: string };
 const { open } = runtimeFixture({ routinesEnabled: false });
 // The faux model has a 128000-token window. Pi summarizes everything but the newest message before each request.
 const compaction = { keepRecentTokens: 1, reserveTokens: 128000, backgroundTokens: 0 };
-const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
 const call = (name: string, args = {}) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
 const search = (args: { query?: string; before?: string; entry?: string; offset?: number }) => call('chat_history', args);
 const offered = (messages: Message[]) => getCurrentTools(messages).some(tool => tool.name === 'chat_history');

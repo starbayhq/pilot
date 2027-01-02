@@ -8,7 +8,7 @@ import { obj, str } from '@earendil-works/pi-schema';
 import type { ReplyKey, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { publishProjectFile, webArtifactsExtension } from '../src/web-artifacts.ts';
-import { routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ maxConcurrentRuns: 2 });
 const tool = (name: string, args: Record<string, string | number>) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
@@ -57,7 +57,7 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   expect(await runtime.search('answer')).toEqual([]);
   const pin = await runtime.configureSummary(parent.id, { pinned: true });
   await runtime.submit(parent.id, 'parallel', 'parallel');
-  await vi.waitFor(() => expect([...hold.active].sort()).toEqual(['A', 'B']));
+  await eventually(() => expect([...hold.active].sort()).toEqual(['A', 'B']));
   const state = await settled(runtime, parent.id);
   expect(state.messages.at(-1)?.text).toContain('Parent continued');
   expect(state.delegations).toHaveLength(2);
@@ -79,14 +79,14 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
     await runtime.cancelDelegation(parent.id, a.conversationId, a.assignmentId);
     expect((await runtime.get(parent.id)).delegations?.[0]).toEqual({ ...a, startedAt: undefined, status: 'stopping' });
   } finally { cleanup.resolve(); }
-  await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[0].status).toBe('stopped'));
+  await eventually(async () => expect((await runtime.get(parent.id)).delegations?.[0].status).toBe('stopped'));
   expect(hold.completed.has('A')).toBe(false);
   expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('running');
   // The owner stopped the first task. The second one ends after its reply, and the next one does not collect it.
   await runtime.submit(parent.id, 'C', 'next');
-  await vi.waitFor(() => expect(hold.active.has('C')).toBe(true));
+  await eventually(() => expect(hold.active.has('C')).toBe(true));
   hold.release('B');
-  await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('completed'));
+  await eventually(async () => expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('completed'));
   expect(hold.completed.has('B')).toBe(true);
   // The list has it at once, although the chat is at work.
   expect(await runtime.activity()).toMatchObject({ running: [{ id: parent.id }], unread: [{ id: parent.id, replies: [expect.any(String)] }] });
@@ -109,12 +109,12 @@ it('tells about a task that ends while its parent is being stopped', async () =>
   } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'start', 'start');
-  await vi.waitFor(() => expect(hold.active.size).toBe(2));
+  await eventually(() => expect(hold.active.size).toBe(2));
   const stopped = runtime.stop(id);
   try {
-    await vi.waitFor(() => expect(hold.active.has('parent')).toBe(false));
+    await eventually(() => expect(hold.active.has('parent')).toBe(false));
     hold.release('task');
-    await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
+    await eventually(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
     expect((await runtime.get(id)).status).toBe('running');
   } finally { cleanup.resolve(); }
   await stopped;
@@ -143,7 +143,7 @@ it('bounds active children, releases parent run slots while waiting, and returns
   } });
   const parent = await runtime.create();
   await runtime.submit(parent.id, 'start', 'start');
-  await vi.waitFor(async () => expect((await runtime.get(parent.id)).liveTools.some(t => t.name === 'wait_delegate' && t.status === 'sleeping')).toBe(true));
+  await eventually(async () => expect((await runtime.get(parent.id)).liveTools.some(t => t.name === 'wait_delegate' && t.status === 'sleeping')).toBe(true));
   expect((await runtime.get(parent.id)).delegations).toHaveLength(1);
   const other = await runtime.create();
   await runtime.submit(other.id, 'hello', 'hello');
@@ -200,7 +200,7 @@ it('keeps child artifacts in publication order across a restart, approval and ca
   };
   let runtime = await open(options);
   const parent = await runtime.create();
-  const waiting = () => vi.waitFor(async () => {
+  const waiting = () => eventually(async () => {
     const task = (await runtime.get(parent.id)).delegations?.[0];
     expect(task?.status).toBe('waiting');
     expect(task?.artifacts).toBeUndefined();
@@ -249,7 +249,7 @@ it('reports a scheduled parent waiting on a child approval, without granting the
   expect(calls).toBe(0);
   const approval = child.approvals![0].approval;
   await runtime.approveWorkspace(child.conversationId, approval.taskId, false, approval.park);
-  await vi.waitFor(async () => expect((await runtime.routines.list(parent.id))[0].lastRun?.status).toBe('completed'));
+  await eventually(async () => expect((await runtime.routines.list(parent.id))[0].lastRun?.status).toBe('completed'));
   expect(calls).toBe(0);
 });
 
@@ -374,7 +374,7 @@ it('counts delegated work, steering and Resume as one reply, and a follow-up as 
   const { id } = await runtime.create({ yolo: true });
   const writes = (count: number) => vi.waitFor(() => expect(releases).toHaveLength(count), { timeout: 5000 });
   const events = async (count: number) => {
-    await vi.waitFor(() => expect(log.filter(line => line.startsWith('end'))).toHaveLength(count));
+    await eventually(() => expect(log.filter(line => line.startsWith('end'))).toHaveLength(count));
     return log.splice(0);
   };
 

@@ -7,7 +7,7 @@ import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import type { Provider } from '@earendil-works/pi-ai/models';
-import { runtimeFixture, settled, until } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled, until } from './runtime-fixture.ts';
 
 const first = 'alpha/shared', second = 'beta/shared';
 let installed: Provider[];
@@ -107,7 +107,7 @@ it('does not dispatch a title to the old provider when its auth finishes after a
     await runtime.submit(id, 'next', String(turn), { expectedModel: second });
     expect((await settled(runtime, id)).status).toBe('idle');
   }
-  await vi.waitFor(async () => expect((await runtime.get(id)).title).toBe('Fifth turn title'));
+  await eventually(async () => expect((await runtime.get(id)).title).toBe('Fifth turn title'));
   expect([a.state.callCount, b.state.callCount]).toEqual([1, 5]);
 });
 
@@ -140,25 +140,25 @@ it.each(['chat', 'completed delegate'])('waits for a background summary in the %
   await runtime.submit(id, 'start', 'one');
   let chat: string;
   try {
-    chat = await vi.waitFor(async () => {
+    chat = await eventually(async () => {
       const parent = await runtime.get(id);
       expect(parent.status).toBe('idle');
       if (child) expect(parent.delegations?.[0].status).toBe('completed');
       const chat = child ? parent.delegations![0].conversationId : id;
       expect((await runtime.get(chat)).compactions?.[0]).toMatchObject({ blocking: false, attempt: 2 });
       return chat;
-    }, { timeout: 3000 });
+    });
     await expect(change()).rejects.toMatchObject({ status: 409 });
     expect(await runtime.configure(id, { model: first, thinkingLevel: 'high' })).toMatchObject({ model: first, title: 'Original' });
   } finally { release.resolve(); }
-  await vi.waitFor(async () => expect((await runtime.get(chat)).messages.some(m => m.text.includes('Saved summary.'))).toBe(true));
+  await eventually(async () => expect((await runtime.get(chat)).messages.some(m => m.text.includes('Saved summary.'))).toBe(true));
   expect(summaries).toBe(2);
   expect(await change()).toMatchObject({ model: second, title: 'Updated' });
   // The new provider can receive its own summary as well as the next request.
   b.setResponses([done(), done()]);
   const before = a.state.callCount;
   await runtime.submit(id, 'new context', 'two', { expectedModel: second });
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     const state = await runtime.get(id);
     expect(state.status).toBe('idle');
     expect(state.compactions).toBeUndefined();
@@ -185,7 +185,7 @@ it.each([64_000, 16_384])('summarizes a long chat for a model with a context win
   const { id } = await runtime.create();
   const send = async (text: string) => {
     await runtime.submit(id, text, text.slice(0, 20));
-    return vi.waitFor(async () => {
+    return eventually(async () => {
       const state = await runtime.get(id);
       expect([state.status, state.compactions]).toEqual(['idle', undefined]);
       return state;

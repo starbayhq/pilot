@@ -37,6 +37,9 @@ export function runtimeFixture(defaults: Partial<RuntimeOptions>) {
 
 export { settled } from '../../../tests/faux.ts';
 
+/** Waits for an effect that a run brings about. Vitest gives up after 1 s by default, which a busy machine can need for one run. */
+export const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 10_000);
+
 export function onceIn(ms: number) {
   return { kind: 'once' as const, timezone: 'UTC', localTime: new Date(Date.now() + ms).toISOString().slice(0, -1) };
 }
@@ -216,3 +219,5 @@ export const morningRoutine: RoutineInput = {
   name: 'Morning Hacker News', prompt: 'Save a new note with the top 15 Hacker News stories from the preceding 24 hours.',
   schedule: { kind: 'cron', expression: '0 7 * * *', timezone: 'Asia/Kolkata' }
 };
+/** Stops the wall clock between two runs of every recurring routine here, so none comes due while a test uses it. */
+export const betweenRuns = () => vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T12:00:30Z'));

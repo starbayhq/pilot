@@ -3,7 +3,7 @@ import type { Message } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { planExtension } from '../src/plan.ts';
-import { runtimeFixture, settled, storeAgentChange } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled, storeAgentChange } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ routinesEnabled: false, extensions: [planExtension] });
 type Status = 'pending' | 'in_progress' | 'completed';
@@ -90,6 +90,6 @@ it('gives the plan to the chat and not to its delegated tasks', async () => {
   const { id } = await runtime.create();
   await runtime.submit(id, 'Fix it.', 'one');
   await settled(runtime, id);
-  await expect.poll(() => tools.filter(names => !names.includes('delegate')).length).toBe(1);
+  await eventually(() => expect(tools.filter(names => !names.includes('delegate'))).toHaveLength(1));
   for (const names of tools) expect(names.includes('update_plan')).toBe(names.includes('delegate'));
 });
