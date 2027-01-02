@@ -3,11 +3,18 @@
 # The download of Pilot comes from that folder. Node.js comes from nodejs.org.
 set -eu
 dist=$(cd "${1:-dist}" && pwd)
+if curl -s -o /dev/null http://127.0.0.1:1969/; then
+  echo 'Another program uses port 1969, maybe your own Pilot. Stop it first.' >&2
+  exit 1
+fi
 temp=$(mktemp -d)
 server='' pilot=''
 stop() {
-  [ -z "$pilot" ] || kill "$pilot" 2>/dev/null || true
-  [ -z "$server" ] || kill "$server" 2>/dev/null || true
+  for process in $pilot $server; do
+    kill "$process" 2>/dev/null || true
+    wait "$process" || true
+  done
+  rm -rf -- "${temp:?}"
 }
 trap stop EXIT
 
