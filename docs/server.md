@@ -12,11 +12,11 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 
 ## The folder of a one-line install
 
-[The installer](../scripts/install.sh) puts everything into `~/pilot`. It works on Linux and macOS, and changes nothing else apart from a link in `~/.local/bin` if your terminal looks there.
+[The installer](../scripts/install.sh) puts everything into `~/pilot`, [starts Pilot in the background](#keep-pilot-running) and opens it in your browser. From then on, you do everything in the browser. It works on Linux and macOS. Outside that folder it makes only the background service, and a link in `~/.local/bin` if your terminal looks there. Where it can’t make the service, such as in a container, Pilot runs in the terminal.
 
 | In `~/pilot` | What it is |
 | --- | --- |
-| `pilot` | Starts Pilot. `pilot service on` [keeps it running](#keep-pilot-running), `pilot sign-in` prints a link that signs you in, and `pilot addon` [adds and removes add-ons](add-ons.md). |
+| `pilot` | Starts Pilot in a terminal. `pilot sign-in` prints a link for when no browser is signed in. |
 | `app/`, `node/` | Pilot, and the Node.js it runs on. Updates replace them. |
 | `data/` | Your chats, files and settings. [Back it up](backup.md) |
 | `config.toml` | Your [configuration](#configuration), if you make one. Start from [the example](../config.example.toml). |
@@ -24,17 +24,21 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 - **Update:** in **Settings → Account**, choose **Check for updates** and then **Update**. Pilot asks GitHub only when you do that. If Pilot [runs in the background](#keep-pilot-running), it restarts by itself. You stay signed in, and a running reply continues. Otherwise restart it yourself. Running the install line again updates Pilot too. Your chats and settings stay. The new version deletes the one before it once it runs.
 - **Choose another folder:** put `PILOT_HOME="$HOME/another-folder"` before `sh`, now and with every update.
 - **Go back:** run the `install.sh` of the [earlier release](https://github.com/starbayhq/pilot/releases). Restore the matching [backup](backup.md) too, since a newer version can change the format of the store.
-- **Remove:** run `pilot service off` if Pilot runs in the background, or stop it, and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
+- **Remove:** run `~/pilot/pilot service off`, and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
 
 The installer compares both downloads with the checksums it was published with. Without Node.js for your system, or to change Pilot itself, [build it from its source](../README.md#try-it). Extension modules under `extensions.modules` and a `--base` path need a build, too.
 
 ## Keep Pilot running
 
-`pilot service on` runs Pilot in the background, so you can close the terminal. It starts again when you log in and after a crash. In a copy that you built, press **Ctrl+C** in the terminal where Pilot runs, then use `pnpm service on` in its folder.
+The one-line install runs Pilot in the background. It starts again when you log in and after a crash. To change whether it starts when you log in, choose **Settings → Account → Automatic start**. Turning that off doesn’t stop the Pilot you are using.
+
+In a copy that you built, the same button sets it up for your next login. To switch right away, press **Ctrl+C** in the terminal where Pilot runs, then use `pnpm service on` in its folder. Settings doesn’t show **Automatic start** where it can’t change it, such as in [the server setup](deployment.md) or a container.
+
+These commands do the same from a terminal:
 
 | Command | What it does |
 | --- | --- |
-| `pilot service on` | Sets this up, starts Pilot and prints a link that signs you in. |
+| `pilot service on` | Sets this up, starts Pilot, also at each login, and prints a link that signs you in. |
 | `pilot service restart` | Restarts Pilot, for example after a change to `config.toml`. |
 | `pilot service off` | Stops Pilot and removes the service. Your chats stay. |
 | `pilot service` | Says whether Pilot runs in the background and where its log is. |
@@ -762,6 +766,8 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages`, `thinkingLevels` and an optional `defaultThinkingLevel`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/updates` | Ask GitHub for the newest version. Returns `{version,newer,installable,restarts}`. `installable` is false for a copy that was built from its source, and `restarts` is true if Pilot runs in the background. |
 | POST | `/updates` | Install `{version}`, which has to be newer. Returns `{restarting}` after the download. HTTP 502 gives the installer’s reason if it failed. |
+| GET | `/login-start` | Whether Pilot starts when its user logs in, as `{on,background}`. `background` is true if it runs in the background now. Returns `{}` where this can’t be changed here. |
+| PUT | `/login-start` | Turn that on or off with `{on}`. The running Pilot goes on. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
 | GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,error?}`. One that comes with Pilot and isn’t added has `available`. The next four need `pilot.add-ons`. |
 | POST | `/addons/find` | Read an add-on without running it. Send `{source}` with an `https://` Git address or the ID of one that comes with Pilot, or `{update}` with the ID of one you have. Returns `{id,name,description,version,source,commit?,parts,files,replaces?,same?}`. |

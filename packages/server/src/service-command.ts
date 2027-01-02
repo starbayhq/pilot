@@ -7,10 +7,16 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { bool, obj } from '@earendil-works/pi-schema';
+import { RuntimeError } from '@starbayhq/pilot-core';
+import type { Hono } from 'hono';
 import { commandName, installedHome } from './build.ts';
 import type { ConfigFile } from './config-file.ts';
 import type { loadConfig } from './config.ts';
+import { body, compileRequest } from './request.ts';
 import { readWebBuild, runSignInCommand } from './sign-in.ts';
+
+const choice = compileRequest(obj({ on: bool() }));
 
 const usage = `Usage: ${commandName} service <command>
 
@@ -70,10 +76,16 @@ function createManager(run: (command: string, ...args: string[]) => Promise<stri
       file, text: systemdUnit,
       logs: 'journalctl --user -u pilot',
       async start() {
-        await systemctl('daemon-reload');
-        await systemctl('enable', '--quiet', 'pilot.service');
+        await this.atLogin(true);
         await systemctl('restart', 'pilot.service');
       },
+      async atLogin(on: boolean) {
+        await systemctl('daemon-reload');
+        await systemctl(on ? 'enable' : 'disable', '--quiet', 'pilot.service');
+      },
+      available: () => systemctl('show', '--property=Version').then(() => true, () => false),
+      // The command fails for a service that is off.
+      startsAtLogin: () => systemctl('is-enabled', '--quiet', 'pilot.service').then(() => true, () => false),
       stop: () => systemctl('stop', 'pilot.service'),
       async remove() {
         await systemctl('disable', '--quiet', '--now', 'pilot.service');
@@ -98,7 +110,10 @@ function createManager(run: (command: string, ...args: string[]) => Promise<stri
     };
     return {
       file, text: (program: Program) => launchAgent(program, log), logs: 'tail ' + log,
-      async start() { await stop(); await run('launchctl', 'bootstrap', domain, file); },
+      async start() { await stop(); await this.atLogin(true); await run('launchctl', 'bootstrap', domain, file); },
+      async atLogin(on: boolean) { await run('launchctl', on ? 'enable' : 'disable', `${domain}/${label}`); },
+      available: async () => true,
+      startsAtLogin: async () => !new RegExp(`"${label}" => (?:disabled|true)`).test(await run('launchctl', 'print-disabled', domain)),
       stop,
       async remove() { await stop(); await rm(file); },
       async note() { return undefined; }
@@ -125,25 +140,54 @@ async function answers(url: string, signal: AbortSignal) {
 // Pilot can read these when it starts from a terminal.
 const keys = ['OPENAI_API_KEY', 'OPENCODE_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'PILOT_TELEGRAM_BOT_TOKEN'];
 
-export async function runServiceCommand(args: readonly string[], file: ConfigFile, config: Awaited<ReturnType<typeof loadConfig>>, {
-  platform = process.platform, home = homedir(), wait = 30_000,
-  run = async (command: string, ...args: string[]) => (await promisify(execFile)(command, args)).stdout
-} = {}) {
-  const [command, ...rest] = args;
-  if (rest.length || command !== undefined && !['on', 'off', 'restart'].includes(command)) throw new Error(usage);
+const system = { platform: process.platform as NodeJS.Platform, home: homedir(),
+  run: async (command: string, ...args: string[]) => (await promisify(execFile)(command, args)).stdout };
+
+/** The background service of this account, and whether it belongs to this copy of Pilot. */
+async function readService(configPath: string, { platform, home, run }: typeof system) {
   const manager = createManager(run, platform, home);
   // The installer's launcher starts the newest version.
-  const program: Program = {
+  const text = manager.text({
     args: installedHome ? [join(installedHome, 'pilot')] : [process.execPath, fileURLToPath(new URL('../dist/server.mjs', import.meta.url))],
     cwd: process.cwd(),
     // Tools and MCP servers find programs where this terminal does. pnpm adds folders of its own.
-    env: { PATH: process.env.PATH!.split(':').filter(path => !path.includes('/node_modules/')).join(':'), ...process.env.PILOT_CONFIG !== undefined && { PILOT_CONFIG: file.path }, PILOT_SERVICE: '1' }
-  };
-  const text = manager.text(program);
+    env: { PATH: process.env.PATH!.split(':').filter(path => !path.includes('/node_modules/')).join(':'), ...process.env.PILOT_CONFIG !== undefined && { PILOT_CONFIG: configPath }, PILOT_SERVICE: '1' }
+  });
   const current = await readFile(manager.file, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
-  const own = current?.includes(mark);
+  const own = !!current?.includes(mark);
   const starts = (text: string) => text.match(/^ExecStart=.*$|<key>ProgramArguments<\/key>.*$/m)?.[0];
-  const same = own && starts(current!) === starts(text);
+  const write = async () => { await mkdir(dirname(manager.file), { recursive: true }); await writeFile(manager.file, text); };
+  return { manager, current, own, same: own && starts(current!) === starts(text), write };
+}
+
+/** Settings decides whether Pilot starts when its owner logs in. The Pilot that runs now is left alone. */
+export function mountLoginStart(api: Hono, configPath: string, on = system) {
+  async function read() {
+    const service = await readService(configPath, on).catch(() => undefined);
+    // Another copy of Pilot, or a service that someone else made, is not for this page to change.
+    if (!service || service.current !== undefined && !service.same || !await service.manager.available()) return;
+    return { ...service, on: service.same && await service.manager.startsAtLogin() };
+  }
+  api.get('/login-start', async c => {
+    const service = await read();
+    return c.json(service ? { on: service.on, background: !!process.env.PILOT_SERVICE } : {});
+  });
+  api.put('/login-start', async c => {
+    const wanted = (await body(c, choice)).on, service = await read();
+    if (!service) throw new RuntimeError(409, 'This Pilot cannot change what starts on its computer.');
+    if (wanted && !service.same) await service.write();
+    if (wanted !== service.on) await service.manager.atLogin(wanted).catch((error: { stderr?: string; message: string }) => {
+      throw new RuntimeError(502, 'The system did not change this. It says: ' + (error.stderr?.trim() || error.message));
+    });
+    return c.json({ on: wanted, background: !!process.env.PILOT_SERVICE });
+  });
+}
+
+export async function runServiceCommand(args: readonly string[], file: ConfigFile, config: Awaited<ReturnType<typeof loadConfig>>, { wait = 30_000, ...on } = { ...system, wait: 30_000 }) {
+  const [command, ...rest] = args;
+  if (rest.length || command !== undefined && !['on', 'off', 'restart'].includes(command)) throw new Error(usage);
+  const { manager, current, own, same, write } = await readService(file.path, on);
+  if (command === undefined && same && !await manager.startsAtLogin()) return `Pilot can run in the background, but does not start when you log in. To change that, run ${commandName} service on.`;
   if (command === undefined) return same ? `Pilot runs in the background. To see its log, run: ${manager.logs}` : own ? `Another copy of Pilot runs in the background. ${manager.file} says which.` : `Pilot does not run in the background.\n\n${usage}`;
   if (current !== undefined && !own) throw new Error(`There is a service in ${manager.file} that Pilot did not make. Remove it first.`);
   if (command === 'off') {
@@ -157,10 +201,9 @@ export async function runServiceCommand(args: readonly string[], file: ConfigFil
   if (await portTaken(config.port, config.host)) {
     throw new Error(`Port ${config.port} is in use. If Pilot runs in another terminal, press Ctrl+C there. Then run this again.`);
   }
-  if (command === 'on') {
-    await mkdir(dirname(manager.file), { recursive: true });
-    await writeFile(manager.file, text);
-  }
+  // Starting it turns this on. A restart keeps what Settings says.
+  const atLogin = command === 'on' || await manager.startsAtLogin();
+  if (command === 'on') await write();
   const problem = await manager.start().then(() => '', (error: { stderr?: string; message: string }) => '\n' + (error.stderr?.trim() || error.message));
   const { base } = await readWebBuild();
   if (problem || !await answers(config.localOrigin + base + 'healthz', AbortSignal.timeout(wait))) {
@@ -168,6 +211,7 @@ export async function runServiceCommand(args: readonly string[], file: ConfigFil
     throw new Error(`Pilot did not start in the background${command === 'on' ? ', so this is off again' : ''}. ${problem ? 'The system says:' + problem
       : `Start it with ${installedHome ? 'pilot' : 'pnpm start'} to see why, or run: ${manager.logs}`}`);
   }
+  if (!atLogin) await manager.atLogin(false);
   if (command === 'restart') return 'Restarted Pilot.';
   const missing = keys.filter(key => process.env[key]);
   return ['Pilot runs in the background now, and starts when you log in.', await manager.note(),

@@ -107,7 +107,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       setImmediate(stop);
     };
     const updates = { version: build.version, home: installedHome, restart: process.env.PILOT_SERVICE ? restart : undefined };
-    const options = { ...config, build, updates, keptSession: await takeKeptSession(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, build, configPath: file?.path, updates, keptSession: await takeKeptSession(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

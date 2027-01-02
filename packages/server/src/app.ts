@@ -15,6 +15,7 @@ import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import { mountAddons } from './addon-routes.ts';
 import { mountUpdates, type Updates } from './updates.ts';
+import { mountLoginStart } from './service-command.ts';
 import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
@@ -123,6 +124,8 @@ export function createApp(options: {
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
   addons?: Addons;
   updates?: Updates;
+  /** Settings can change whether Pilot starts at login. The service needs the path of the configuration. */
+  configPath?: string;
   keptSession?: KeptSession;
   mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
@@ -312,6 +315,7 @@ export function createApp(options: {
   api.get('/models', compress(), c => jsonBody(c, runtime.models));
   const agentInfo = () => ({ ...runtime.agent, build: options.build });
   api.get('/agent', c => c.json(agentInfo()));
+  if (options.configPath) mountLoginStart(api, options.configPath);
   if (options.updates) mountUpdates(api, options.updates, session, c => auth.keep(getCookie(c, cookieName)!));
   api.get('/settings/workspace', c => {
     const settings = runtime.workspaceSettings;

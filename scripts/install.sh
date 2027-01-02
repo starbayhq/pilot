@@ -141,10 +141,20 @@ main() {
   elif [ -n "$old_version" ]; then
     printf '\nPilot %s is ready. If Pilot is running, stop it and start it again: %s\n' "$version" "$command"
   elif [ -t 1 ]; then
-    printf '\nPilot %s is in %s. Press Ctrl+C to stop it.\nTo start it again, run: %s\nTo run it in the background: %s service on\n\n' "$version" "$home" "$command" "$command"
-    clean
-    trap - EXIT HUP INT TERM
-    exec "$home/pilot" </dev/null
+    printf '\nPilot %s is in %s.\n' "$version" "$home"
+    if said=$("$home/pilot" service on 2>&1); then
+      printf '%s\n' "$said"
+      link=$(printf '%s\n' "$said" | sed -n 's/^\(http[^ ]*#sign-in=[^ ]*\)$/\1/p')
+      if [ "$os" = darwin ]; then open "$link" || true
+      elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then xdg-open "$link" >/dev/null 2>&1 || true
+      fi
+    else
+      # For example in a container, or without systemd.
+      printf '%s\n\nIt runs in this terminal instead. Press Ctrl+C to stop it. To start it again, run: %s\n\n' "$said" "$command"
+      clean
+      trap - EXIT HUP INT TERM
+      exec "$home/pilot" </dev/null
+    fi
   else
     printf '\nPilot %s is in %s. To start it, run: %s\n' "$version" "$home" "$command"
   fi

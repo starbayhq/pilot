@@ -62,9 +62,9 @@ message for testing. After you connect a model, choose it in **Runtime** to
 continue that chat.
 
 Press **Ctrl+C** to stop Pilot. To start it again, run `pnpm --dir pilot start`
-from the same folder. To close the terminal and
-[keep Pilot running](docs/server.md#keep-pilot-running), run
-`pnpm --dir pilot service on`.
+from the same folder. To
+[run it in the background](docs/server.md#keep-pilot-running) from your
+next login on, turn on **Automatic start** in **Settings → Account**.
 
 <details>
 <summary>Sign in with a passkey</summary>

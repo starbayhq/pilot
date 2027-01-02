@@ -3,7 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../../package.json';
   import type { ChatRuntime } from './chat-runtime.svelte';
-  import { getUnauthorizedHandler } from './api';
+  import { api, getUnauthorizedHandler } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import { extensionDetails } from './load-ui-extensions';
   import { notifications, toggleNotifications } from './notifications.svelte';
@@ -95,6 +95,7 @@
     select(active);
     // The row works without the status, and its dialog reports an error.
     void runtime.refreshTelegram().catch(() => {});
+    api<typeof autoStart>('login-start').then(state => { autoStart = state; }, () => {});
     return () => { if (visited.MCP) void extensions.refresh(); };
   });
 
@@ -126,6 +127,15 @@
       input.checked = !savedDisabled.has(id);
       extensionError = 'Could not save extension settings in this browser.';
     }
+  }
+
+  /** Whether Pilot starts when its owner logs in. Empty where this page cannot change it. */
+  let autoStart = $state<{ on?: boolean; background?: boolean }>({});
+  let autoStartError = $state('');
+  async function toggleAutoStart() {
+    autoStartError = '';
+    try { autoStart = await api('login-start', 'PUT', { on: !autoStart.on }); }
+    catch (e) { if (!handleUnauthorized(e)) autoStartError = e instanceof Error ? e.message : 'Could not change this.'; }
   }
 
   async function signOut() {
@@ -184,6 +194,15 @@
             <button disabled={busy} onclick={signOut}><Icon name="exit" /> {signingOut ? 'Signing out…' : 'Sign out'}</button>
           </div>
           {#if signOutError}<p class="error" role="alert">{signOutError}</p>{/if}
+          {#if autoStart.on !== undefined}
+            <div class="setting-row">
+              <div><h3>Automatic start</h3><span>{autoStart.on
+                ? autoStart.background ? 'Pilot starts when you log in to its computer' : 'Pilot starts by itself from your next login on. Until then, leave its terminal open.'
+                : autoStart.background ? 'Pilot runs until you log out of its computer, and does not start again by itself' : 'Pilot stops when you close its terminal. Turn this on to run it in the background from your next login on.'}</span>
+                {#if autoStartError}<p class="error" role="alert">{autoStartError}</p>{/if}</div>
+              <button onclick={toggleAutoStart}>Turn {autoStart.on ? 'off' : 'on'} automatic start</button>
+            </div>
+          {/if}
           <section class="setting-row about" aria-labelledby="settings-about">
             <h3 id="settings-about">About</h3>
             <div class="about-links">
