@@ -61,7 +61,7 @@
         </div>
       {/if}
       {#if phone === false}
-        <p class="phone"><strong>On your phone</strong><br>Install <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> on Pilot’s computer and on the phone, and sign in with the same account on both. It is a private network for your own devices.</p>
+        <p class="phone"><strong>On your phone or another computer</strong><br>Install <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> on Pilot’s computer and on the other device, and sign in with the same account on both. It is a private network for your own devices, and Pilot uses the computer’s name there as its address.</p>
         <button onclick={() => usePhone(true)} disabled={busy}>{busy ? 'Turning on…' : 'Turn on phone access'}</button>
       {/if}
       {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>

@@ -56,7 +56,7 @@ On Linux this is the systemd user service `pilot.service`, and on macOS the laun
 
 If Pilot runs on [a server with its own HTTPS address](deployment.md), your phone can open that address already, and Pilot doesn’t offer this.
 
-A new Pilot answers only on its own computer. So does one with a local name from a tool such as [Portless](https://github.com/vercel-labs/portless). [Tailscale](https://tailscale.com/download) connects your own devices in a private network, and Pilot can use it with one button. This works for other computers too.
+A new Pilot answers only on its own computer. So does one with a local name from a tool such as [Portless](https://github.com/vercel-labs/portless). [Tailscale](https://tailscale.com/download) connects your own devices in a private network, and Pilot can use it with one button. Its address then has the name that Pilot’s computer has in Tailscale, such as `https://laptop.your-network.ts.net:1969`. This works for other computers too.
 
 1. Install Tailscale on Pilot’s computer and on your phone, and sign in to the same account on both.
 2. In Pilot, choose **Settings → Account → Sign in another device → Turn on phone access**.

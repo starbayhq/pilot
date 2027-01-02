@@ -71,7 +71,11 @@ export async function openPhoneAccess(dataDir: string, local: string, run: Run =
         origin = undefined;
         await rm(file, { force: true });
         try { if ((await route()).ours) await ask('serve', '--https=' + port, '--set-path=/', 'off'); }
-        catch (error) { throw new RuntimeError(502, 'Pilot no longer answers other devices, but Tailscale still has its address. ' + (error as Error).message); }
+        catch (error) {
+          // Since the owner renamed the computer, this address leads nowhere.
+          if (/handler does not exist/.test((error as Error).message)) return;
+          throw new RuntimeError(502, 'Pilot no longer answers other devices, but Tailscale still has its address. ' + (error as Error).message);
+        }
         return;
       }
       const { BackendState, Self } = JSON.parse(await ask('status', '--json', '--peers=false')) as { BackendState?: string; Self?: { DNSName?: string } };

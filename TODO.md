@@ -40,7 +40,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 ## Reliable tests
 
-- [ ] **No flaky tests.** Repeat every suite under load. Fix a test that fails now and then, or delete it and say what is no longer covered.
+- [x] **No flaky tests.** Every suite ran again and again under load. Tests that failed now and then wait for what they need now. Do the same with new tests.
 
 ## For people who use term-llm
 

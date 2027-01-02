@@ -117,6 +117,17 @@ it('stops answering other devices even if Tailscale keeps the address', async ()
   expect([phone.origin, await readdir(dataDir)]).toEqual([undefined, []]);
 });
 
+it('follows a new name of the computer', async () => {
+  const { state, phone } = await setup();
+  await phone.turn(true);
+  state.status = { BackendState: 'Running', Self: { DNSName: 'desk.tail1234.ts.net.' } };
+  // Tailscale keeps the route of the old name and doesn't find it under the new one.
+  state.fail = { off: { code: 1, stderr: 'error: failed to remove web serve: handler does not exist' } };
+  await phone.turn(false);
+  await phone.turn(true);
+  expect(phone.origin).toBe('https://desk.tail1234.ts.net:1969');
+});
+
 it('answers at the phone’s address only while it is on', async () => {
   const { dataDir, run } = await setup(), token = 'test-only';
   const start = async () => createApp({ origin: local, token, runtime: { models: [] } as never, dataDir, phone: await openPhoneAccess(dataDir, local, run) });
