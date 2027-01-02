@@ -14,7 +14,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Add, update, turn off and remove from Settings.** It asks the same question as the command. [Guide](docs/add-ons.md#add-one)
 
-- [ ] **Share an add-on that a chat made.** Save it as a folder that is ready for Git.
+- [x] **Share an add-on that a chat made.** `pnpm addon copy` saves it as a folder that is ready for Git. [Guide](docs/add-ons.md#make-one)
 
 - [ ] **Move the rest of Eclipse, routines, Telegram, Discourse and Logbook into add-ons.** They are about a fifth of the source.
 

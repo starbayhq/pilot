@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type FoundAddon } from './addon-files.ts';
 
@@ -10,6 +11,7 @@ const usage = `Usage: ${process.env.npm_lifecycle_event ? 'pnpm' : 'pilot'} addo
   list                          Show your add-ons.
   on <id>, off <id>             Turn one on or off.
   remove <id>                   Remove one. What it saved stays.
+  copy <id> [folder]            Copy its files into a new folder, to share or change them.
 
 Add --yes to skip the question.`;
 
@@ -40,7 +42,21 @@ export async function runAddonCommand(args: readonly string[], dataDir: string, 
       return `${id}  ${off ? 'off' : 'on'}  ${name}  ${source}`;
     }))).join('\n');
   }
-  if (!subject || rest.length || !['add', 'on', 'off', 'remove'].includes(command!)) throw new Error(usage);
+  if (!subject || rest.length > (command === 'copy' ? 1 : 0) || !['add', 'on', 'off', 'remove', 'copy'].includes(command!)) throw new Error(usage);
+  if (command === 'copy') {
+    const { [subject]: addon } = await readAddons(dataDir);
+    if (!addon) throw new Error(`There is no add-on ${subject}.`);
+    const { files } = await readAddonFolder(addonDir(dataDir, subject, addon.version)), folder = resolve(cwd, rest[0] ?? subject);
+    await mkdir(dirname(folder), { recursive: true });
+    // Never write into a folder that holds something else.
+    await mkdir(folder).catch(error => { throw error.code === 'EEXIST' ? new Error(`${folder} exists already. Choose another folder.`) : error; });
+    for (const [path, data] of files) {
+      const target = join(folder, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, data);
+    }
+    return `Copied ${subject} to ${folder}. To share it, put this folder in a Git repository. Others add it with the repository’s address.`;
+  }
   if (command === 'add') {
     const addon = await fetchAddon(subject, cwd);
     const current = (await readAddons(dataDir))[addon.id];

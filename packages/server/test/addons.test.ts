@@ -199,6 +199,19 @@ it('refuses what it can’t install, and shows what it would add before anything
   await expect(fetchAddon('ext::sh -c id', root)).rejects.toThrow('There is no folder');
 });
 
+it('copies an add-on into a new folder that can be added again', async () => {
+  const { root, command, write } = await host();
+  await write('mine', { 'web.js': 'export default {};', 'skills/greet/SKILL.md': 'How to greet' });
+  await command('add', 'mine');
+  await expect(command('copy', 'mine')).rejects.toThrow('mine exists already. Choose another folder.');
+  expect(await command('copy', 'mine', 'shared/mine')).toContain(`Copied mine to ${join(root, 'shared/mine')}.`);
+  expect(await readFile(join(root, 'shared/mine/skills/greet/SKILL.md'), 'utf8')).toBe('How to greet');
+  expect(await command('add', 'shared/mine')).toBe('You already have this version of The mine.');
+  await expect(command('copy', 'missing')).rejects.toThrow('There is no add-on missing.');
+  await expect(command('list', 'mine')).rejects.toThrow('Usage');
+  await expect(command('on', 'mine', 'extra')).rejects.toThrow('Usage');
+});
+
 it('adds a tagged version from Git', async () => {
   const { root, data, write } = await host();
   const dir = await write('tagged', { 'web.js': 'export default {};' });

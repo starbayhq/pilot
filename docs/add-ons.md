@@ -18,6 +18,7 @@ The command shows the files and asks before it adds them. **Settings → Extensi
 | `pnpm addon list` | Shows your add-ons. |
 | `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
 | `pnpm addon remove <id>` | Removes one. What it saved stays. |
+| `pnpm addon copy <id> [folder]` | Copies its files into a new folder, to share or change them. |
 
 Chats get a change with their next message. The page shows a change from Settings at once, and one from the command after a reload. **Settings → Extensions** also updates, turns off and removes add-ons, and says why one could not load. Where you sign in with a passkey, Pilot asks for it before it runs new code. If an update fails to load, the previous version runs until Pilot restarts.
 
@@ -49,7 +50,7 @@ standup/
 
 The ID can have up to 24 lowercase letters, digits and single hyphens, and starts with a letter. Files are used as they are. To write Svelte, React or TypeScript, compile it first and publish the result. Pilot installs no packages, so bundle what you need. A folder can hold up to 1,000 files and 20 MB, without links.
 
-To share an add-on, put the folder in a Git repository with `addon.json` at the top.
+To share an add-on, put the folder in a Git repository with `addon.json` at the top. `pnpm addon copy <id>` makes such a folder from one that was made in a chat. Others add it with the repository’s address.
 
 ### Skills only
 
