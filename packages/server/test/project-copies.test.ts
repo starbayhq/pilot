@@ -133,6 +133,42 @@ localTest('moves only what is new after an earlier move, whatever became of that
   await git(site, 'reset', '-q', '--hard', 'HEAD~1');
   expect(await move(made.name)).toEqual([200, { files: 3 }]);
   expect(await files()).toEqual(['third\n', 'fourth\n', 'new\n']);
+
+  // A copy that is back at its start takes back what it moved, unless you did so already.
+  await script(made, 'git checkout -q .; rm new.txt');
+  expect(await move(made.name)).toEqual([200, { files: 3 }]);
+  expect(await files()).toEqual(['one\n', 'two\n', undefined]);
+  await script(made, 'echo fifth > one.txt');
+  expect(await move(made.name)).toEqual([200, { files: 1 }]);
+  for (const directory of [made.directory, site]) await git(directory, 'checkout', '-q', '.');
+  expect(await move(made.name)).toEqual([200, { files: 0 }]);
+  expect(await files()).toEqual(['one\n', 'two\n', undefined]);
+});
+
+localTest('moves nothing from a copy with another repository inside it', async () => {
+  const made = await copy('Nested');
+  await script(made, 'echo changed > one.txt; git init -q "lib/my tool"; echo x > "lib/my tool/file"');
+  const refused = [409, { error: expect.stringContaining('another Git repository inside it, in “lib/my tool”') }];
+  expect(await move(made.name)).toEqual(refused);
+  // Git knows only its commit, even when it is part of one here.
+  const as = 'git -c user.name=a -c user.email=a@example.org';
+  await script(made, `cd "lib/my tool"; git add .; ${as} commit -qm tool; cd ../..; git add . 2> /dev/null; ${as} commit -qm all`);
+  expect(await move(made.name)).toEqual(refused);
+  expect([await read(site, 'one.txt'), existsSync(join(site, 'lib'))]).toEqual(['one\n', false]);
+});
+
+localTest('keeps commits that are on no branch when it deletes the copy', async () => {
+  const commit = (text: string) => `git checkout -q --detach; echo ${text} > one.txt; git -c user.name=a -c user.email=a@example.org commit -qam ${text}`;
+  await git(site, 'branch', 'pilot/loose-detached');
+  const made = await copy('Loose'), gone = await copy('Gone'), same = await copy('Same');
+  await script(made, commit('loose'));
+  // Its folder may be gone already.
+  await script(gone, commit('gone'));
+  await rm(gone.directory, { recursive: true });
+  await script(same, 'git checkout -q --detach');
+  for (const { name } of [made, gone, same]) expect((await request('DELETE', folder(name))).status).toBe(200);
+  expect(await git(site, 'branch', '--format=%(refname:short) %(subject)')).toBe(
+    'main initial\npilot/gone-detached gone\npilot/loose-detached initial\npilot/loose-detached-2 loose');
 });
 
 localTest('goes on in the original, and nowhere else, once the copy is deleted', async () => {
