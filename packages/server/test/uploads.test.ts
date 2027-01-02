@@ -167,4 +167,10 @@ it('gives the model the start and end of a long text, and a tool for the rest', 
   const results = requests.at(-1)!.filter(message => message.role === 'toolResult').map(message => contentText(message.content));
   expect(results[0]).toContain('100006: Error: disk full');
   expect(results[1]).toMatch(/Characters 100006 to 116006 of \d+\. Continue at offset 116006\.\n\nError: disk full\nok 2/);
+
+  // A branch still has the file.
+  const branch = await runtime.branch(id, (await runtime.get(id)).messages.at(-1)!.id, crypto.randomUUID());
+  await runtime.submit(branch.id, 'And then?', crypto.randomUUID());
+  await approvalOrIdle(runtime, branch.id, AbortSignal.timeout(10_000));
+  expect(getCurrentTools(requests.at(-1)!).map(tool => tool.name)).toContain('read_attachment');
 });

@@ -407,8 +407,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     writable, exclusive, checkModel: getModel, prepare: prepareRoutineAdmission
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
-  const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : []),
-    ...enabled.flatMap(({ hidden, tools }) => hidden && tools || [])];
+  /** A chat gets these with the first file that needs them. */
+  const fileReaders = enabled.flatMap(({ hidden, tools }) => hidden && tools || []);
+  const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : []), ...fileReaders];
   const direct = createDirectMessages(options.directMessenger, {
     get harness() { return harness; }, createConversation, exclusive, checkOpen, admission, checkRunDeadline,
     supportsImages: agent => submissionModel(agent).input.includes('image'),
@@ -994,11 +995,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const change = settings({ model: selectedModel(agent, expected.expectedModel), thinkingLevel: agent.thinkingLevel ?? null },
         boundWorkspace(parent), parent.location, parent.offline);
       const child = await tx.forkConversation(source.id, at.id, { ownership: { kind: 'ownerless' } });
-      // Keep the tools that tool_search had loaded by then.
+      // Keep the tools that tool_search had loaded by then, and those that read a file in the chat.
       const childAgent = await tx.doc(AgentDoc, child.id), filter = childAgent.modelTools;
-      const loaded = filter && !Array.isArray(filter) ? [...filter.add ?? []] : [];
+      const { add: loaded = [], remove: hidden = [] } = filter && !Array.isArray(filter) ? filter : {};
       await configure(tx, child.id, change);
-      if (loaded.length) childAgent.modelTools = { ...childAgent.modelTools, add: loaded };
+      if (loaded.length) childAgent.modelTools = { ...childAgent.modelTools, add: [...loaded] };
+      revealControls(childAgent, fileReaders.filter(tool => !hidden.includes(tool.name)));
       const meta = await tx.doc(Chat, child.id);
       Object.assign(meta, workspacePin(parent));
       if (parent.offline) meta.offline = true;
