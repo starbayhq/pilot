@@ -20,8 +20,8 @@
     "@napi-rs/canvas": "1.2.1",
     "@simplewebauthn/server": "14.2.1",
     "@starbayhq/pilot-core": "workspace:*",
-    "hono": "5.0.5",
-    "marked": "18.4.4",
+    "hono": "5.0.7",
+    "marked": "18.4.5",
     "pdfjs-dist": "6.5.438",
     "smol-toml": "1.9.1"
   }

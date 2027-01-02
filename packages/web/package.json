@@ -10,9 +10,9 @@
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.2.0",
-    "dompurify": "3.5.2",
-    "marked": "18.4.4",
-    "svelte": "5.63.0"
+    "dompurify": "3.5.3",
+    "marked": "18.4.5",
+    "svelte": "5.64.0"
   },
   "devDependencies": {
     "@starbayhq/pilot-core": "workspace:*",

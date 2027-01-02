@@ -312,6 +312,7 @@
 }}/>
 
 <div class="thread-area" data-assistant-name={workspace.runtime.agent?.assistantName ?? ''}>
+  <!-- svelte-ignore a11y_no_static_element_interactions (Only holds the jump button still while a pointer is down.) -->
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
     onpointerdowncapture={() => pressedFollow = owner.follow}
     ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity,.bubble')) void keepPlace(); }}
