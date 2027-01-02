@@ -387,6 +387,8 @@ export interface Delegation {
   startedAt?: number;
   title: string;
   status: 'running' | 'waiting' | 'stopping' | 'completed' | 'failed' | 'stopped';
+  /** The ID of its model, if the user asked for another one than the chat’s. */
+  model?: string;
   /** Artifacts the specialist published, on the parent's completed delegate result. */
   artifacts?: WebArtifactRef[];
   /** On the parent's live delegate call: the workspace actions the specialist waits on, which belong to its conversation. */

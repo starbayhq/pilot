@@ -71,7 +71,8 @@ function delegateDetails(name: string, details: unknown) {
       || !('status' in details) || !['running', 'waiting', 'stopping', 'completed', 'failed', 'stopped'].includes(String(details.status))) return {};
   const artifacts = 'artifacts' in details && Array.isArray(details.artifacts) ? details.artifacts.flatMap(artifactRef) : [];
   return { delegation: {
-    conversationId: String(details.conversationId), title: details.title, status: details.status as Delegation['status'], ...(artifacts.length && { artifacts })
+    conversationId: String(details.conversationId), title: details.title, status: details.status as Delegation['status'],
+    ...('model' in details && typeof details.model === 'string' && { model: details.model }), ...(artifacts.length && { artifacts })
   } };
 }
 
@@ -421,7 +422,7 @@ export function snapshot(
       return {
         conversationId: String(task.child), assignmentId: String(task.generation), title: task.title,
         status: task.stopping ? 'stopping' as const : approvals?.length ? 'waiting' as const : task.status,
-        ...(task.artifacts?.length && { artifacts: task.artifacts }), ...(approvals?.length && { approvals })
+        ...(task.model && { model: task.model }), ...(task.artifacts?.length && { artifacts: task.artifacts }), ...(approvals?.length && { approvals })
       };
     }) }),
     ...(meta.plan && { plan: meta.plan }),

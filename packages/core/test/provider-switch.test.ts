@@ -57,6 +57,28 @@ it('continues a finished child on the current provider and clears an old thinkin
   expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['research', 'revise']);
 });
 
+it('runs a task on the model that the user asked for, also after a restart', async () => {
+  const { a, b } = providers();
+  a.setResponses([tool('delegate', { task: 'check', model: 'shared' }), tool('delegate', { task: 'check', model: 'Beta' }), done(), done()]);
+  b.setResponses([done('Looks right.')]);
+  let runtime = await open();
+  const { id } = await runtime.create({ thinkingLevel: 'high' });
+  await runtime.submit(id, 'Let beta check this', 'one');
+  const completed = (model: string) => until(runtime, id, 'completed child', state =>
+    state.status === 'idle' && state.model === model && state.delegations?.length === 1 && state.delegations[0].status === 'completed' ? state : undefined);
+  const { messages, delegations } = await completed(first);
+  expect(messages.find(message => message.role === 'tool')?.text).toContain(`Several models match. Use one of these IDs, or ask the user: ${first}, ${second}`);
+  expect(delegations![0]).toMatchObject({ model: second });
+  expect(await runtime.get(delegations![0].conversationId)).toMatchObject({ model: second, thinkingLevel: 'high' });
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0] });
+  a.setResponses([tool('continue_delegate', { id: delegations![0].conversationId, task: 'check again' }), done(), done()]);
+  b.setResponses([done('Still right.')]);
+  await runtime.submit(id, 'Once more', 'two');
+  await eventually(async () => expect((await runtime.get(delegations![0].conversationId)).messages.at(-1)?.text).toBe('Still right.'));
+  await completed(first);
+});
+
 it('requires an active worker to finish before accepting a provider change', async () => {
   const { a, b } = providers();
   const write = defineExtension({ name: 'test.write', tools: [defineTool({

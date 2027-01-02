@@ -11,6 +11,7 @@
     child: Delegation; workspace: ChatWorkspace; open: () => void; expanded?: boolean;
   } = $props();
   const { title: name, conversationId, assignmentId, status } = $derived(child);
+  const model = $derived(child.model && (workspace.runtime.models.find(({ id }) => id === child.model)?.name ?? child.model));
   const waiting = $derived(!!child.approvals?.length);
   const owner = untrack(() => workspace.active), cancellingDelegates = owner.cancelling;
   async function cancelDelegation({ conversationId, assignmentId }: Delegation) {
@@ -33,7 +34,7 @@
     <span class="disclosure"><Icon name="chevron"/></span>
     <span class="delegate-title" title={name}>{name}<span class="visually-hidden"> transcript</span></span>
     <span class={['delegate-status', { attention: waiting, failed: status === 'failed' }]}>
-      {expanded === undefined ? '' : '· '}{waiting ? 'waiting for approval' : status === 'running' ? runningTime(child.startedAt, $now) : status}
+      {expanded === undefined ? '' : '· '}{model ? model + ' · ' : ''}{waiting ? 'waiting for approval' : status === 'running' ? runningTime(child.startedAt, $now) : status}
     </span>
   </button>
   {#if (status === 'running' || status === 'waiting') && assignmentId}

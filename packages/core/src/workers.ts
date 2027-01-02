@@ -24,6 +24,8 @@ export type Worker = {
   askedBy?: SubmissionId;
   /** Resume and an answer to a question can continue an earlier reply. */
   reply?: SubmissionId;
+  /** The model that the user asked for. Without it, the task uses the one of the chat. */
+  model?: string;
 };
 const Changed = defineSignal({ name: 'pilot.delegation-change', version: 1, schema: obj({}) });
 const Slots = defineDoc<{ owners: TaskId[] }>({
@@ -38,8 +40,10 @@ const assignment = str({ minLength: 1, maxLength: messageLimit });
 export function createWorkers(options: {
   maxWorkers: number; now(): number;
   authorize(tx: Tx, parent: ConversationId): Promise<void>;
-  prepare(tx: Tx, parentId: ConversationId, parent: Metadata, child: ConversationId, title: string): Promise<void>;
-  beginBudget(tx: Tx, child: ConversationId, parent: Metadata, parentId: ConversationId): Promise<void>;
+  prepare(tx: Tx, parentId: ConversationId, parent: Metadata, child: ConversationId, title: string, model?: string): Promise<void>;
+  /** The ID of the connected model that this names. */
+  findModel(name: string): string;
+  beginBudget(tx: Tx, child: ConversationId, parent: Metadata, parentId: ConversationId, model?: string): Promise<void>;
   finishWait(parent: ConversationId): Promise<unknown>;
 }) {
   const key = (w: Worker) => String(w.generation);
@@ -86,7 +90,7 @@ export function createWorkers(options: {
           try {
             await options.authorize(tx, task.conversationId);
             if (!child || !w.prompt) throw new Error('Delegated task assignment is unavailable.');
-            await options.beginBudget(tx, w.child, parent, task.conversationId);
+            await options.beginBudget(tx, w.child, parent, task.conversationId, w.model);
             w.submission = await child.admit(tx, { type: 'input', content: w.prompt, requestId: 'delegate:' + key(w),
               whenBusy: 'reject', notify: { taskId: task.id, key: key(w) } });
           } catch (error) {
@@ -150,9 +154,9 @@ export function createWorkers(options: {
     if (w.artifacts?.length) detail = 'Published artifacts: ' + w.artifacts.map(ref => `${ref.id} (${ref.title})`).join(', ') + '\n' + detail;
     const state = status === 'waiting' ? 'waiting for approval' : status;
     return { output: [{ type: 'text' as const, text: `Task ${w.child} ${state}.${detail ? '\n' + detail : ''}` }],
-      details: { conversationId: w.child, title: w.title, status, ...(w.artifacts?.length && { artifacts: w.artifacts.map(ref => ({ ...ref })) }) } };
+      details: { conversationId: w.child, title: w.title, status, ...(w.model && { model: w.model }), ...(w.artifacts?.length && { artifacts: w.artifacts.map(ref => ({ ...ref })) }) } };
   }
-  async function assign(api: ToolExecutionApi, ctx: Context, prompt: string, id?: string) {
+  async function assign(api: ToolExecutionApi, ctx: Context, prompt: string, id?: string, name?: string) {
     if (!prompt.trim() || prompt.length > messageLimit) throw new Error('Supply a task of 1 to ' + messageLimit + ' characters.');
     await requireToolChat(api, ctx);
     return api.commit(async tx => {
@@ -189,17 +193,18 @@ export function createWorkers(options: {
         delete existing.submission; delete existing.error; delete existing.artifacts;
         w = existing;
       } else {
+        const model = name?.trim() ? options.findModel(name) : undefined;
         const owner = await tx.createTask(Supervisor, null, { conversationId: api.conversationId, ownership: { kind: 'conversation' }, background: true });
         const { id: child } = await tx.createConversation({ ownership: { kind: 'task', taskId: owner } });
-        await options.prepare(tx, api.conversationId, parent, child, title);
-        w = { owner, child, title, generation: api.taskId, status: 'running', prompt, askedBy, reply: parent.reply };
+        await options.prepare(tx, api.conversationId, parent, child, title, model);
+        w = { owner, child, title, generation: api.taskId, status: 'running', prompt, askedBy, reply: parent.reply, ...(model && { model }) };
         if (!parent.delegations) parent.delegations = [];
         parent.delegations.push(w);
       }
       slots.owners.push(w.owner);
       receipt.child = w.child;
       return { output: [{ type: 'text' as const, text: `Task ${w.child} started. Continue other work; use wait_delegate to collect its result.` }],
-        details: { conversationId: w.child, title: w.title, status: w.status } };
+        details: { conversationId: w.child, title: w.title, status: w.status, ...(w.model && { model: w.model }) } };
     }, ctx);
   }
   async function markCancelled(tx: Tx, w: Worker) {
@@ -213,7 +218,8 @@ export function createWorkers(options: {
   const extension = defineExtension({ name: 'pilot.delegate', tasks: [Supervisor], tools: [
     defineTool({ name: 'delegate', replay: 'safe', callers: ['model'],
       description: `Launch an independent task in parallel and return its ID immediately. Up to ${options.maxWorkers} run at a time across all chats. Include context and expected result. The child shares your model and workspace, lacks your transcript and cannot schedule or delegate. Split edits by file.`,
-      parameters: obj({ task: assignment }), execute: ({ task }, api, ctx) => assign(api, ctx, task) }),
+      parameters: obj({ task: assignment, model: opt(str({ maxLength: 200, description: 'Only if the user asks for another model: its name or a part of it.' })) }),
+      execute: ({ task, model }, api, ctx) => assign(api, ctx, task, undefined, model) }),
     defineTool({ name: 'continue_delegate', replay: 'safe', callers: ['model'],
       description: 'Follow up on a finished task in its chat and workspace. Include any new context.',
       parameters: obj({ id: handle, task: assignment }), execute: ({ id, task }, api, ctx) => assign(api, ctx, task, id) }),

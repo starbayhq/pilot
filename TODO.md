@@ -116,7 +116,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Use the skills that are in the project.** Pilot lists them for the model next to its `AGENTS.md` or `CLAUDE.md`. Your own skill wins over one with the same name. [How it works](docs/using-pilot.md#skills-in-a-project)
 
-- [ ] **Pick another model for a delegated task.** One model can then check the work of another. Today a task uses the model of its chat.
+- [x] **Pick another model for a delegated task.** One model can then check the work of another: “Let Grok review these changes”.
 
 - [ ] **Measure coding on real tasks.** Take ten changes from this repository’s history, each with a test that the model doesn’t see. Compare success, time and cost before and after a change to the prompts or tools.
 

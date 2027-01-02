@@ -359,14 +359,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const task = meta.delegations?.find(task => task.child === child);
     return { id, meta, stopping: task?.stopping, reply: task?.reply ?? task?.askedBy };
   }
-  async function prepareChild(tx: Tx, parentId: ConversationId, parent: Metadata, childId: ConversationId, title: string) {
+  async function prepareChild(tx: Tx, parentId: ConversationId, parent: Metadata, childId: ConversationId, title: string, model?: string) {
     if (!parent.delegations?.length) revealControls(await tx.doc(AgentDoc, parentId), workerControls);
     // Pi copies the owner's model, effort and filters. A child selects neither built-in extension.
     const childAgent = await tx.doc(AgentDoc, childId);
     revealControls(childAgent, workerControls);
     revealControls(childAgent, routines.controls);
     const pin = executionWorkspace(parent);
-    await configure(tx, childId, grants(true, boundWorkspace(pin), pin.location, { offline: parent.offline }));
+    await configure(tx, childId, { ...grants(true, boundWorkspace(pin), pin.location, { offline: parent.offline }),
+      ...(model && modelSettings(model, undefined, childAgent.thinkingLevel)) });
     const child = await tx.doc(Chat, childId);
     Object.assign(child, workspacePin(pin), { title, createdAt: Date.now() });
     if (parent.offline) child.offline = true;
@@ -376,15 +377,25 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const workers = createWorkers({
     maxWorkers: maxConcurrentRuns, now: clock.now,
     authorize: authorizeDelegate, prepare: prepareChild,
-    async beginBudget(tx, id, parent, parentId) {
+    findModel(name) {
+      const models = providers.catalog().filter(model => !requiresInteractiveSession(model.provider));
+      const words = name.toLowerCase().split(/[\s/·]+/).filter(Boolean);
+      const found = models.filter(model => words.every(word => (model.id + ' ' + model.name).toLowerCase().includes(word)));
+      const model = models.find(({ id }) => id === name.trim()) ?? (found.length === 1 ? found[0] : undefined);
+      if (model) return model.id;
+      throw new Error(`${found.length ? 'Several models match.' : 'No connected model matches.'} Use one of these IDs, or ask the user: ${
+        (found.length ? found : models).slice(0, 60).map(({ id }) => id).join(', ')}`);
+    },
+    async beginBudget(tx, id, parent, parentId, model) {
       const meta = await tx.doc(Chat, id);
       meta.timezone = parent.timezone;
       meta.routineZone = parent.routineZone;
       if (parent.offline) meta.offline = true;
       else delete meta.offline;
+      if (model) getModel(model);
       // Pi copies the parent's model at creation. A follow-up may be on a different provider.
       const owner = await tx.doc(AgentDoc, parentId);
-      const changed = selectedModel(owner) !== selectedModel(await tx.doc(AgentDoc, id));
+      const changed = !model && selectedModel(owner) !== selectedModel(await tx.doc(AgentDoc, id));
       await configure(tx, id, { ...grants(true, boundWorkspace(meta), meta.location, { offline: meta.offline }),
         ...(changed && { model: owner.model, thinkingLevel: owner.thinkingLevel ?? null }) });
       beginRun(meta, true);
