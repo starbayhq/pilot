@@ -5,15 +5,17 @@
   import { api, apiPath, getUnauthorizedHandler, request } from './api';
   import { bundledUiExtensions } from './bundled-ui-extensions';
   import { extensionDetails } from './load-ui-extensions';
+  import ExtensionSlot from './ExtensionSlot.svelte';
   import { confirmPasskey, passkeyError } from './passkey';
+  import type { UiContext } from './ui-extensions';
   import type { createExtensions } from './workspace-extensions.svelte';
 
   /** What an add-on contains, before it is added. */
   type Found = Pick<Addon, 'id' | 'name' | 'description' | 'source'> & {
     version: string; commit?: string; files: number; parts: { server: boolean; web: boolean; skills: string[]; themes: string[] }; replaces?: string; same?: true;
   };
-  let { extensions, passkeyMode, busy: replying, unsavedDrafts, reattachFiles, reload }: {
-    extensions: ReturnType<typeof createExtensions>; passkeyMode: boolean; busy: boolean; unsavedDrafts: boolean; reattachFiles: boolean; reload: () => void;
+  let { extensions, context, passkeyMode, busy: replying, unsavedDrafts, reattachFiles, reload }: {
+    extensions: ReturnType<typeof createExtensions>; context: UiContext; passkeyMode: boolean; busy: boolean; unsavedDrafts: boolean; reattachFiles: boolean; reload: () => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   const canChange = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
@@ -97,6 +99,10 @@
   {#if isCitationUrl(source)}<a href={source} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{source}</a>
   {:else}{source === 'Chat' ? 'Made in a chat' : source === 'File' ? 'From a file' : source}{/if}
 {/snippet}
+{#snippet settings({ id, on }: Addon)}
+  {const own = $derived(extensions.registry.settings.filter(entry => entry.id === 'addon.' + id))}
+  {#if on && own.length}<div class="own-settings"><ExtensionSlot extensions={own} {context}/></div>{/if}
+{/snippet}
 {#snippet question(addon: Found)}
   {const { server, web, skills, themes } = $derived(addon.parts)}
   <div class="found">
@@ -144,7 +150,7 @@
                 <button type="button" class="remove" aria-label={'Remove ' + name} onclick={() => remove(addon)}>Remove</button>
               </div>
             {/if}
-            {#if found?.id === id}{@render question(found)}{/if}
+            {#if found?.id === id}{@render question(found)}{:else}{@render settings(addon)}{/if}
           </li>
         {/each}
       </ul>
@@ -184,6 +190,7 @@
   <h3 id="included-title">Included with Pilot</h3>
   {#each addons?.filter(isOwn) as addon (addon.id)}
     {@render option('own-' + addon.id, addon.name, addon.description, addon.on, input => turnOwn(addon, input), addon.error, !canChange)}
+    {@render settings(addon)}
   {/each}
   <p>The next ones are for this browser only. Some need a reload.</p>
   {#if pinned}<p><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings.</p>{/if}
@@ -222,6 +229,17 @@
   .found { flex:1 1 100%; min-width:0; padding:.75rem .85rem; border:1px solid var(--control-border); border-radius:var(--radius); background:var(--surface); }
   .found ul { margin:.5rem 0; }
   form { margin-top:.9rem; }
+  /* An add-on brings plain elements. They get the look of the other forms in Settings. */
+  .own-settings { flex:1 1 100%; min-width:0; margin:.5rem 0 1rem; padding-left:.85rem; border-left:2px solid var(--line); }
+  .own-settings :global {
+    form { display:grid; justify-items:start; gap:.35rem; }
+    label { display:grid; width:100%; margin-top:.4rem; gap:.3rem; }
+    input:not([type=checkbox],[type=radio]) { box-sizing:border-box; width:100%; padding:.5rem .65rem; border-color:var(--control-border); background:var(--pilot-background); font:400 .875rem/1.45 var(--pilot-font); }
+    p, li { margin:.2rem 0 0; color:var(--muted); font-size:.78rem; line-height:1.45; overflow-wrap:anywhere; }
+    a { color:var(--accent-text); text-underline-offset:.22em; }
+    button { margin-top:.5rem; font-size:.8rem; }
+    .error { color:var(--danger); }
+  }
   label { font-size:.8rem; font-weight:600; }
   .actions { display:flex; flex-wrap:wrap; gap:.4rem; }
   .found .actions { margin-top:.7rem; }

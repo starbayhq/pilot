@@ -12,10 +12,13 @@
   import SignInLink from './SignInLink.svelte';
   import Updates from './Updates.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
+  import type { UiContext } from './ui-extensions';
 
   const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Add-ons'] as const;
   type Section = typeof tabs[number];
-  let { initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
+  let { context, initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
+    /** For the add-ons' own settings. */
+    context: UiContext;
     initialSection: 'Account' | 'Workspace' | 'MCP';
     addMcp: boolean;
     extensions: ReturnType<typeof createExtensions>;
@@ -218,7 +221,7 @@
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Add-ons' && visited['Add-ons']}
           {#await import('./Addons.svelte') then { default: Addons }}
-            <Addons {extensions} {passkeyMode} {busy} {unsavedDrafts} {reattachFiles} {reload}/>
+            <Addons {extensions} {context} {passkeyMode} {busy} {unsavedDrafts} {reattachFiles} {reload}/>
           {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
         {:else if section === 'Workspace' && visited.Workspace}
           <DeveloperWorkspace {passkeyMode} changed={workspaceChanged} bind:dirty={workspaceDirty}/>

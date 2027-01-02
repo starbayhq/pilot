@@ -22,8 +22,7 @@ import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
 import { termLlmServers } from './term-llm.ts';
-import { logbookPath, savedPath } from './logbook.ts';
-import { addonsExtensionName, logbookExtensionName } from './extension-names.ts';
+import { addonsExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import { mountTelegram, type Telegram } from './telegram-connection.ts';
@@ -84,7 +83,7 @@ const answer = compileRequest(obj({
   expectedModel, offline, workspaceRevision, timezone: opt(timezone)
 }));
 // The park of the request the user decided. Core refuses the decision with 409 unless the task sleeps on it.
-const workspaceDecision = compileRequest(obj({ allow: bool(), park: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }));
+const workspaceDecision = compileRequest(obj({ allow: bool(), remember: opt(bool()), park: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }));
 const workspacePreferences = compileRequest(obj({
   revision: int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
   enabled: arr(oneOf(workspaceLocations), { uniqueItems: true }),
@@ -255,8 +254,7 @@ export function createApp(options: {
     const entry = obj({}, { open: true });
     const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
     const change = compileRequest({ ...obj({
-      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry),
-      logbookFolder: opt(obj({ id: uuid, folder: str(), remove: opt(bool()) }))
+      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry)
     }), minProperties: 1 });
     const servers = api.basePath('/mcp/servers');
     servers.get('/', compress(), async c => {
@@ -270,7 +268,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      if (patch.entry || patch.approval || patch.offline || patch.enabled || patch.logbookFolder && !patch.logbookFolder.remove) confirm?.(c, 'mcp');
+      if (patch.entry || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     const fromTermLlm = () => termLlmServers(mcp.list().map(server => server.name));
@@ -340,8 +338,6 @@ export function createApp(options: {
     const unavailable = runtime.unavailableWorkspaceExtensions;
     const enabled = new Set(enabledExtensions.filter(name => !unavailable?.includes(name)));
     for (const name of mcp?.enabled() ?? []) enabled.add(name);
-    // Eclipse replaces Notes only when the host can open and save to Logbook.
-    if (mcp && !mcp.logbook && !options.extensionRoutes?.has(logbookExtensionName)) enabled.delete(logbookExtensionName);
     return c.json([...enabled]);
   });
   if (options.addons && enabledExtensions.includes(addonsExtensionName)) mountAddons(api, options.addons, options.dataDir, session, confirm);
@@ -355,7 +351,7 @@ export function createApp(options: {
   });
   api.all('/extensions/:name/*', async c => {
     const name = c.req.param('name');
-    const handler = options.extensionRoutes?.get(name) ?? (name === logbookExtensionName ? mcp?.logbook : undefined);
+    const handler = options.extensionRoutes?.get(name);
     if (!handler) return c.json({ error: 'Extension is disabled.' }, 404);
     const path = c.req.path.slice(basePath.length).replace(/^\/api\/v1\/extensions\/[^/]+/, '');
     const request = new Request(c.req.raw);
@@ -513,11 +509,10 @@ export function createApp(options: {
     const configure = c.req.query('summary') === '1' ? runtime.configureSummary : runtime.configure;
     return c.json(await configure(c.req.param('id'), trimConversation(await body(c, patch))));
   });
-  const logbookPaths = { logbookPath, savedPath };
   chat.get('/files', compress(), async c => {
-    const id = c.req.param('id'), { signal } = c.req.raw, logbook = mcp?.logbook && logbookPaths;
-    if (c.req.query('probe') === '1') return c.json({ found: await runtime.hasFiles(id, signal, logbook) });
-    return jsonBody(c, await runtime.files(id, c.req.query('before'), signal, c.req.query('sources') === '1', logbook));
+    const id = c.req.param('id'), { signal } = c.req.raw;
+    if (c.req.query('probe') === '1') return c.json({ found: await runtime.hasFiles(id, signal) });
+    return jsonBody(c, await runtime.files(id, c.req.query('before'), signal, c.req.query('sources') === '1'));
   });
   chat.get('/history', compress(), async c => {
     const { before, from, around } = c.req.query();
@@ -574,8 +569,8 @@ export function createApp(options: {
     return c.json({ ok: true });
   });
   chat.post('/workspace-approvals/:task', async c => {
-    const { allow, park } = await body(c, workspaceDecision);
-    await runtime.approveWorkspace(c.req.param('id'), c.req.param('task'), allow, park, () => confirm?.(c, 'addons'));
+    const { allow, park, remember } = await body(c, workspaceDecision);
+    await runtime.approveWorkspace(c.req.param('id'), c.req.param('task'), allow, park, { remember, confirm: change => confirm?.(c, change) });
     return c.json({ ok: true });
   });
   chat.post('/delegations/:child/cancel', async c => {

@@ -9,6 +9,7 @@ import { createRuntime, type RuntimeOptions } from '@starbayhq/pilot-core';
 import { createAddonTools } from '../../src/addon-tools.ts';
 import { openAddons } from '../../src/addons.ts';
 import { createApp } from '../../src/app.ts';
+import { loadMcpExtensions } from '../../src/mcp.ts';
 import type { ExtensionFetch } from '../../src/extensions.ts';
 import { createTelegram } from '../../src/telegram-connection.ts';
 
@@ -24,9 +25,11 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
     await telegram.load(dataDir);
     const extensionRoutes = new Map<string, ExtensionFetch>();
     const addons = withAddons && await openAddons(dataDir, extensionRoutes);
+    const mcp = !addons ? undefined : await loadMcpExtensions(dataDir, [], [], undefined, true, undefined, addons.mcp);
     const runtime = await createRuntime({ ownerNotifier: telegram.notifier, directMessenger: telegram.messenger, ...options, dataDir },
       addons && (async () => ({ agent: { model: 'faux/faux-1', instructions: '' }, extensions: [createAddonTools(dataDir, addons)] })));
-    addons?.start(runtime.installExtension);
+    addons?.start(runtime.installExtension, mcp);
+    void mcp?.start(runtime.installExtension);
     const server = createServer();
     try {
       server.listen(0, '127.0.0.1');
@@ -34,7 +37,7 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
       origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
       const token = 'browser-fixture-token';
       const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, telegram, shutdown: shutdown.signal,
-        ...addons && { addons, extensionRoutes, enabledExtensions: ['pilot.add-ons'] } });
+        ...addons && { addons, extensionRoutes, mcp, enabledExtensions: ['pilot.add-ons'] } });
       server.on('request', getRequestListener(app.fetch));
       telegram.listen(runtime, app.uploads);
       await use({ url: origin + base, token });
@@ -45,6 +48,7 @@ export async function withBrowserHost({ withAddons, ...options }: Omit<RuntimeOp
       await telegram.close();
       addons?.close();
       await runtime.close();
+      await mcp?.close();
     }
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 }

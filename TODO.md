@@ -18,9 +18,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Share an add-on that a chat made.** **Download** next to it in Settings makes one file, and **Add from a file** takes it. [Guide](docs/add-ons.md#make-one)
 
-- [ ] **Make Logbook an add-on.** You turn it on once for all browsers. It brings its connection form, **Save to Logbook**, its commands and the notes beside the chat. Without it, Pilot shows nothing about Logbook.
+- [x] **Make Logbook an add-on.** You turn it on once for all browsers. It brings its connection form, **Save to Logbook**, its commands and the notes beside the chat. Without it, Pilot shows nothing about Logbook. [Guide](docs/server.md#connect-logbook)
 
-- [ ] **Then Discourse, the rest of Eclipse, Telegram and routines.** With Logbook, they are about a fifth of the source.
+- [ ] **Then Discourse, the rest of Eclipse, Telegram and routines.** They are about a fifth of the source.
 
 - [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
 

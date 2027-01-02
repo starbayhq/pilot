@@ -10,10 +10,9 @@ import {
   createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
-import { graphemeSlice } from '@starbayhq/pilot-core/contracts';
-import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
+import { graphemeSlice, type ToolLink } from '@starbayhq/pilot-core/contracts';
+import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { imageLimits, images } from './images.ts';
-import type { logbookFolders } from './logbook.ts';
 import { digest, record, redact, type McpServer } from './mcp-config.ts';
 import { CatalogError, definition, type mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -155,10 +154,24 @@ export function offered(catalog: Catalog) {
   return [...catalog.tools, { ...resources, name }];
 }
 
+type Args = Record<string, unknown>;
+type LinkedResult = CallToolResult & { links?: ToolLink[] };
+/** What an add-on does with the tools of an MCP server. `tool` is the server's own name for it. */
+export type McpAddon = {
+  sections?: { key: string; render(): string }[];
+  /** The server limits its answers itself, so the model gets them whole. */
+  whole?: boolean;
+  /** Whether a call that can change something waits for the owner. Without this, each one does. */
+  asks?(tool: string, args: Args, chat: string): boolean;
+  /** What the owner can allow for good while deciding about a call. */
+  remember?(tool: string, args: Args): ReturnType<NonNullable<NonNullable<GuardedTool['approval']>['remember']>>;
+  /** Runs in place of a call. `next` makes it, or another one on the same server. Files lists the links. */
+  call?(tool: string, args: Args, next: (tool?: string, args?: Args) => Promise<CallToolResult>, chat: string): Promise<LinkedResult>;
+};
+
 export function mcpExtension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: ReturnType<typeof mcpConnections>['call'],
-  discourse: boolean, notes?: ReturnType<typeof logbookFolders>): HostExtension {
+  discourse: boolean, addon: McpAddon = {}): HostExtension {
   const name = mcpExtensionPrefix + server.name;
-  const logbook = name === logbookExtensionName && 'url' in server;
   const remoteNames = new Set<string>();
   const writes = new Set<string>();
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
@@ -174,7 +187,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     }
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
-    const reviewNotes = notes && !readOnly && !server.approval && (remoteName === 'write' || remoteName === 'edit');
+    const { asks, remember } = readOnly || server.approval ? {} : addon;
     const parameters = declaration(input);
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
@@ -189,25 +202,23 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never',
-        ...reviewNotes && {
-          ...remoteName === 'write' && { logbookFolder: notes.logbookFolder },
-          review: async (args, api) => api.wake?.reason === 'signal' || notes.asks(remoteName, args, String(api.conversationId))
-        } },
-      // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Logbook and forums do that on their side.
+        ...remember && { remember: args => remember(remoteName, JSON.parse(args)) },
+        ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || asks(remoteName, args, String(api.conversationId)) || undefined } },
+      // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Some servers do that on their side.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(params, api, ctx) {
-        const args = params as Record<string, unknown>, chat = String(api.conversationId);
-        const absent = await notes?.absent(remoteName, args, look => call(server, chat, 'read', look as typeof args, undefined, ctx.abortSignal)).catch(() => false);
-        const result = await call(server, chat, resource ? undefined : remoteName, args, tool,
+        const args = params as Args, chat = String(api.conversationId);
+        const run = () => call(server, chat, resource ? undefined : remoteName, args, tool,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
-        if (!result.isError) notes?.saved(remoteName, args.path, chat, result.content.find(part => part.type === 'text')?.text ?? '', absent);
+        const result: LinkedResult = await (resource || !addon.call ? run()
+          : addon.call(remoteName, args, (other, input = {}) => other === undefined ? run() : call(server, chat, other, input, undefined, ctx.abortSignal), chat));
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
-        // Logbook and Discourse limit their answers. Without the middle, an agent would replace a note or sum up a topic that it has not read whole.
+        // Without the middle, an agent would replace a note or sum up a topic that it has not read whole.
         // Every later request would repeat each of thousands of small parts.
-        const output = (logbook || discourse) && content.length <= 1000 ? content : (await limitMcpContent(content)).content;
+        const output = (addon.whole || discourse) && content.length <= 1000 ? content : (await limitMcpContent(content)).content;
         if (pdf) {
           const { model } = await api.agent(ctx);
           const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
@@ -219,10 +230,11 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         const kept = output.filter(block => block.type !== 'text' || block.text.trim());
         // A saved link belongs to the connected forum at the time of the read. Never take its address from a post.
         const topic = result.structuredContent;
-        const details = site && remoteName === 'discourse_read_topic' && !result.isError && record(topic) && topic.id === args.topic_id
+        const topics = site && remoteName === 'discourse_read_topic' && !result.isError && record(topic) && topic.id === args.topic_id
           && typeof topic.id === 'number' && Number.isSafeInteger(topic.id) && topic.id > 0 && typeof topic.title === 'string'
-          ? { forumTopic: { url: site + '/t/' + topic.id, title: graphemeSlice(topic.title, 0, 256) } } : undefined;
-        return { isError: result.isError === true, details, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
+          ? [{ url: site + '/t/' + topic.id, title: graphemeSlice(topic.title, 0, 256) }] : [];
+        const links = [...topics, ...result.links ?? []];
+        return { isError: result.isError === true, details: links.length ? { links } : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
   });
@@ -243,10 +255,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       tools = tools.map((tool, i) => server.discourse && forumBasics.has(offeredTools[i].name) ? tool : { ...tool, deferred: true });
     }
   }
-  if (logbook && remoteNames.has('write')) {
-    sections.push(section('logbook_tag',
-      () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
-  }
+  for (const { key, render } of addon.sections ?? []) sections.push(section(`mcp_${server.name}_${key}`, render, { tag: !/[A-Z]/.test(server.name) }));
   // Stop replaces execute's error with Pi's abort diagnostic. A call still waiting for approval never ran.
   const hooks = writes.size ? [hook(ToolTask, {
     afterTool(call, result) {

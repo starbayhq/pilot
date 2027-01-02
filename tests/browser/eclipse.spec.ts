@@ -1,5 +1,5 @@
 import { expect, type Route } from '@playwright/test';
-import { holdSnapshot, openSnapshot, openWorkspace, refreshSnapshot, send } from './actions.ts';
+import { holdSnapshot, openWorkspace, send } from './actions.ts';
 import { test } from './harness.ts';
 
 test('keeps the new-chat readout and message box in view on short screens', { tag: '@mobile-only' }, async ({ page, harness }) => {
@@ -353,88 +353,4 @@ test('saving a selection preserves tables, code and the link to the source messa
   await notes.getByRole('link').click();
   await expect(page).toHaveURL(source);
   await expect(notes).toBeVisible();
-});
-
-test('saves a selection to Logbook or Notes when Pilot is connected to Logbook', async ({ page, harness, message }) => {
-  await page.route(harness.url + '/api/v1/extensions', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
-  });
-  const sent: { id: string; body: string; source: object }[] = [];
-  await page.route(harness.url + '/api/v1/extensions/mcp.logbook/notes', route => {
-    sent.push(route.request().postDataJSON());
-    return sent.length === 1 ? route.fulfill({ status: 502, json: { error: 'Could not save to Logbook.' } })
-      : route.fulfill({ status: 201, json: { url: 'https://logbook.example/note/Logs/one.md' } });
-  });
-  await openWorkspace(page, harness);
-  // A tab shows something in place. Logbook is a link in Files, which has a tab here only because it was asked for.
-  await send(page, '/files');
-  const files = page.getByRole('tabpanel', { name: 'Files' });
-  const logbook = files.getByRole('link');
-  const openLogbook = new URL(harness.url + '/api/v1/extensions/mcp.logbook/open');
-  await expect(logbook).toHaveText('Open Logbook');
-  await expect(logbook).toHaveAttribute('href', openLogbook.pathname);
-  await expect(logbook).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('tab')).toHaveText(['Files', 'Info', 'Notes']);
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await send(page, 'Keep this');
-  const reply = page.locator('.transcript [data-message-id] .markdown');
-  await expect(reply).toHaveText('Local echo: Keep this');
-  await reply.evaluate(node => getSelection()!.selectAllChildren(node));
-  await expect(page.getByRole('button', { name: 'Quote', exact: true })).toBeVisible();
-  const save = page.getByRole('button', { name: 'Save to Logbook', exact: true });
-  await save.click();
-  await expect(page.locator('.save-clip [role=alert]')).toHaveText('Could not save to Logbook.');
-  await save.click();
-  const link = page.getByRole('link', { name: 'Saved. Open in Logbook' });
-  await expect(link).toHaveAttribute('href', 'https://logbook.example/note/Logs/one.md');
-  await expect(link).toBeInViewport({ ratio: 1 });
-  await expect(page.locator('.save-clip [role=alert]')).toHaveCount(0);
-  expect(sent[1]).toEqual(sent[0]);
-  expect(sent[0]).toMatchObject({ body: 'Local echo: Keep this', source: { url: expect.stringContaining('#message-') } });
-  const notebook = page.getByRole('dialog', { name: 'Notes', exact: true });
-  await expect(notebook).toBeHidden();
-  const own = () => page.request.get(harness.url + '/api/v1/extensions/addon.notes/notes').then(async response => (await response.json()).total);
-  expect(await own()).toBe(0);
-  // The same selection can go to Notes too.
-  await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeInViewport({ ratio: 1 });
-  await page.getByRole('button', { name: 'Save note', exact: true }).click();
-  await expect(notebook.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Local echo: Keep this');
-  expect(await own()).toBe(1);
-  expect(sent).toHaveLength(2);
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await message.fill('/notes');
-  await message.press('Enter');
-  await expect(notebook).toBeVisible();
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await page.context().route(openLogbook.href, route => route.fulfill({ body: 'Logbook' }));
-  const opened = page.context().waitForEvent('page');
-  await message.fill('/logbook');
-  await message.press('Enter');
-  await expect(await opened).toHaveURL(openLogbook.href);
-  await (await opened).close();
-  await message.fill('/handoff');
-  await message.press('Enter');
-  await expect(message).toHaveValue(/^Write a handoff note[^]*Save it as a new note in Logbook[^]*write it in your reply\.$/);
-
-  // The file pages include notes outside the loaded chat. A saved note stays saved even after a later read.
-  const chat = await (await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Brief' } })).json();
-  const read = { path: 'Daily/Old brief.md', saved: false, timestamp: Date.now() - 120_000 };
-  const notes = [read];
-  chat.messages.push({ id: '41.0', role: 'tool', name: 'mcp__logbook__read', text: 'Old brief' });
-  await page.route('**/conversations/' + chat.id + '/files*', route => route.fulfill({ json: route.request().url().endsWith('?probe=1') ? { found: true } : {
-    files: [], ...route.request().url().endsWith('?before=20.0')
-      ? { notes: [{ ...read, saved: true, timestamp: read.timestamp - 480_000 }] } : { notes, before: '20.0' }
-  } }));
-  await openSnapshot(page, harness, chat);
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  await page.getByRole('tab', { name: 'Files' }).click();
-  await expect(logbook.first()).toHaveText(/Old brief\s*Read by Pilot · in Daily · 2m/);
-  await files.getByRole('button', { name: 'Look further back' }).click();
-  await expect(logbook.first()).toHaveText(/Old brief\s*Saved by Pilot · in Daily · 10m/);
-  notes.unshift({ path: 'Daily/New? #1.md', saved: true, timestamp: Date.now() });
-  chat.messages.push({ id: '42.0', role: 'tool', name: 'mcp__logbook__write', text: 'Saved Daily/New? #1.md, version 9f8e7d6c5b.' });
-  await refreshSnapshot(page);
-  await expect(logbook).toHaveText([/New\? #1\s*Saved by Pilot · in Daily · now/, /Old brief\s*Saved by Pilot · in Daily · 10m/, 'Open Logbook']);
-  await expect(logbook.first()).toHaveAttribute('href', openLogbook.pathname + '?path=Daily%2FNew%3F%20%231.md');
 });

@@ -25,7 +25,7 @@
     off: { icon: 'minus', label: 'Turned off' }
   };
   const access = { read: 'Read only', write: 'Write posts', admin: 'Manage the forum' };
-  const titles = { list: 'MCP servers', add: 'Add an MCP server', discourse: 'Discourse', logbook: 'Logbook' };
+  const titles = { list: 'MCP servers', add: 'Add an MCP server', discourse: 'Discourse' };
   const few = 8;
 
   let servers = $state.raw<McpServerView[]>();
@@ -34,7 +34,6 @@
   let view = $state<keyof typeof titles>(adding ? 'add' : 'list');
   let McpDiscourse = $state.raw<typeof import('../extensions/discourse/McpDiscourse.svelte').default>();
   let busy = $state(false);
-  let folder = $state('');
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
   let loadError = $state('');
@@ -196,19 +195,13 @@
     if (change.approval && !window.confirm('Let Pilot use every tool of ' + server.name + ' without asking you?')) return;
     await patch(server, change, !!(change.enabled || change.offline || change.approval));
   }
-
-  async function changeFolder(server: McpServerView, path: string, remove = false) {
-    const logbookFolder = { id: server.newNotes!.id, folder: path, remove };
-    await patch(server, { logbookFolder }, !remove);
-    if (!remove && !feedback) folder = '';
-  }
 </script>
 
 <section class="mcp" aria-labelledby="mcp-title" aria-busy={busy} bind:this={section}>
   <h3 id="mcp-title" tabindex="-1">{titles[view]}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'discourse' ? McpDiscourse! : McpAdd)}
-    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} {remove} {loadError} reload={load} bind:dirty
+    <Form address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} {remove} {loadError} reload={load} bind:dirty
       done={(name?: string, warning?: string) => void show('list', { name, warning })} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     {#if feedback && !servers?.some(row => row.name === feedback?.name)}
@@ -219,9 +212,6 @@
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
         {#if forms.includes('discourse')}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
-        {#if forms.includes('logbook') && !servers.some(server => server.name === 'logbook')}
-          <button type="button" disabled={busy} onclick={() => show('logbook')}>Logbook</button>
-        {/if}
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
@@ -244,11 +234,7 @@
           </summary>
           <div class="body">
             {#if message}
-              <p class={['message', { problem: state !== 'signin' }]} role={own && server.newNotes && state !== 'signin' && state !== 'ready' ? 'alert' : undefined}>
-                {message}
-                {#if own && server.newNotes && state === 'denied'} Remove this server and reconnect with a new key from Logbook → Settings → Agents.
-                {:else if own && server.newNotes && state === 'down'} Check the address below and choose Read again. To change the address, remove this server and reconnect.{/if}
-              </p>
+              <p class={['message', { problem: state !== 'signin' }]}>{message}</p>
             {:else if state === 'starting' && server.kind === 'program'}<p role="status">A first start can take a minute while the program is installed.</p>{/if}
             {#if state === 'signin' && server.kind === 'web' && server.discourse && server.target.endsWith('/mcp')}
               <p>If Discourse says “That page is private”, ask an admin to allow your group at <code>{server.target.slice(0, -4)}/admin/config/mcp/access</code>.</p>
@@ -266,7 +252,6 @@
               </label>
               <p id={'mcp-ask-' + name} class="metadata">
                 {server.approval === 'never' ? 'Pilot can use every tool on this server without asking, including tools that change data.'
-                  : server.newNotes ? 'Pilot asks before changes, even in YOLO mode, except for the notes you allow below.'
                   : 'Pilot asks before each call, even in YOLO mode, unless the server says the tool only reads.'}
               </p>
               <label class="option">
@@ -277,20 +262,6 @@
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
             {:else if !forum && !unknown}
               <p>This server is set in the file that <code>[mcp] config</code> names in Pilot’s configuration. Change it there, then restart Pilot.</p>
-            {/if}
-            {#if !unknown && server.newNotes && !server.approval}
-              <h4>New notes without asking</h4>
-              <p>Pilot can add notes here and in subfolders, then correct notes it added in the same chat, even after you edited them. It still asks to change other notes or to move or delete any note.</p>
-              <p>A web page Pilot reads could get it to add an unwanted note here.</p>
-              {#each server.newNotes.folders as path}
-                <div class="code"><code class="exact">{path}</code>
-                  <button type="button" disabled={busy} aria-label={'Remove ' + path} onclick={() => changeFolder(server, path, true)}>Remove</button>
-                </div>
-              {/each}
-              <form class="code" onsubmit={event => { event.preventDefault(); void changeFolder(server, folder); }}>
-                <input aria-label="Logbook folder" placeholder="Pilot/Daily News" bind:value={folder} disabled={busy} required/>
-                <button disabled={busy || !folder.trim()}>Add</button>
-              </form>
             {/if}
             {#if tools.length}
               <h4>Tools</h4>

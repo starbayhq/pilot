@@ -121,8 +121,9 @@ Chats, models, projects, approvals, files, search and the add-on loader. Everyth
 2. Themes, and the notes app as an add-on, which proves a side panel, HTTP requests and stored data. Anyone who has notes keeps them and the app.
 3. A ready-built release with a one-line install.
 4. Adding from **Settings**, and “make me an add-on that…” in a chat, with the same question before anything runs.
-5. The rest of Eclipse, routines, Telegram, Discourse and Logbook.
-6. Remove `pnpm ui-extension` and `extensions.modules`, which add-ons replace.
+5. Logbook, which proves settings, an MCP server with its own approval rules, and links in **Files**.
+6. Discourse, the rest of Eclipse, routines and Telegram.
+7. Remove `pnpm ui-extension` and `extensions.modules`, which add-ons replace.
 
 ## Acceptance
 

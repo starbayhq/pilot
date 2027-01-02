@@ -88,7 +88,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
         extensions.push(feature.extension);
       }
       workspaceApproval ??= await openLocations();
-      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName), configFiles);
+      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName), configFiles, addons.mcp);
       resources.defer(mcp.close);
       extensions.push(...mcp.extensions());
       // Unfinished and overdue work starts after this function. What can stop the start has to do so before.
@@ -101,7 +101,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
-    addOns?.start(runtime.installExtension);
+    addOns?.start(runtime.installExtension, mcp);
     void mcp?.start(runtime.installExtension);
     let stop = () => {};
     // The service manager starts Pilot again after an error, and then runs the newest version.

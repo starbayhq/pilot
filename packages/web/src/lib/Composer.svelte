@@ -283,7 +283,7 @@
 <div class="dock-inner">
   <div class="mcp-issues" aria-live="polite">
     {#each workspace.mcpIssues ?? [] as { name, reason, signIn } (name + ':' + reason)}
-      <p class="connection-status">{name === 'logbook' ? 'Logbook' : name}
+      <p class="connection-status">{name[0].toUpperCase() + name.slice(1)}
         {#if signIn}needs you to sign in again.
         {:else if reason === 'down'}is unavailable. Pilot keeps trying to reconnect.
         {:else if reason === 'denied'}refused access. Check its key.

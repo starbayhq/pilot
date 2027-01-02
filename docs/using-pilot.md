@@ -171,17 +171,17 @@ Select text in the chat or in tool output and choose **Quote** to put it above y
 
 Everyone who signs in to this Pilot shares the notes. Pilot sends one to a model only when you put it into a message. If two windows change the same note, Pilot asks which text to keep. A deleted note can be brought back for a moment with **Undo delete**.
 
-If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), use Notes for quick notes beside the chat and Logbook for those you want to keep. A selection then also offers **Save to Logbook**. **Open Logbook** in **Files**, or `/logbook`, opens it in a new browser tab. The two don’t sync, and the switcher searches only Notes.
+If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), use Notes for quick notes beside the chat and Logbook for those you want to keep. A selection then also offers **Save to Logbook**. `/logbook` opens it in a new browser tab, and `/logbook-new` starts a note there. The two don’t sync, and the switcher searches only Notes.
 
-Notes is [an add-on](add-ons.md). Turn it off in **Settings → Add-ons**. Your notes stay in the data directory, and come back when you turn it on again. While it is off, `/notes` and `/new-note` open Logbook if that is connected.
+Notes is [an add-on](add-ons.md). Turn it off in **Settings → Add-ons**. Your notes stay in the data directory, and come back when you turn it on again.
 
 ### Hand off work
 
-To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, the request asks Pilot to save the note there so you can refer to it by title in another chat.
+To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, Pilot saves the note there, and you can refer to it by title in another chat.
 
 ### Turn these off
 
-Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. The [Discourse and Logbook extensions](#mcp-servers) are off by default. Their switches take effect immediately. In the same place you turn **Notes** and **Palettes** off for everyone, [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal).
+Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. [Discourse](#mcp-servers) is off by default. Its switch takes effect immediately. In the same place you turn **Notes** and **Palettes** off for everyone, [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal) or [Logbook](server.md#connect-logbook).
 
 ## Routines
 
@@ -241,7 +241,7 @@ Some things stay as they are. The provider of your model still receives the chat
 
 Open **Settings → MCP**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Estimated total cost** in **Info** excludes the service’s own fees.
 
-- For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Add-ons**, then choose **MCP → Logbook**. Enter your Logbook address and a key from Logbook’s **Settings → Agents**.
+- For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Add-ons**. Enter your Logbook address there and a key from Logbook’s **Settings → Agents**.
 - To connect a forum, turn on **Discourse** in **Settings → Add-ons**. Go to **MCP → Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
 - **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For some services, such as Linear or Notion, the name is enough. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
 - If you use term-llm on the computer where Pilot runs, choose **Add a server**, then **Use the servers from term-llm**. In passkey mode, confirm with your passkey, because the file can hold keys. Pilot shows every server before it adds one. Enter the values that only term-llm can look up, such as `op://…`.

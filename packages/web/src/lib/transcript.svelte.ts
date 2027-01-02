@@ -109,10 +109,7 @@ export class Transcript {
         shownIn = message.callId && round.get(message.callId)?.call.name === planTool ? group : undefined;
         continue;
       }
-      // Several calls share one row. Each saved result may add a topic or note to Files.
-      if (message.role === 'tool' && !message.failed && /__discourse_read_topic$|^mcp__logbook__(write|edit|read)$/.test(message.name ?? '')) {
-        filesLookup = message.id;
-      }
+      if (message.links) filesLookup = message.id;
       if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
         for (const [index, call] of (message.calls ?? []).entries()) {

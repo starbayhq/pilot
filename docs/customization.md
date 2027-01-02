@@ -8,7 +8,7 @@ Publish your extension as a Git repository. The operator clones it on the machin
 
 Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) through its UI slots and themes. [Notes](../packages/web/src/addons/notes/index.ts) has a panel, commands and search results, and [a server part](../addons/notes/server.mjs) that keeps the data. Try disabling each example in **Settings → Add-ons** and reloading.
 
-[Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) and [Logbook](../packages/web/src/lib/McpAdd.svelte) are off by default. Their switches show or hide setup buttons in **Settings → MCP** immediately. Pilot loads the forum form on demand. Logbook uses the standard add-server form with a fixed name. These buttons are specific to Settings and add no public component slot.
+[Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) is off by default. Its switch shows or hides a setup button in **Settings → MCP** immediately. Pilot loads the forum form on demand. This button is specific to Settings and adds no public component slot.
 
 ## Package an extension as a Git repository
 
@@ -127,7 +127,7 @@ Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context
 
 `context.hostExtensions` lists the enabled host extensions. Pilot fetches it after sign-in. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
 
-For example, `/logbook` checks `context.hostExtensions?.includes('mcp.logbook')` [before it is offered](../packages/web/src/lib/default-commands.ts). Server routes enforce access independently.
+For example, `/logbook` checks `context.hostExtensions?.includes('mcp.logbook')` [before it is offered](../addons/logbook/web.js). Server routes enforce access independently.
 
 ## Add a component
 

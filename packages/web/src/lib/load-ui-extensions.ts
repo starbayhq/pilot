@@ -1,7 +1,7 @@
 import type { bundledModules } from './bundled-ui-extensions';
 import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel, UiSelectionAction } from './ui-extensions';
 
-const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
+const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance', 'settings'] as const;
 export type UiSlotEntry = { id: string; component: UiComponent };
 
 export class UiRegistry {
@@ -13,6 +13,7 @@ export class UiRegistry {
   sidebar: UiSlotEntry[] = [];
   headerActions: UiSlotEntry[] = [];
   appearance: UiSlotEntry[] = [];
+  settings: UiSlotEntry[] = [];
   newConversation: UiSlotEntry[] = [];
   composerActions: UiSlotEntry[] = [];
   errors: string[] = [];
@@ -50,7 +51,6 @@ export function installedModules(): Record<string, Loader> {
 
 const bundled = new Map([
   ['discourse', { name: 'Discourse', description: 'Connect forums under MCP. Existing connections work even when this is off.' }],
-  ['logbook', { name: 'Logbook', description: 'Connect your notes under MCP. Turning this off keeps Logbook connected.' }],
   ['prompt-starters', { name: 'Prompt starters', description: 'Insert a prompt in a new chat with the Starters menu or /starter.' }],
   ['eclipse', { name: 'Eclipse', description: 'Customize fonts and accents, and see workspace details in new chats.' }]
 ]);

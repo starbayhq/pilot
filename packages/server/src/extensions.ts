@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Extension } from '@earendil-works/pi-durable';
 import { arr, bool, compile, obj, opt, str, unknown } from '@earendil-works/pi-schema';
 import type { HostExtension, RuntimeOptions } from '@starbayhq/pilot-core';
+import type { McpAddonFor } from './mcp.ts';
 
 export function jsonToolResult(value: object) {
   return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] };
@@ -36,13 +37,15 @@ const tool = obj({
   approval: opt(obj({ scope: str({ minLength: 1 }), review: opt(unknown()) }, { open: true }))
 }, { open: true });
 export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
-export type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
+export type HostModule = Extension & { fetch?: ExtensionFetch; mcp?: McpAddonFor; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
   hooks: opt(arr(unknown(), { minItems: 1 })),
+  // Only for add-ons: what it does with the tools of an MCP server.
+  mcp: opt(unknown()),
   providers: opt(arr(unknown(), { minItems: 1 })),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
@@ -51,7 +54,7 @@ const extension = compile(obj({
 
 /** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
 export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
-  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, offline, providers, ...extension }) =>
+  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, mcp, offline, providers, ...extension }) =>
     ({ ...extension, ...(!offline && { online: true as const }) }));
 }
 
@@ -61,7 +64,7 @@ export function checkModule(exported: unknown): HostModule {
   if (!extension.check(exported)) {
     throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
   }
-  if (exported.fetch !== undefined && typeof exported.fetch !== 'function') throw new Error('Expected fetch to be a function.');
+  for (const part of ['fetch', 'mcp'] as const) if (exported[part] !== undefined && typeof exported[part] !== 'function') throw new Error(`Expected ${part} to be a function.`);
   for (const { key, render } of exported.sections ?? []) {
     if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
   }
@@ -74,7 +77,7 @@ export function checkModule(exported: unknown): HostModule {
       throw new Error(`Expected approval.review for ${name} to be a function.`);
     }
   }
-  if (!exported.tools && !exported.sections && !exported.hooks && !exported.fetch && !exported.providers) {
+  if (!exported.tools && !exported.sections && !exported.hooks && !exported.fetch && !exported.mcp && !exported.providers) {
     throw new Error('Provide tools, prompt sections, hooks, model providers or a request handler.');
   }
   return exported as unknown as HostModule;

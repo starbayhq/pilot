@@ -1,17 +1,17 @@
 import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot, ToolTaskInput } from '@earendil-works/pi-durable';
+import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
 import { AssistantEntry, CompactionEntry, ToolResultEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
 import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
-  ChatFile, ChatFiles, ChatMessage, ChatNote, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
-  MessageAttachment, ModelFailureReason, WebArtifactRef, WebSource, WorkspaceApprovalRequest
+  ChatFile, ChatFiles, ChatLink, ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
+  MessageAttachment, ModelFailureReason, ToolLink, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, UndoneReply, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { chatNotes, chatSources, isCitationUrl, modelFailureReasons, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
+import { chatLinks, chatSources, isCitationUrl, modelFailureReasons, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -111,6 +111,7 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
     const pictureCount = message.content.filter(part => part.type === 'image').length;
     return { ...base, role: 'tool', callId: message.toolCallId, name: message.toolName, failed: message.isError,
       ...(pictureCount && { pictureCount }),
+      ...(toolLinks(message).length && { links: true as const }),
       ...(message.durationMs !== undefined && !decided(message.details) && { durationMs: message.durationMs }),
       ...(message.toolName === readArtifactTool && !message.isError && { text: 'Read saved artifact source.' }),
       ...((message.toolName === publishArtifactTool || message.toolName === questionTool) && message.isError && { text: withoutReceivedArguments(base.text) }),
@@ -190,34 +191,28 @@ export async function* readPages<T>(read: (cursor?: Cursor) => Promise<Page<T, C
   signal?.throwIfAborted();
 }
 
-export type LogbookPaths = { logbookPath(path: unknown): path is string; savedPath(answer: string): string | undefined };
 type FileProbe = { after?: EntryId; newest?: EntryId };
 
-// The call can be on another page, and a later round can reuse its ID. Pi keeps the exact assistant entry on the task.
-async function readPaths(chat: Conversation, task: TaskId, id: string) {
-  return chat.commit(async tx => {
-    const input = (await tx.task(task))?.input as ToolTaskInput | undefined;
-    if (!input || !('assistant' in input)) return;
-    const message = (await tx.entry(AssistantEntry, input.assistant))?.model?.[0];
-    if (message?.role !== 'assistant') return;
-    for (const call of message.content) {
-      if (call.type === 'toolCall' && call.id === id && call.name === 'mcp__logbook__read') return call.arguments?.paths;
-    }
-  }, BACKGROUND_CONTEXT);
+/** What a tool keeps with its result for Files. Leave out what is not a link. */
+function toolLinks(message?: Message): ToolLink[] {
+  if (message?.role !== 'toolResult' || message.isError || !record(message.details) || !Array.isArray(message.details.links)) return [];
+  const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
+  return message.details.links.slice(0, 50).flatMap((link: unknown) => record(link) && typeof link.url === 'string' && isCitationUrl(link.url) && text(link.title)
+    ? { url: link.url, title: text(link.title)!, heading: text(link.heading), folder: text(link.folder), ...link.saved === true && { saved: true as const } } : []);
 }
 
 // Read Pi's branch-aware history in small batches. Its entries can include large model images.
-// A cursor names the first entry still to examine and the first attachment, note or citation still to show in it.
+// A cursor names the first entry still to examine and the first attachment or citation still to show in it.
 // A probe checks both lists in one pass, stopping at the first match instead of filling a page.
 export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal,
-  mode: 'files' | 'sources' | FileProbe, logbook?: LogbookPaths): Promise<ChatFiles> {
+  mode: 'files' | 'sources' | FileProbe): Promise<ChatFiles> {
   const [upper, offset] = before === undefined ? [Number.MAX_SAFE_INTEGER, 0] : before.split('.').map(Number);
   if (before !== undefined && (!/^[1-9]\d*\.\d+$/.test(before) || !Number.isSafeInteger(upper) || !Number.isSafeInteger(offset))) {
     throw new RuntimeError(400, 'Invalid files cursor.');
   }
   const files: ChatFile[] = [], sources: ChatFiles['sources'] = mode === 'files' ? undefined : [];
-  const notes: ChatNote[] = [];
-  const topics = new Map<string, WebSource>();
+  const links: ChatLink[] = [];
+  const listed = () => links.length ? chatLinks(links) : undefined;
   const delegated = new Map<string, ChatFile>();
   for (const task of tasks ?? []) for (const artifact of task.artifacts ?? []) {
     delegated.set(artifact.id, { artifact, messageId: 'task:' + task.child, timestamp: artifact.timestamp });
@@ -225,15 +220,13 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   const probe = typeof mode === 'object' ? mode : undefined;
   const range = { maxEntryId: upper as EntryId, ...(probe?.after && { minEntryId: probe.after + 1 as EntryId }) };
   const pages = readPages(cursor => chat.entries(range, 4, cursor, BACKGROUND_CONTEXT), signal);
-  let scanned = 0, uploads = 0, older = 0, noteOffset = 0;
+  let scanned = 0, uploads = 0, older = 0;
   scan: for await (const batch of pages) for (const entry of batch) {
     if (probe) probe.newest ??= entry.id;
-    else if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
+    else if (++scanned > 256 || uploads >= 8 || files.length > 200 || links.length >= 200) { older = entry.id; break scan; }
     if (AttachmentMessage.is(entry) && entry.data.attachments.some(item => 'id' in item)) uploads++;
     const result = entry.model?.[0];
-    const topic = result?.role === 'toolResult' && !result.isError && record(result.details) && result.details.forumTopic;
-    if (record(topic) && typeof topic.title === 'string' && typeof topic.url === 'string' && isCitationUrl(topic.url) && !topics.has(topic.url))
-      topics.set(topic.url, { title: topic.title, url: topic.url });
+    for (const link of toolLinks(result)) links.push({ ...link, timestamp: result!.timestamp });
     if (sources) {
       let position = 0;
       for (const [index, message] of (entry.model ?? []).entries()) {
@@ -242,22 +235,11 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
         if (!citations?.length) continue;
         for (const source of chatSources(messageId(entry, index), citations)) {
           if (++position <= offset && entry.id === upper) continue;
-          if (sources.length === 200) return { files, sources, topics: topics.size ? [...topics.values()] : undefined, before: entry.id + '.' + (position - 1) };
+          if (sources.length === 200) return { files, sources, links: listed(), before: entry.id + '.' + (position - 1) };
           sources.push(source);
         }
       }
       if (mode === 'sources') continue;
-    }
-    if (logbook && ToolResultEntry.is(entry) && result?.role === 'toolResult' && !result.isError) {
-      const { toolName, toolCallId, timestamp } = result;
-      const saved = toolName === 'mcp__logbook__write' || toolName === 'mcp__logbook__edit';
-      const paths = saved ? [logbook.savedPath(contentText(result.content))]
-        : toolName === 'mcp__logbook__read' && entry.byTaskId && await readPaths(chat, entry.byTaskId, toolCallId);
-      if (Array.isArray(paths)) for (const [index, path] of paths.entries()) {
-        if ((entry.id === upper && index < offset) || !logbook.logbookPath(path)) continue;
-        if (notes.length === 200) { older = entry.id; noteOffset = index; break scan; }
-        notes.push({ path, saved, timestamp });
-      }
     }
     const artifact = artifactMetadata(entry, true);
     if (artifact) files.push({ artifact, messageId: messageId(entry, 0), timestamp: artifact.timestamp });
@@ -276,32 +258,31 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
         delegated.set(ref.id, { artifact: ref, messageId: messageId(entry, index), timestamp: ref.timestamp ?? message.timestamp });
       }
     });
-    if (probe && (files.length || notes.length || sources?.length || topics.size || delegated.size)) break scan;
+    if (probe && (files.length || links.length || sources?.length || delegated.size)) break scan;
   }
   for (const [id, file] of delegated) if (Number(id) > older && Number(id) <= upper) files.push(file);
   const entry = (file: ChatFile) => 'artifact' in file ? Number(file.artifact.id) : parseInt(file.messageId, 10);
   files.sort((a, b) => entry(b) - entry(a));
   const next = files[200];
-  return { files: files.slice(0, 200), sources, topics: topics.size ? [...topics.values()] : undefined, notes: notes.length ? chatNotes(notes) : undefined,
-    before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.' + noteOffset : undefined };
+  return { files: files.slice(0, 200), sources, links: listed(),
+    before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.0' : undefined };
 }
 
 /** History is append-only. Remember which chats have files and how far we checked the others. */
 export function createFileProbe() {
-  const checked = new Map<ConversationId, { through: EntryId; found: boolean; logbook?: LogbookPaths }>();
-  return async (chat: Conversation, tasks: Metadata['delegations'], signal: AbortSignal, logbook?: LogbookPaths) => {
+  const checked = new Map<ConversationId, { through: EntryId; found: boolean }>();
+  return async (chat: Conversation, tasks: Metadata['delegations'], signal: AbortSignal) => {
     signal.throwIfAborted();
     if (tasks?.some(task => task.artifacts?.length)) return true;
     const saved = checked.get(chat.id);
-    const prior = saved?.logbook === logbook ? saved : undefined;
-    if (prior?.found) return true;
-    const probe: FileProbe = { after: prior?.through };
-    const page = await chatFiles(chat, undefined, undefined, signal, probe, logbook);
-    const found = [page.files, page.notes, page.sources, page.topics].some(list => list?.length);
+    if (saved?.found) return true;
+    const probe: FileProbe = { after: saved?.through };
+    const page = await chatFiles(chat, undefined, undefined, signal, probe);
+    const found = [page.files, page.links, page.sources].some(list => list?.length);
     // A cancelled or older scan must not advance the next reader's cursor.
     signal.throwIfAborted();
     if (probe.newest && checked.get(chat.id) === saved) {
-      checked.set(chat.id, { through: probe.newest, found, logbook });
+      checked.set(chat.id, { through: probe.newest, found });
       if (checked.size > 64) checked.delete(checked.keys().next().value!);
     }
     return found;

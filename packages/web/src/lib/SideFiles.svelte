@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatNotes, chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
+  import { chatLinks, chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatLink, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { readText } from './attachments';
   import { fileFinder } from './mentions';
   import { excerpt } from './tool-summary';
@@ -11,7 +11,7 @@
   import { previewNotice } from './WebArtifact.svelte';
   import Icon from './Icon.svelte';
 
-  let { transcript, modal, logbook, show }: { transcript: Transcript; modal: boolean; logbook: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
+  let { transcript, modal, show }: { transcript: Transcript; modal: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
   /** A file of the project, which no message has to hold. */
   type Opened = { path: string };
   const { id: chatId, messages, delegations, status, location, project, workspaceUnavailable } = $derived<Partial<ConversationSnapshot>>(transcript.snapshot ?? {});
@@ -31,7 +31,9 @@
   const newTab = notice + '-tab';
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
   let pages = $state.raw<ChatFiles & { from: number }>();
-  let topics = $state.raw<WebSource[]>([]);
+  // Forum topics belong to the sources. Links with a heading have a list of their own.
+  let links = $state.raw<ChatLink[]>([]);
+  const lists = $derived([...Map.groupBy(links.filter(link => link.heading), link => link.heading)]);
   // A long run moves the loaded messages on. Then look again instead of leaving out the answers in between.
   const older = $derived(pages && pages.from >= (transcript.tailBefore ?? 0) ? pages : undefined);
   const sourceBefore = $derived(older ? older.before : transcript.tailBefore ? transcript.tailBefore + '.0' : undefined);
@@ -45,10 +47,8 @@
     loaded.sort((a, b) => parseInt(b.messageId) - parseInt(a.messageId));
     const cited = Map.groupBy(loaded, source => source.url);
     return [...Array.from(cited.values(), refs => ({ source: refs[0], refs })),
-      ...topics.filter(topic => !cited.has(topic.url)).map(source => ({ source, refs: [] }))];
+      ...links.filter(link => !link.heading && !cited.has(link.url)).map(source => ({ source, refs: [] }))];
   });
-  let notes = $state.raw<ChatNote[]>([]);
-  const openLogbook = apiPath('extensions/mcp.logbook/open');
   let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
   const key = (file: ChatFile | Opened) => 'path' in file ? 'project' : 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
@@ -58,18 +58,16 @@
   $effect(() => {
     if (!chatId || !messages) return;
     const count = seen.size, published = publications.size;
-    if (logbook) for (const m of messages) {
-      if (m.role === 'tool' && !m.failed && /^mcp__logbook__(write|edit|read)$/.test(m.name ?? '')) seen.add(m.id);
-    }
-    const newNote = seen.size > count;
+    for (const m of messages) if (m.links) seen.add(m.id);
+    const newLink = seen.size > count;
     for (const m of messages) {
       if (m.artifact) publications.add(m.artifact.id);
-      else if (m.attachments?.length || m.name?.endsWith('__discourse_read_topic')) seen.add(m.id);
+      else if (m.attachments?.length) seen.add(m.id);
     }
     for (const task of delegations ?? []) if (task.artifacts?.length) publications.add(task.artifacts.at(-1)!.id);
     const newFile = publications.size > published;
     if (newFile || seen.size > count) pending = true;
-    if (!read || newNote || (newFile && files.length === 1) || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
+    if (!read || newLink || (newFile && files.length === 1) || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
   });
 
   $effect(() => {
@@ -80,16 +78,11 @@
     error = '';
     api<ChatFiles>('conversations/' + id + '/files' + query, 'GET', undefined, signal).then(page => {
       if (signal.aborted) return;
-      if (page.topics?.length) {
-        const incoming = page.topics.map(({ url, title }) => ({ url, title: excerpt(title ?? '') }));
-        const merged = cursor ? [...topics, ...incoming] : [...incoming, ...topics];
-        topics = [...Map.groupBy(merged, topic => topic.url).values()].map(group => group[0]);
-      }
+      if (page.links) links = chatLinks([...page.links.map(link => ({ ...link, title: excerpt(link.title) })), ...links]);
       if (page.sources) {
         pages = { ...page, from: older?.from ?? parseInt(cursor!), sources: [...(older?.sources ?? []), ...page.sources] };
         return;
       }
-      if (page.notes) notes = chatNotes([...page.notes, ...notes]);
       const merged = new Map(files.map(file => [key(file), file]));
       for (const file of page.files) merged.set(key(file), file);
       files = [...merged.values()].sort((a, b) => parseInt(key(b)) - parseInt(key(a)));
@@ -246,19 +239,18 @@
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
   {:else if before}<p><button onclick={() => read = { id: chatId!, before }}>Look further back</button></p>
-  {:else if !files.length && !notes.length && !groups.length && !sourceBefore}<p>Attach a file to a message or ask Pilot to create one. Sources from replies also appear here.</p>{/if}
-  {#if logbook}
-    {#if notes.length}<h2>Notes in Logbook</h2>{/if}
-    {#each notes as { path, saved, timestamp } (path)}
-      {const [, folder, name] = $derived(/^(?:(.*)\/)?(.*?)(?:\.md)?$/.exec(path)!)}
+  {:else if !files.length && !lists.length && !groups.length && !sourceBefore}<p>Attach a file to a message or ask Pilot to create one. Sources from replies also appear here.</p>{/if}
+  {#each lists as [heading, pages] (heading)}
+    <h2>{heading}</h2>
+    {#each pages as { url, title, folder, saved, timestamp } (url)}
       <div class="row">
-        <a href={openLogbook + '?path=' + encodeURIComponent(path)} target="_blank" rel="noreferrer" aria-describedby={newTab}><Icon name="external"/>
-          <span><strong dir="auto" title={name}>{name}</strong>
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-describedby={newTab}><Icon name="external"/>
+          <span><strong dir="auto" {title}>{title}</strong>
             <small title={chatTime.format(timestamp)}>{saved ? 'Saved' : 'Read'} by Pilot{folder ? ' · in ' + folder : ''} · {relativeTime(timestamp, $now)}</small>
           </span></a>
       </div>
     {/each}
-  {/if}
+  {/each}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
   {#if groups.length}<h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>{/if}
@@ -276,9 +268,6 @@
   {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chatId!, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}
 {/if}
 
-{#if logbook && !selected && !answer}
-  <a class="logbook" href={openLogbook} target="_blank" rel="noreferrer" aria-describedby={newTab}>Open Logbook <Icon name="external"/></a>
-{/if}
 <span hidden id={newTab}>Opens in a new tab</span>
 
 <style>
@@ -298,8 +287,6 @@
   .row > :first-child { flex:1 1 12rem; min-width:0; gap:.5rem; padding-block:.55rem; }
   .row:hover { background:var(--tint); }
   .jump-link { margin-left:auto; }
-  .logbook { flex:none; margin-top:auto; border-top:1px solid var(--line); padding:.8rem 1rem; gap:.4rem; color:var(--muted); font-size:.8125rem; text-decoration:none; outline-offset:-2px; }
-  .logbook:hover { background:var(--tint); }
   .sample { flex:none; width:auto; min-height:0; max-height:12rem; margin:.25rem 1rem; padding:.75rem; line-height:1.5; }
   .row span { flex:1; min-width:0; }
   .row strong { display:block; overflow-wrap:anywhere; }

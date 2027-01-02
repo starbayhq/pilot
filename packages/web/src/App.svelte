@@ -25,7 +25,7 @@
   import Mark from './lib/Mark.svelte';
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
   import Selection from './lib/Selection.svelte';
-  import { defaultCommands, defaultSelectionActions } from './lib/default-commands';
+  import { defaultCommands } from './lib/default-commands';
   import WorkspacePicker from './lib/WorkspacePicker.svelte';
   import Icon from './lib/Icon.svelte';
   import { api, ApiError, apiPath, controlTimeout, request, setUnauthorizedHandler, Unreachable } from './lib/api';
@@ -710,7 +710,7 @@
 
 {#snippet files()}
   {#await loadFiles() then Files}
-    <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} logbook={!!extensions.host?.includes('mcp.logbook')} show={async file => {
+    <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} show={async file => {
       const owner = active;
       const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
       if (child && !document.getElementById('task:' + child.conversationId)) {
@@ -849,7 +849,7 @@
           {@render workspacePicker()}
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
-        <Selection context={uiContext} actions={[...uiRegistry.selectionActions, ...defaultSelectionActions]}/>
+        <Selection context={uiContext} actions={uiRegistry.selectionActions}/>
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
         {#if !waitingForPanel}
           {const label = $derived(sideOpen ? 'Hide sidebar' : 'Show sidebar')}
@@ -882,7 +882,7 @@
   </div>
   {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
-      <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
+      <Settings context={uiContext} initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
         {extensions} unsavedDrafts={drafts.unsaved.size > 0}
         {reattachFiles}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}

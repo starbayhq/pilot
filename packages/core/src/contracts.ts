@@ -314,8 +314,6 @@ export interface McpServerView {
   privateMessages?: boolean;
   /** Forum address once a grant or a program profile has been saved. */
   connectedForum?: string;
-  /** The ID ties a folder change to the Logbook entry on screen. */
-  newNotes?: { id: string; folders: string[] };
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
@@ -435,7 +433,8 @@ export interface WorkspaceApprovalRequest {
   discourse?: true;
   /** Approving adds code to Pilot itself. */
   addon?: true;
-  logbookFolder?: { id: string; folder: string };
+  /** What the owner can allow for good together with this request. */
+  remember?: { label: string; value: string; note?: string };
   /** The routine that this action would save, with invisible characters shown as in `arguments`. */
   routine?: RoutineReview;
   taskId: string;
@@ -462,17 +461,19 @@ export type ChatFile = { messageId: string; timestamp?: number } & (
   | { index: number; attachment: AttachmentInfo | { name: string } }
 );
 export type ChatSource = WebSource & { messageId: string; number: number };
-export type ChatNote = { path: string; saved: boolean; timestamp: number };
-export type ChatFiles = { files: ChatFile[]; notes?: ChatNote[]; sources?: ChatSource[]; topics?: WebSource[]; before?: string };
+/** A page that a tool read or saved, such as a forum topic or a note. With a heading it gets a list of its own in Files. */
+export type ToolLink = { url: string; title: string; heading?: string; folder?: string; saved?: true };
+export type ChatLink = ToolLink & { timestamp: number };
+export type ChatFiles = { files: ChatFile[]; links?: ChatLink[]; sources?: ChatSource[]; before?: string };
 
-/** Show the last save, even if Pilot read the note again to check it. */
-export function chatNotes(rows: ChatNote[]) {
-  const notes = new Map<string, ChatNote>();
-  for (const note of rows) {
-    const last = notes.get(note.path);
-    if (!last || (note.saved !== last.saved ? note.saved : note.timestamp > last.timestamp)) notes.set(note.path, note);
+/** Show the last save, even if Pilot read the page again to check it. */
+export function chatLinks(rows: ChatLink[]) {
+  const links = new Map<string, ChatLink>();
+  for (const link of rows) {
+    const last = links.get(link.url);
+    if (!last || (link.saved !== last.saved ? link.saved : link.timestamp > last.timestamp)) links.set(link.url, link);
   }
-  return [...notes.values()].sort((a, b) => b.timestamp - a.timestamp);
+  return [...links.values()].sort((a, b) => b.timestamp - a.timestamp);
 }
 
 export function chatSources(messageId: string, sources: WebSource[]): ChatSource[] {
@@ -505,6 +506,8 @@ export interface ChatMessage extends HostedSearchMetadata {
   /** Provider call ID on a tool result. Match within the assistant's tool round. */
   callId?: string;
   pictureCount?: number;
+  /** The tool read or saved something that Files lists. */
+  links?: true;
   /** How long a tool call took. Absent after an approval, since Pi counts the wait too, unless the tool saved details of its own. */
   durationMs?: number;
   delegation?: Delegation;

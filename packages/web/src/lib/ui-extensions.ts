@@ -66,6 +66,8 @@ export interface UiExtension {
   headerActions?: UiComponent;
   sidebar?: UiComponent;
   appearance?: UiComponent;
+  /** Below its switch in Settings → Add-ons, such as a form for a key. */
+  settings?: UiComponent;
   search?(query: string, context: UiContext): Promise<UiSearchResult[]>;
   id: string;
   commands?: readonly UiCommand[];

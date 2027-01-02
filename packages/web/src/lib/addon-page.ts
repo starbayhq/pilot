@@ -1,5 +1,5 @@
 import AddonView from './AddonView.svelte';
-import { apiPath } from './api';
+import { api, apiPath } from './api';
 import type { Theme } from './themes';
 import type { PanelComponent, UiComponent, UiContext, UiExtension, UiPassage } from './ui-extensions';
 
@@ -11,17 +11,30 @@ export type Addon = { id: string; name: string; description: string; source: str
 export type AddonContext = UiContext & {
   /** Call the add-on's own request handler on the server. */
   request(path: string, init?: RequestInit): Promise<Response>;
+  /** The address of a path there, for a link. */
+  address(path: string): string;
+  /** Connect the MCP server that the add-on is for, or give it another address or key. It gets the add-on's ID as its name. */
+  connect(server: { url: string; headers?: Record<string, string> }): Promise<void>;
 };
 export type AddonMounted = { update?(context: AddonContext): void; destroy?(): void; beforeLeave?(back: boolean): boolean | Promise<boolean> };
 export type AddonMount = (element: HTMLElement, context: AddonContext) => AddonMounted | void;
 
-const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
+const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance', 'settings'] as const;
 
 /** Turn an add-on's plain functions into an extension of the page. The caller checks commands, search and names. */
 export function pageExtension(id: string, page: Record<string, unknown> | undefined): UiExtension {
   if (typeof page !== 'object' || page === null) throw new Error('web.js has no default export.');
-  const withRequest = (context: UiContext): AddonContext => ({ ...context,
-    request: (path, init) => fetch(apiPath(`extensions/${id}/${path.replace(/^\//, '')}`), init) });
+  const address = (path: string) => apiPath(`extensions/${id}/${path.replace(/^\//, '')}`);
+  const withRequest = (context: UiContext): AddonContext => ({ ...context, address,
+    request: (path, init) => fetch(address(path), init),
+    async connect(entry) {
+      const { confirmChange } = await import('./passkey');
+      const name = id.slice('addon.'.length), { servers } = await api<{ servers: { name: string }[] }>('mcp/servers');
+      await confirmChange({ mcp: true });
+      if (servers.some(server => server.name === name)) await api('mcp/servers/' + name, 'PATCH', { entry });
+      else await api('mcp/servers', 'POST', { name, entry });
+      await context.refreshHostExtensions?.();
+    } });
   function component(name: string, mount: unknown) {
     if (typeof mount !== 'function') throw new Error(`Expected a function for ${name}.`);
     const view: PanelComponent = (anchor, props) => AddonView(anchor, { mount: mount as AddonMount, get context() { return withRequest(props.context); } });

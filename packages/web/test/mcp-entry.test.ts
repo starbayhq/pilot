@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { commandLine, discourseHint, finishMcpEntry, forumAddress, logbookAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { commandLine, discourseHint, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -14,10 +14,6 @@ it('reads a web address and suggests a name from its host', () => {
     expect(readMcpInput(forum)).toMatch(/Settings → Add-ons/);
   }
   expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Add-ons/);
-  expect(logbookAddress(' notes.example.com/ ')).toBe('https://notes.example.com/mcp');
-  expect(logbookAddress('http://localhost:4200/note/Daily/Brief.md?edit=1#today')).toBe('http://localhost:4200/mcp');
-  expect(logbookAddress('https://notes.example.com/mcp')).toBe('https://notes.example.com/mcp');
-  for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}', 'https://%24%7Bhost%7D.example']) expect(logbookAddress(address)).toBeUndefined();
   for (const url of ['https://forum.example.com/', 'https://forums.example.com/community/t/welcome/12/3?u=reader#reply', 'https://forum.example.com/sub/p/12']) {
     expect(discourseHint(url)).toMatch(/Settings → Add-ons/);
     expect(read(url)[0].entry).toEqual({ url });

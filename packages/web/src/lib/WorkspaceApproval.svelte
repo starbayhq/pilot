@@ -12,7 +12,6 @@
   import { onMount, tick } from 'svelte';
   import { isCitationUrl, visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
-  import type { AccessMode } from './passkey';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
   import { readArguments, requestedAddon, requestedEdit } from './approval-text';
@@ -27,7 +26,7 @@
   const handleUnauthorized = getUnauthorizedHandler();
   // Each request of a task has its own park. Approving a stale request asks again under the current workspace,
   // with the same task ID and the next park.
-  let request = $derived(approval.taskId + '#' + approval.park + (approval.stale ? ':stale' : approval.logbookFolder?.id ?? ''));
+  let request = $derived(approval.taskId + '#' + approval.park + (approval.stale ? ':stale' : ''));
   const resync = getConversationResync();
   let confirmed = $state('');
   let remember = $state('');
@@ -92,26 +91,18 @@
     presses++;
     if (!accepted) return;
     // The decision names the request this card shows. Core refuses it when the task waits on another request.
-    const { taskId, park, logbookFolder } = approval;
+    const { taskId, park } = approval;
     const key = request;
     decided = key;
     error = '';
     try {
       const current = () => actions?.isConnected && key === request;
-      async function withPasskey(change: { mcp: true } | { addons: true }) {
-        if ((await api<AccessMode>('access', 'GET', undefined, controlTimeout())).mode !== 'passkey') return current();
-        const { confirmPasskey, passkeyError } = await import('./passkey');
-        return !!await confirmPasskey(change, current).catch(cause => {
-          if (!handleUnauthorized(cause) && current()) error = passkeyError(cause);
-        }) && current();
+      const keep = allow && remember === key;
+      if (keep || allow && approval.addon) {
+        const { confirmChange } = await import('./passkey');
+        if (!await confirmChange(keep ? { mcp: true } : { addons: true }, current)) return;
       }
-      if (allow && approval.addon && !await withPasskey({ addons: true })) return;
-      if (allow && remember === key && logbookFolder) {
-        if (!await withPasskey({ mcp: true })) return;
-        await api('mcp/servers/logbook', 'PATCH', { logbookFolder }, controlTimeout());
-        if (!current()) return;
-      }
-      await api(`conversations/${id}/workspace-approvals/${taskId}`, 'POST', { allow, park }, controlTimeout());
+      await api(`conversations/${id}/workspace-approvals/${taskId}`, 'POST', { allow, park, ...keep && { remember: true } }, controlTimeout());
       if (key === request) confirmed = key;
     } catch (cause) {
       if (!handleUnauthorized(cause) && key === request) error = (cause instanceof Error && cause.message) || 'Could not send the decision.';
@@ -201,12 +192,12 @@
       <pre class="exact">{text}</pre>
     </details>
   {/if}
-  {#if approval.logbookFolder && !approval.stale && !approval.hiddenCharacters}
+  {#if approval.remember}
     <label><input type="checkbox" checked={remember === request} disabled={pending} onchange={e => remember = e.currentTarget.checked ? request : ''}/>
-      <span>Don’t ask again for new notes in this folder, or to correct them in the same chat.
-        <code class="exact">{approval.logbookFolder.folder}</code></span>
+      <span>{approval.remember.label}
+        <code class="exact">{approval.remember.value}</code></span>
     </label>
-    <p class="note">Subfolders count too, and so do notes from this chat that you edited since. A web page Pilot reads could get it to add an unwanted note there. Pilot still asks before it changes other notes, or moves or deletes any.</p>
+    {#if approval.remember.note}<p class="note">{approval.remember.note}</p>{/if}
   {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
   <div class="decisions" bind:this={actions}>

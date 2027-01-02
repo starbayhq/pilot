@@ -25,7 +25,8 @@ export type GuardedTool = ToolRegistration & {
     discourse?: true;
     /** It adds code to Pilot itself. The owner confirms this with a passkey where Pilot uses them. */
     addon?: true;
-    logbookFolder?(args: string): { id: string; folder: string } | undefined;
+    /** What the owner can allow for good while deciding about a call, and how to keep it. */
+    remember?(args: string): { label: string; value: string; note?: string; save(): Promise<void> } | undefined;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
     /** Return true to ask, a routine to ask with a preview, or undefined to run. Omit to ask for every call. */
@@ -138,7 +139,7 @@ function validPark(value: unknown): value is number {
 }
 
 /** What a parked workspace call keeps in its tool details until the user decides. */
-type ApprovalDetails = {
+export type ApprovalDetails = {
   workspaceScope: string; arguments: string; requestedAt?: number; park: number;
   external?: true; serverUrl?: string; discourse?: true; routine?: RoutineReview;
 };

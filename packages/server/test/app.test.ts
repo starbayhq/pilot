@@ -1383,10 +1383,7 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
     const extensions = () => request('GET', '/extensions').then(r => r.json());
     await mcp.change('logbook', { entry }, true);
     expect(await extensions()).toContain('mcp.logbook');
-    expect((await request('GET', '/extensions/mcp.logbook/open')).status).toBe(302);
     await mcp.change('logbook', { enabled: false });
-    expect((await request('GET', '/extensions/mcp.logbook/open')).status).toBe(404);
-    await mcp.change('logbook', { entry: { command: 'unused-test-mcp-command' } });
     expect(await extensions()).not.toContain('mcp.logbook');
   } finally { await mcp.close(); await server.close(); }
 }, 20_000);

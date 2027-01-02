@@ -3,23 +3,22 @@ import { join } from 'node:path';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import { RuntimeError, type HostExtension } from '@starbayhq/pilot-core';
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
-import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
+import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { digest, parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, mcpConnections, type Catalog } from './mcp-connections.ts';
 import { discourseSignIn, removeDiscourse, removeUnusedProfiles } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
-import { mcpDeclarations, mcpExtension, offered } from './mcp-tools.ts';
-import { logbookFolders, logbookNotes, logbookPath } from './logbook.ts';
+import { mcpDeclarations, mcpExtension, offered, type McpAddon } from './mcp-tools.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 type Entry = Record<string, unknown>;
 type Managed = {
   server: McpServer; id: string; entry?: Entry; state: McpState; message?: string;
   extension: HostExtension; catalog?: Catalog; retry?: NodeJS.Timeout; backoff?: number;
-  logbook?: ReturnType<typeof logbookNotes>;
-  notes?: ReturnType<typeof logbookFolders>;
 };
+/** An add-on looks at each web server that is connected, and answers for those that it is about. */
+export type McpAddonFor = (server: { name: string; url: string; tools: string[] }) => McpAddon | undefined;
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
 const settingsLimit = 2 * 1024 * 1024;
@@ -34,13 +33,12 @@ async function read(path: string, limit: number) {
 }
 
 /** Restore declarations under the store lock. Only start talking to servers after the registry is available. */
-export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true, own?: readonly string[]) {
+export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true, own?: readonly string[], addonFor?: McpAddonFor) {
   const path = join(data, 'mcp.json');
   const cache = join(data, 'mcp-tools.json');
-  const folderFile = join(data, 'logbook-folders.json');
   // An existing operator file here must never turn unselected entries into active Settings servers.
   const ownerPaths = ownerFile ? [ownerFile, await realpath(ownerFile).catch(() => undefined)] : [];
-  if (ownerPaths.includes(cache) || ownerPaths.includes(join(data, 'mcp-oauth.json')) || ownerPaths.includes(folderFile)) {
+  if (ownerPaths.includes(cache) || ownerPaths.includes(join(data, 'mcp-oauth.json'))) {
     throw new Error(`Move ${ownerFile} outside the data directory and update mcp.config. Pilot uses this path for its own MCP files.`);
   }
   const reserved = ownerPaths.includes(path);
@@ -48,7 +46,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   const settings = useSettings ? await read(path, settingsLimit) : undefined;
   if (settings !== undefined && !record(settings?.mcpServers)) throw new Error('Expected mcpServers in the private mcp.json file.');
   const saved = await read(cache, cacheLimit).catch(() => { console.warn('MCP: could not read saved tools. Refreshing them.'); });
-  let allowed = await read(folderFile, settingsLimit).catch(() => { console.warn('Logbook: could not read folders. Asking before changes.'); });
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
   const conflict = installed.some(ext => ext.tools?.some(tool => tool.name.startsWith(mcpToolPrefix)));
   const managed = new Map<string, Managed>();
@@ -97,7 +94,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (allowSearch) install(search() ?? { name: 'tool-search', available: () => false });
   }
   function build(m: Managed, catalog: Catalog) {
-    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server), m.notes);
+    const addon = 'url' in m.server && addonFor?.({ name: m.server.name, url: m.server.url, tools: catalog.tools.map(tool => tool.name) });
+    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server),
+      // Nothing may loosen the approvals while Settings can't change servers either.
+      addon && !editable ? { ...addon, asks: undefined, remember: undefined } : addon || undefined);
     const names = new Set<string>();
     for (const other of managed.values()) if (other.server.name !== m.server.name) {
       for (const tool of other.extension.tools ?? []) names.add(tool.name);
@@ -170,10 +170,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (server.discourse) identity.push(server.discourse, String(!!server.privateMessages));
     const id = digest([...identity, server.protocol ?? 'auto']);
     const state = entry?.enabled === false ? 'off' : 'starting';
-    const logbook = name === logbookExtensionName && state !== 'off' && 'url' in server ? logbookNotes(server, pool.call) : undefined;
-    const notes = logbook && editable && !server.problem && 'url' in server ? logbookFolders(
-      allowed?.address === digest(server.url) && Array.isArray(allowed.folders) && allowed.folders.every(logbookPath) ? allowed.folders : []) : undefined;
-    return { server, entry, id, state, logbook, notes, extension: { name, ...(!server.offline && { online: true }) } };
+    return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };
   }
   function restore(m: Managed) {
     const { name } = m.server;
@@ -201,7 +198,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
   }
 
-  function describe({ server, entry, state, message, catalog, notes }: Managed): McpServerView {
+  function describe({ server, entry, state, message, catalog }: Managed): McpServerView {
     const program = 'command' in server;
     const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
     const secrets = Object.keys((program ? server.env : server.headers) ?? {});
@@ -213,7 +210,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
       target: redact(server, target), state, message, discourse: access, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
       ...(secrets.length && { secrets }), ...(program && programs.unconfined && { unconfined: true }),
-      ...(notes && { newNotes: notes.view }),
       tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
         name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
         asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
@@ -230,28 +226,12 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function checkEditable() {
     if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
   }
-  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean;
-    logbookFolder?: { id: string; folder: string; remove?: boolean } }, add = false, forum?: () => boolean) {
+  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
       checkEditable();
       if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
-      if (patch?.logbookFolder) {
-        const { id, folder, remove } = patch.logbookFolder;
-        if (!old?.notes || old.notes.view.id !== id || !('url' in old.server)) throw new RuntimeError(409, 'Logbook changed. Reload Pilot and try again.');
-        if (Object.keys(patch).length !== 1 || !logbookPath(folder)) throw new RuntimeError(400, 'Enter a folder like Pilot/Daily News, without a leading or trailing slash.');
-        const folders = new Set(old.notes.view.folders);
-        if (remove) folders.delete(folder);
-        else folders.add(folder);
-        const next = { address: digest(old.server.url), folders: [...folders] };
-        const contents = JSON.stringify(next);
-        if (Buffer.byteLength(contents) > settingsLimit) throw new RuntimeError(400, 'Too many Logbook folders.');
-        await replacePrivateFile(folderFile, contents);
-        allowed = next;
-        old.notes.view.folders = next.folders;
-        return describe(old);
-      }
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');
       if (reserved) throw new RuntimeError(409, 'Move the owner’s MCP file outside the data directory first.');
       let next: Managed | undefined;
@@ -340,7 +320,20 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       void refresh(m, true);
     },
     change, archive: pool.archive,
-    get logbook() { return managed.get('logbook')?.logbook; },
+    /** A web server that is on, for the add-on that is about it. */
+    use(name: string) {
+      const m = managed.get(name);
+      if (!m || m.state === 'off' || !('url' in m.server)) return;
+      const { server, state, message } = m;
+      return { url: server.url, state, message, call: (tool: string, args: Record<string, unknown>) => pool.call(server, 'add-on', tool, args) };
+    },
+    /** An add-on came, went or changed. */
+    rebuild() {
+      for (const m of managed.values()) if (m.catalog && m.state !== 'off') {
+        build(m, m.catalog);
+        publish(m.extension);
+      }
+    },
     enabled: () => [...managed.values()].flatMap(m => m.state === 'off' ? [] : [m.extension.name]),
     async close() {
       closed = true;

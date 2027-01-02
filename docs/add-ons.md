@@ -112,6 +112,7 @@ export default ({ dataDir }) => {
 - **`offline: true`** says that the add-on sends nothing to another service. Without it, chats with [web access off](using-pilot.md#keep-a-chat-off-the-web) go without the add-on.
 - **`approval`** makes Pilot ask before a tool runs. [Tool options](server.md#custom-tool-extensions)
 - **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it.
+- **`mcp`** improves the tools of an [MCP server](#an-mcp-server).
 
 ### Hooks
 
@@ -124,6 +125,46 @@ export default ({ pi }) => ({
 ```
 
 `pi` has `hook`, `GenerationTask`, `ToolTask`, `CompactionTask` and `LiveDoc` from Pi Durable. Two helpers are Pilot’s own: `chatState(key, initial)` saves something with a chat, and `notice(shown, text)` writes a follow-up for the model that the chat shows as a notice. [Goal](../addons/goal/server.mjs) uses all of this in 70 lines. A hook that always continues never lets a reply end, so give yours a limit.
+
+### An MCP server
+
+If the service has an MCP server, Pilot already gives the model its tools. An add-on can connect it with a form of its own, decide which calls ask first and list what the calls read or saved. [Logbook](../addons/logbook/server.mjs) does all of this.
+
+`mcp` gets the `name`, `url` and `tools` of each web server that is connected. Return nothing for those that aren’t yours.
+
+```js
+export default ({ mcpServer }) => ({
+  mcp({ name, url }) {
+    if (name !== 'recipes') return;
+    return {
+      asks: (tool, args) => tool !== 'add_to_shopping_list',
+      async call(tool, args, next) {
+        const result = await next();
+        if (tool !== 'save_recipe' || result.isError) return result;
+        const page = new URL('/recipes/' + encodeURIComponent(args.title), url).href;
+        return { ...result, links: [{ url: page, title: args.title, heading: 'Recipes', saved: true }] };
+      }
+    };
+  },
+  async fetch() {
+    return Response.json({ connected: mcpServer('recipes')?.state === 'ready' });
+  }
+});
+```
+
+All parts of the answer are optional:
+
+| Part | What it does |
+| --- | --- |
+| `asks(tool, args, chat)` | Return `false` to run a call that changes something without asking. Without this, Pilot asks each time. |
+| `remember(tool, args)` | Offers a checkbox when Pilot asks. Return a `label`, a `value` such as a folder, `save()` to keep the choice and, if you like, a `note` about the risk. |
+| `call(tool, args, next, chat)` | Runs in place of a call. `next()` makes it, and `next(tool, args)` makes another one on the same server. Add `links` to the result for **Files** to list them under their `heading`. |
+| `sections` | Instructions for chats that have the server. |
+| `whole: true` | The server keeps its answers short itself, so Pilot doesn’t cut them. |
+
+`mcpServer(name)` gives you the server’s `url`, `state` and `message`, and `call(tool, args)` for a request from your page part. Such a call asks nobody, so make it only when the user chose something.
+
+On the page, export `settings` for a form under your switch in **Settings → Add-ons**. Its `context.connect({ url, headers })` connects the server under your add-on’s ID, or changes its address or key. Pilot keeps the key, and your code doesn’t see it again. The user confirms with a passkey where Pilot has them. Turning off the add-on leaves the server connected.
 
 ### The page
 
@@ -150,6 +191,7 @@ export default {
 | In `context` | What it is |
 | --- | --- |
 | `request(path, options)` | Calls your own `fetch`. Reach other services from there, because most refuse requests from a page. |
+| `address(path)` | The same as a link, to open in a new tab. |
 | `draft`, `setDraft(text)`, `canEditDraft` | The message that the user is writing. |
 | `conversationId` | The open chat, or `null` before its first message. |
 | `model`, `modelInfo`, `thinkingLevel` | What answers in this chat. |
@@ -157,7 +199,7 @@ export default {
 
 [All of them](../packages/web/src/lib/ui-extensions.ts)
 
-To put something in another place, export a function under the name of that place: `composerActions`, `newConversation`, `sidebar`, `headerActions` or `appearance`. Every view gets an empty element and can return these functions:
+To put something in another place, export a function under the name of that place: `composerActions`, `newConversation`, `sidebar`, `headerActions`, `appearance` or `settings`. Every view gets an empty element and can return these functions:
 
 | Function | When Pilot calls it |
 | --- | --- |

@@ -7,6 +7,7 @@ import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } fr
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
 import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
+import type { McpAddonFor, McpServers } from './mcp.ts';
 
 /** What Settings shows. An add-on with an error may still run its previous version. */
 export type AddonStatus = {
@@ -17,7 +18,7 @@ export type AddonStatus = {
   themes?: AddonTheme[];
   error?: string;
 };
-type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch };
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch; mcp?: McpAddonFor };
 
 const webTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -42,11 +43,13 @@ function piFor(id: string) {
 }
 export type AddonPi = ReturnType<typeof piFor>;
 
-async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'id' | 'version' | 'dir'>) {
+async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'id' | 'version' | 'dir'>, mcpServer: McpServers['use']) {
   let exported = (await import(pathToFileURL(join(dir, 'server.mjs')).href + '?' + version)).default;
   if (typeof exported === 'function') {
     exported = await exported({
       pi: piFor(id),
+      /** An MCP server that is connected, to call its tools. */
+      mcpServer,
       get dataDir() {
         const dir = join(dataDir, 'extensions', addonName(id));
         mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -66,7 +69,7 @@ async function loadServer(dataDir: string, { id, version, dir }: Pick<Loaded, 'i
   if (tools && new Set(tools.map(tool => tool.name)).size !== tools.length) throw new Error('Two tools have the same name.');
   const sections = mod.sections?.map(section => ({ ...section, key: `addon_${prefix}_${section.key}` }));
   const [extension] = chatExtensions([{ ...mod, ...tools && { tools }, ...sections && { sections } }]);
-  return { extension, fetch: mod.fetch };
+  return { extension, fetch: mod.fetch, mcp: mod.mcp };
 }
 
 export type Addons = Awaited<ReturnType<typeof openAddons>>;
@@ -76,6 +79,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   const loaded = new Map<string, Loaded>();
   let statuses: AddonStatus[] = [];
   let install: ((extension: HostExtension) => void) | undefined;
+  let servers: McpServers | undefined;
   let closed = false;
 
   function unload(id: string) {
@@ -85,6 +89,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     routes.delete(addonName(id));
     // Pi keeps an extension that chats have selected. An empty one in its place gives them nothing.
     if (addon.extension) install?.({ name: addonName(id), available: () => false });
+    if (addon.mcp) servers?.rebuild();
   }
 
   async function load(id: string, { version, dir }: CurrentAddon) {
@@ -92,7 +97,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
       throw error.code === 'ENOENT' ? new Error('Its files are missing. Add it again.') : error;
     });
     if (addon.id !== id || addon.version !== version) throw new Error('Its files have changed on disk. Add it again.');
-    const server = addon.parts.server ? await loadServer(dataDir, { id, version, dir }) : undefined;
+    const server = addon.parts.server ? await loadServer(dataDir, { id, version, dir }, name => servers?.use(name)) : undefined;
     if (closed) return;
     const before = loaded.get(id);
     if (server?.extension) install?.(server.extension);
@@ -102,6 +107,7 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
     // The rest is on disk.
     const files = new Map([...addon.files].filter(([path]) => path.endsWith('/SKILL.md') || (addon.parts.web && extname(path) in webTypes)));
     loaded.set(id, { ...addon, dir, files, ...server });
+    if (server?.mcp || before?.mcp) servers?.rebuild();
   }
 
   async function sync() {
@@ -148,7 +154,20 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
   return {
     extensions: () => [...loaded.values()].flatMap(addon => addon.extension ?? []),
     /** From now on, chats get changes while Pilot runs. */
-    start(installExtension: (extension: HostExtension) => void) { install = installExtension; },
+    start(installExtension: (extension: HostExtension) => void, mcpServers?: McpServers) {
+      install = installExtension;
+      servers = mcpServers;
+    },
+    /** The first add-on that is about this server. */
+    mcp(server: Parameters<McpAddonFor>[0]) {
+      for (const [id, addon] of loaded) {
+        // Without it, the server works like any other and asks before each change.
+        try {
+          const added = addon.mcp?.(server);
+          if (added) return added;
+        } catch (error) { console.warn(`Add-on ${id} could not join ${server.name}. ${error instanceof Error ? error.message : error}`); }
+      }
+    },
     async list() {
       await queue();
       return statuses;

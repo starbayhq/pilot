@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, waitForApproval, offerNotes } from './actions.ts';
+import { holdSnapshot, openSnapshot, openWorkspace, seedChat, waitForApproval, offerNotes } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -38,13 +38,12 @@ async function standIn(page: Page, servers: McpServerView[] = [],
     if (method !== 'GET') sent.push({ method, path, body });
     if (method === 'GET') {
       if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') {
-        Object.assign(item, { state: 'ready', tools: item.newNotes ? [tool('read'), tool('write', true)] : discourseTools });
+        Object.assign(item, { state: 'ready', tools: discourseTools });
       }
     } else if (path === 'servers') {
       if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'This MCP server name is already taken.' } });
       const web = 'url' in body.entry;
       servers.push({ name: body.name, source: 'settings', kind: web ? 'web' : 'program', state: 'starting', tools: [],
-        ...web && body.name === 'logbook' && { newNotes: { id: 'logbook', folders: [] } },
         target: web ? body.entry.url : [body.entry.command, ...body.entry.args].join(' '), unconfined: web ? undefined : true, secrets: Object.keys(body.entry.env ?? body.entry.headers ?? {}) });
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
@@ -77,9 +76,6 @@ async function standIn(page: Page, servers: McpServerView[] = [],
       servers.splice(servers.indexOf(server!), 1);
       if (server!.target.includes('new.example.com')) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.' } });
       if (/npx.*old/.test(server!.target)) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.' } });
-    } else if (body?.logbookFolder) {
-      const { folder, remove } = body.logbookFolder, notes = server.newNotes!;
-      notes.folders = remove ? notes.folders.filter(path => path !== folder) : [...notes.folders, folder];
     } else if (method === 'PATCH') {
       const { enabled, approval, ...rest } = body;
       Object.assign(server!, rest, enabled !== undefined && { state: enabled ? 'starting' : 'off' },
@@ -99,29 +95,20 @@ async function setExtension(settings: Locator, name: string, enabled: boolean) {
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
 }
 
-test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness }) => {
-  const folder = 'Pilot/Daily News/Hacker News', id = 'e5d7ea4c-38df-4412-b013-1b406120ca9d';
-  const target = 'https://notes.example.com/mcp', logbookFolder = { id, folder };
-  const { sent } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target, state: 'ready', tools: [
-    tool('write', true), tool('edit', true), tool('search'), tool('read')], newNotes: { id, folders: [] } }]);
-  await page.route('**/conversations/activity', route => route.continue());
+test('keeps a permission with an approval only after the passkey', async ({ page, harness }) => {
   const snapshot = await seedChat(page, harness, 'Morning news');
   snapshot.status = 'running';
-  snapshot.messages = [{ id: '1', role: 'user', text: 'Save today’s Hacker News digest in Logbook.' }];
-  snapshot.liveTools = [{ name: 'mcp__logbook__write', status: 'sleeping', output: '',
-    approval: { taskId: '7', park: 1, external: true, serverUrl: target, logbookFolder,
-      arguments: JSON.stringify({ path: folder + '/2026-12-29 — Hacker News Top 25.md', text: '# Morning digest\n\n1. A tiny compiler for the classroom\n2. Mapping the night sky\n\n#pilot' }) } }];
+  snapshot.liveTools = [{ name: 'mcp__logbook__write', status: 'sleeping', output: '', approval: { taskId: '7', park: 1, external: true, arguments: '{"path":"Daily/News.md"}',
+    remember: { label: 'Don’t ask again in this folder.', value: 'Daily', note: 'Subfolders count too.' } } }];
   await holdSnapshot(page, snapshot);
   await page.route('**/api/v1/access', route => route.fulfill({ json: { mode: 'passkey' } }));
-  const actions: string[] = [];
+  const actions: unknown[] = [];
   await page.route('**/passkeys/change/*', route => {
-    const step = route.request().url().split('/').at(-1)!;
-    actions.push(step);
-    if (step === 'options') expect(route.request().postDataJSON()).toEqual({ mcp: true });
+    actions.push(route.request().url().endsWith('options') ? route.request().postDataJSON() : 'verify');
     return route.fulfill({ json: { challenge: 'dGVzdA' } });
   });
   await page.addInitScript(() => {
-    let cancel = location.pathname.includes('/chats/');
+    let cancel = true;
     Object.defineProperty(navigator.credentials, 'get', { value: async () => {
       if (cancel) { cancel = false; throw new DOMException('Cancelled', 'NotAllowedError'); }
       const rawId = new ArrayBuffer(1);
@@ -130,52 +117,20 @@ test('confirms a Logbook folder before approval and manages it for a server from
     } });
   });
   await page.route('**/workspace-approvals/7', route => {
-    expect(sent.at(-1)?.body).toEqual({ logbookFolder });
-    expect(route.request().postDataJSON()).toEqual({ allow: true, park: 1 });
-    actions.push('approved');
+    actions.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });
   });
   await page.clock.install();
   await page.goto(harness.url + '/chats/' + snapshot.id);
-  const card = page.getByRole('region', { name: 'Workspace approval' });
-  const box = card.getByRole('checkbox', { name: /Don’t ask again/ }), approve = card.getByRole('button', { name: 'Approve' });
-  await expect(box).not.toBeChecked();
-  await expect(card.locator('label code.exact')).toHaveText(folder);
-  await box.check();
-  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const card = page.getByRole('region', { name: 'Workspace approval' }), approve = card.getByRole('button', { name: 'Approve' });
+  await expect(card.locator('label code.exact')).toHaveText('Daily');
+  await card.getByRole('checkbox', { name: /Don’t ask again/ }).check();
   await waitForApproval(approve);
   await approve.click();
   await expect(card.getByRole('alert')).toContainText('canceled');
-  expect(actions).toEqual(['options']);
-  expect(sent).toEqual([]);
-  await page.route('**/mcp/servers/logbook', route => route.fulfill({ status: 409, json: { error: 'Logbook changed.' } }), { times: 1 });
   await waitForApproval(approve);
   await approve.click();
-  await expect(card.getByRole('alert')).toHaveText('Logbook changed.');
-  expect(actions).toEqual(['options', 'options', 'verify']);
-  await waitForApproval(approve);
-  await approve.click();
-  await expect.poll(() => actions).toEqual(['options', 'options', 'verify', 'options', 'verify', 'approved']);
-
-  await page.goto(harness.url + '/?settings=mcp');
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await setExtension(settings, 'Logbook', true);
-  await expect(settings.getByRole('button', { name: 'Logbook', exact: true })).toHaveCount(0);
-  await settings.locator('summary').filter({ hasText: 'logbook' }).click();
-  const input = settings.getByLabel('Logbook folder');
-  await expect(settings.getByText(folder, { exact: true })).toBeVisible();
-  await input.fill('Pilot/Reading List');
-  await settings.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(input).toHaveValue('');
-  expect(actions.slice(-2)).toEqual(['options', 'verify']);
-  const remove = settings.getByRole('button', { name: 'Remove Pilot/Reading List' });
-  await expect(remove).toBeVisible();
-  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const steps = actions.length;
-  await remove.click();
-  await expect(remove).toHaveCount(0);
-  expect(actions).toHaveLength(steps);
-  expect(sent.slice(-2).map(s => s.body)).toEqual([false, true].map(remove => ({ logbookFolder: { id, folder: 'Pilot/Reading List', remove } })));
+  await expect.poll(() => actions).toEqual([{ mcp: true }, { mcp: true }, 'verify', { allow: true, park: 1, remember: true }]);
 });
 
 test('shows the full address and explains the approval for a page read after MCP use', async ({ page, harness }) => {
@@ -212,58 +167,6 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
   }
-});
-
-test('connects Logbook without reloading and keeps Notes, also after its server is turned off', async ({ page, harness }) => {
-  const { sent } = await standIn(page);
-  await openWorkspace(page, harness);
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const button = settings.getByRole('button', { name: 'Logbook', exact: true });
-  await open(page);
-  await expect(settings.getByRole('button', { name: 'Add a server' })).toBeVisible();
-  await expect(button).toHaveCount(0);
-  await setExtension(settings, 'Logbook', true);
-  await button.click();
-  const address = settings.getByLabel('Logbook address'), key = settings.getByLabel('Agent key');
-  await expect(address).toBeFocused();
-  await address.fill('https://notes.example/note/Daily/Brief.md?edit=1#today');
-  await expect(address).toHaveAccessibleDescription('Pilot connects to https://notes.example/mcp');
-  await expect(key).toHaveAttribute('type', 'password');
-  const connect = settings.getByRole('button', { name: 'Connect' });
-  await expect(connect).toBeDisabled();
-  await key.fill('example-key');
-  await settings.getByRole('tab', { name: 'Add-ons' }).click();
-  const starters = settings.getByRole('checkbox', { name: 'Prompt starters' });
-  await starters.uncheck();
-  let prompt = '';
-  page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
-  await settings.getByRole('button', { name: 'Reload to apply' }).click();
-  expect(prompt).toBe('Discard changes?');
-  await starters.check();
-  await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
-  await expect(key).toHaveValue('example-key');
-  await connect.click();
-  const summary = settings.locator('summary').filter({ hasText: 'logbook' });
-  await expect(summary).toBeFocused();
-  await expect(summary).toContainText('Ready');
-  await expect(settings.getByLabel('Logbook folder')).toBeVisible();
-  await expect(button).toHaveCount(0);
-  await setExtension(settings, 'Logbook', false);
-  expect(sent).toEqual([{ method: 'POST', path: 'servers', body: { name: 'logbook', entry: {
-    url: 'https://notes.example/mcp', headers: { Authorization: 'Bearer example-key' } } } }]);
-  await settings.getByRole('button', { name: 'Close settings' }).click();
-  await send(page, '/files');
-  await expect(page.getByRole('link', { name: 'Logbook' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await open(page);
-  await summary.click();
-  await settings.getByRole('button', { name: 'Turn off' }).click();
-  await expect(summary).toContainText('Turned off');
-  await settings.getByRole('button', { name: 'Close settings' }).click();
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Logbook' })).toHaveCount(0);
 });
 
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness }) => {

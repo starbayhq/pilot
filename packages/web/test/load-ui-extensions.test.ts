@@ -12,14 +12,14 @@ function command(name: UiCommand['command']): UiCommand {
 
 describe('workspace extensions', () => {
   it('keeps earlier opt-outs and requires a separate opt-in for each MCP form', () => {
-    const optIn = ['discourse', 'logbook'], ids = ['eclipse', 'prompt-starters', ...optIn];
+    const optIn = ['discourse', 'tickets'], ids = ['eclipse', 'prompt-starters', ...optIn];
     const saved = new Map([['pilot.disabledExtension:' + import.meta.env.BASE_URL + ':eclipse', '1']]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null,
       setItem: saved.set.bind(saved), removeItem: saved.delete.bind(saved) });
     try {
       expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', ...optIn]));
       setExtensionEnabled('discourse', true, optIn);
-      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', 'logbook']));
+      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', 'tickets']));
       setExtensionEnabled('discourse', false, optIn);
       expect(saved.size).toBe(1);
       vi.stubGlobal('localStorage', undefined);

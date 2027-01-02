@@ -1,7 +1,7 @@
 import {
   startAuthentication, WebAuthnError, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser';
-import { api, ApiError, Unreachable } from './api';
+import { api, ApiError, controlTimeout, Unreachable } from './api';
 
 export type AccessMode = { mode: 'token'; command: string } | { mode: 'passkey'; setup: boolean; recovery: boolean };
 
@@ -11,6 +11,14 @@ export async function confirmPasskey(change: { name: string } | { remove: string
   const response = await startAuthentication({ optionsJSON });
   if (!current()) return;
   return api<{ options?: PublicKeyCredentialCreationOptionsJSON; signedOut?: boolean }>('passkeys/change/verify', 'POST', response);
+}
+
+/** Where Pilot uses passkeys, ask for one. False if the page that asked is gone. */
+export async function confirmChange(change: { mcp: true } | { addons: true }, current = () => true) {
+  const { mode } = await api<AccessMode>('access', 'GET', undefined, controlTimeout());
+  if (mode !== 'passkey') return current();
+  try { return !!await confirmPasskey(change, current) && current(); }
+  catch (error) { throw error instanceof ApiError || error instanceof Unreachable ? error : new Error(passkeyError(error), { cause: error }); }
 }
 
 export function passkeyError(error: unknown) {

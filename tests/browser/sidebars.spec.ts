@@ -80,7 +80,7 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   const name = 'mcp__logbook__read';
   for (const [id, text] of [[12, 'Nothing'], [14, 'Note']] as const) {
     empty.messages.push({ id: id + '.0', role: 'assistant', text: '', calls: [{ id: 'read', name, arguments: '{}' }] },
-      { id: id + 1 + '.0', role: 'tool', name, callId: 'read', text });
+      { id: id + 1 + '.0', role: 'tool', name, callId: 'read', text, links: true });
     await refreshSnapshot(page);
     await expect.poll(() => probes).toContain(text);
   }

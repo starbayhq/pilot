@@ -1,5 +1,5 @@
 import {
-  approvalDetails, approvalKey, approvalPark, awaitingApproval, fileTools, hiddenPath, outsideProject, projectReaders, projectWriters, requestedFile, waitingForUser, WorkspaceDecision,
+  approvalDetails, approvalKey, approvalPark, awaitingApproval, fileTools, hiddenPath, outsideProject, projectReaders, projectWriters, requestedFile, waitingForUser, WorkspaceDecision, type ApprovalDetails,
   type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
@@ -33,7 +33,7 @@ import type { ApiChange } from './api-models.ts';
 import { Chat, RoutineFailure, UndoneReply, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isAutomatic, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
-  chatPageSize, topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
+  chatPageSize, topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
 import { chatExport } from './chat-export.ts';
@@ -591,6 +591,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return !!workspace && extensions.some(extension => workspace.extensions.includes(extension.name)
       && !!extension.tools?.some(tool => tool.name === name));
   }
+  // Not for a call that asked another server, or whose text hides something.
+  function rememberable(name: string, { external, workspaceScope, arguments: args }: ApprovalDetails) {
+    const approval = externalApprovals.get(name);
+    if (external && approval?.remember && approval.scope === workspaceScope && !visibleArguments(args).hiddenCharacters) return approval.remember(args);
+  }
   // A call parked under a previous workspace or MCP server, or for a host that disabled the tool, is stale. It can still
   // be decided: deny ends it, and approve makes it ask again or fail, or run if the tool is back.
   function approvalRequest(meta: Metadata, slot: ToolSlot): WorkspaceApprovalRequest | undefined {
@@ -602,11 +607,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const approval = externalApprovals.get(slot.name);
     const current = external ? request.workspaceScope === approval?.scope
       : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
-    const shown = visibleArguments(request.arguments);
+    const shown = visibleArguments(request.arguments), offer = rememberable(slot.name, request);
     const directory = pin.location === 'local' && fileTools.includes(slot.name) ? projectDirectory(pin) : undefined;
     const { path } = directory === undefined ? {} : JSON.parse(request.arguments) as { path?: string };
     return { taskId: String(slot.taskId), park: request.park, ...shown,
-      ...(current && !shown.hiddenCharacters && approval?.logbookFolder && { logbookFolder: approval.logbookFolder(request.arguments) }),
+      ...(offer && { remember: { label: offer.label, value: offer.value, note: offer.note } }),
       ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
       ...(request.discourse && { discourse: true }),
       ...(external && approval?.addon && { addon: true }),
@@ -2221,13 +2226,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!data) throw new RuntimeError(404, 'Artifact not found.');
       return data;
     },
-    async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false, logbook?: LogbookPaths) {
+    async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false) {
       const { conv, meta } = await findChat(id);
-      return chatFiles(conv, sourcesOnly ? undefined : meta.delegations, before, signal, sourcesOnly ? 'sources' : 'files', logbook);
+      return chatFiles(conv, sourcesOnly ? undefined : meta.delegations, before, signal, sourcesOnly ? 'sources' : 'files');
     },
-    async hasFiles(id: string, signal: AbortSignal, logbook?: LogbookPaths) {
+    async hasFiles(id: string, signal: AbortSignal) {
       const { conv, meta } = await findChat(id);
-      return hasChatFiles(conv, meta.delegations, signal, logbook);
+      return hasChatFiles(conv, meta.delegations, signal);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {
@@ -2377,9 +2382,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     /**
      * Decide the request that `task` waits on, only while it sleeps on `park`, the park of the request the user saw.
-     * `confirm` throws unless the user has confirmed a request that adds code to Pilot.
+     * `confirm` throws unless the user has confirmed a request that adds code to Pilot or that lasts beyond this call.
      */
-    async approveWorkspace(id: string, task: string, allow: boolean, park: number, confirm?: () => void) {
+    async approveWorkspace(id: string, task: string, allow: boolean, park: number,
+      { remember = false, confirm }: { remember?: boolean; confirm?(change: 'addons' | 'mcp'): void } = {}) {
       const conv = await find(id);
       const taskId = Number(task) as TaskId;
       if (!/^[1-9][0-9]*$/.test(task) || !Number.isSafeInteger(taskId)) throw new RuntimeError(404, 'Workspace approval not found.');
@@ -2402,7 +2408,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (allow && request.external && !externalApprovals.has(slot.name)) {
             throw new RuntimeError(409, 'This tool is unavailable. Try again when it is connected or deny the request.');
           }
-          if (allow && request.external && externalApprovals.get(slot.name)?.addon) confirm?.();
+          if (allow && request.external && externalApprovals.get(slot.name)?.addon) confirm?.('addons');
+          if (allow && remember) {
+            const offer = rememberable(slot.name, request);
+            if (!offer) return 'changed';
+            confirm?.('mcp');
+            await offer.save();
+          }
           // Another waiting card will account for the overlap when it is decided.
           let now = clock.now();
           for (const { taskId: other, details } of tools) {
