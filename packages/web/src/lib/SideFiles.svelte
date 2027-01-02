@@ -116,7 +116,7 @@
     }
     if ('attachment' in file) {
       const { attachment: item } = file;
-      return 'id' in item ? { name: item.name, kind: item.mimeType === 'application/pdf' ? 'PDF' : 'Image', url: apiPath('uploads/' + encodeURIComponent(item.id)) }
+      return 'id' in item ? { name: item.name, kind: item.mimeType === 'application/pdf' ? 'PDF' : item.mimeType === 'text/plain' ? 'Text' : 'Image', url: apiPath('uploads/' + encodeURIComponent(item.id)) }
         : { name: item.name, kind: 'Text' };
     }
     const { id, title: name, kind } = file.artifact;

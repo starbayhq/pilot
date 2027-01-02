@@ -42,7 +42,7 @@ const docker = '\n[extensions.project_shell]\nimage="node:22-bookworm"\nvolume="
 
 const defaults = [
   'pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.plan', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.clock',
-  'pilot.web-search', 'pilot.public-web', 'pilot.skills', 'pilot.add-ons', 'pilot.other-chats', 'pilot.mcp', 'pilot.coding', 'pilot.bash', 'eclipse'
+  'pilot.web-search', 'pilot.public-web', 'pilot.attachments', 'pilot.skills', 'pilot.add-ons', 'pilot.other-chats', 'pilot.mcp', 'pilot.coding', 'pilot.bash', 'eclipse'
 ];
 const eclipse = { name: 'eclipse', file: resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs') };
 

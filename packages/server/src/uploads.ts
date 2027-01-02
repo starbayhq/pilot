@@ -1,13 +1,18 @@
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { modelFilename, RuntimeError, type PreparedAttachment } from '@starbayhq/pilot-core';
-import { attachmentBatchLimit, uploadLimit, type AttachmentInfo } from '@starbayhq/pilot-core/contracts';
+import { defineExtension, defineTool } from '@earendil-works/pi-durable';
+import { int, obj, opt, str } from '@earendil-works/pi-schema';
+import { modelFile, modelFilename, RuntimeError, type HostExtension, type PreparedAttachment } from '@starbayhq/pilot-core';
+import { attachmentBatchLimit, messageLimit, uploadLimit, type AttachmentInfo } from '@starbayhq/pilot-core/contracts';
+import { attachmentsExtensionName } from './extension-names.ts';
 import { imageInfo, processImage, type ImageInfo } from './images.ts';
 import { processPdf } from './pdf.ts';
 
 type Upload = AttachmentInfo & { size: number; image?: ImageInfo };
+const textType = 'text/plain', readAttachmentTool = 'read_attachment', pageSize = 16_000;
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export function imageType(bytes: Buffer) {
@@ -16,6 +21,18 @@ export function imageType(bytes: Buffer) {
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
   if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif';
   if (header.startsWith('RIFF') && header.slice(8) === 'WEBP') return 'image/webp';
+}
+
+const isText = (bytes: Buffer) => isUtf8(bytes) && !/[\0-\x08\x0b\x0e-\x1f\x7f]/.test(bytes.toString());
+
+/** A long text reaches the model as its start and end, with a tool for the rest. */
+function textParts({ id, name }: Upload, text: string): Pick<PreparedAttachment, 'parts' | 'mode' | 'reveals'> {
+  const long = text.length > messageLimit, left = text.length - pageSize - pageSize / 2;
+  const excerpt = long ? text.slice(0, pageSize).toWellFormed() + `\n[… ${left} characters left out …]\n` + text.slice(-pageSize / 2).toWellFormed() : text;
+  const note = long && `This is the start and end of a text of ${text.length} characters. Search or read the rest with ${readAttachmentTool} and the ID ${id}.\n`;
+  const file = modelFile({ name, text: excerpt });
+  return { parts: [{ type: 'text', text: `File: ${file.name}\n${note || ''}${file.text}` }],
+    ...(long && { mode: 'Long text. Pilot reads more of it when needed.', reveals: readAttachmentTool }) };
 }
 
 function uploadName(encoded?: string) {
@@ -35,9 +52,9 @@ export function createUploads(dataDir: string) {
     const name = uploadName(encodedName);
     if (!bytes.length) throw new RuntimeError(415, `${name} is empty.`);
     if (bytes.length > uploadLimit) throw new RuntimeError(413, 'Attachments must be 10 MiB or smaller.');
-    const mimeType = bytes.toString('latin1', 0, 5) === '%PDF-' ? 'application/pdf' : imageType(bytes);
+    const mimeType = bytes.toString('latin1', 0, 5) === '%PDF-' ? 'application/pdf' : imageType(bytes) ?? (isText(bytes) ? textType : undefined);
     if (!mimeType || mimeType !== declaredType?.split(';')[0].trim().toLowerCase()) {
-      throw new RuntimeError(415, `${name} does not match its file type. Choose a PNG, JPEG, WebP, GIF, or PDF.`);
+      throw new RuntimeError(415, `${name} does not match its file type. Choose UTF-8 text, a PNG, JPEG, WebP, GIF, or PDF.`);
     }
     const image = mimeType.startsWith('image/') ? await imageInfo(bytes, mimeType, name) : undefined;
     const id = randomUUID();
@@ -85,6 +102,10 @@ export function createUploads(dataDir: string) {
       let preparedBytes = 0;
       for (const file of uploads) {
         const { id, name, mimeType } = file;
+        if (mimeType === textType) {
+          attachments.push({ id, name, mimeType, ...textParts(file, await readFile(originalPath(id), 'utf8')) });
+          continue;
+        }
         let label = 'File: ' + modelFilename(name);
         let parts: PreparedAttachment['parts'];
         let mode: string | undefined;
@@ -108,5 +129,40 @@ export function createUploads(dataDir: string) {
       return attachments;
     } finally { preparing--; }
   }
-  return { save, metadata, original, prepare };
+  return { save, metadata, original, prepare, async text(id: string) {
+    if ((await metadata(id)).mimeType !== textType) throw new Error('This attachment is not a text.');
+    return readFile(originalPath(id), 'utf8');
+  } };
+}
+
+/** The ID is in the message with the file, and nobody can guess it. So only chats that got the file can read it. */
+export function attachmentReader(dataDir: string): HostExtension {
+  const uploads = createUploads(dataDir);
+  return { ...defineExtension({ name: attachmentsExtensionName, tools: [defineTool({
+    name: readAttachmentTool, replay: 'safe', outputLimits: { maxBytes: 4 * pageSize, maxLines: 2 * pageSize },
+    description: 'Search or read a long text that the user attached.',
+    parameters: obj({
+      id: str({ maxLength: 36 }), find: opt(str({ minLength: 1, maxLength: 200, description: 'Lists the lines with this text, in any case, and where they start.' })),
+      offset: opt(int({ minimum: 0, description: 'The character to start from. Defaults to 0.' }))
+    }),
+    async execute({ id, find, offset = 0 }) {
+      const text = await uploads.text(id), lines: string[] = [];
+      const reply = (output: string) => ({ output: [{ type: 'text' as const, text: output }] });
+      if (find === undefined) {
+        const end = offset + pageSize, rest = end < text.length ? `Continue at offset ${end}.` : 'This is the end.';
+        return reply(`Characters ${offset} to ${Math.min(end, text.length)} of ${text.length}. ${rest}\n\n${text.slice(offset, end).toWellFormed()}`);
+      }
+      const pattern = new RegExp(RegExp.escape(find), 'gi');
+      pattern.lastIndex = offset;
+      for (let match; (match = pattern.exec(text));) {
+        const start = text.lastIndexOf('\n', match.index - 1) + 1, at = text.indexOf('\n', match.index), end = at < 0 ? text.length : at;
+        if (lines.length === 50) { lines.push(`More lines match. Continue at offset ${start}.`); break; }
+        // A minified file can be a single line.
+        const from = Math.max(start, match.index - 150);
+        lines.push(`${from}: ${text.slice(from, Math.min(end, match.index + 250)).toWellFormed()}`);
+        pattern.lastIndex = Math.max(end, match.index + 250, pattern.lastIndex);
+      }
+      return reply(lines.join('\n') || 'No line has this text.');
+    }
+  })] }), hidden: true };
 }

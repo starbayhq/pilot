@@ -146,7 +146,7 @@ Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Se
 
 The model gets a photo without the details that phones and cameras save in it, such as the place, the time, the camera and any embedded video. The original in Pilot keeps them, and so does a photo that Pilot publishes from a project.
 
-Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Images can have up to 32 megapixels. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
+Each message allows four images, PDFs or long texts, up to 10 MiB per file and 20 MiB combined. Images can have up to 32 megapixels. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text if it fits in the message with what you wrote, up to 32,768 characters. A longer text, such as a log, goes along as a file. The model gets its start and end, and can search and read the rest. Pasting more than 32,768 characters attaches them as **Pasted text.txt**. Pilot leaves the color codes of a terminal out of text files.
 
 ## Appearance and notes
 

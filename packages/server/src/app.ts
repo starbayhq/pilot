@@ -321,7 +321,7 @@ export function createApp(options: {
   });
   api.get('/uploads/:id', async c => {
     const info = await uploads.metadata(c.req.param('id'));
-    inlineFile(c, info.mimeType, info.name);
+    inlineFile(c, info.mimeType + (info.mimeType === 'text/plain' ? '; charset=utf-8' : ''), info.name);
     c.header('Content-Length', String(info.size));
     if (c.req.method === 'HEAD') return c.body(null);
     return c.body((await uploads.original(info)).stream());

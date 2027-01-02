@@ -72,7 +72,7 @@ export { outsideProject, pageReview, requestedFile, skillFolders, type GuardedTo
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 export type { UndoneFiles } from './undone-reply.ts';
 
-export { modelFilename, type PreparedAttachment } from './attachments.ts';
+export { modelFile, modelFilename, type PreparedAttachment } from './attachments.ts';
 
 interface SubmitOptions {
   expectedModel?: string;
@@ -407,7 +407,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     writable, exclusive, checkModel: getModel, prepare: prepareRoutineAdmission
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
-  const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : [])];
+  const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : []),
+    ...enabled.flatMap(({ hidden, tools }) => hidden && tools || [])];
   const direct = createDirectMessages(options.directMessenger, {
     get harness() { return harness; }, createConversation, exclusive, checkOpen, admission, checkRunDeadline,
     supportsImages: agent => submissionModel(agent).input.includes('image'),
@@ -1811,6 +1812,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (!supportsImages && files.some(file => file.parts.some(part => part.type === 'image'))) {
           throw new RuntimeError(400, 'Select a model that supports images to send this attachment.');
         }
+        for (const { reveals } of files) if (reveals) revealControls(agent, [{ name: reveals }]);
         const message = attachments.length ? attachmentMessage(text, attachments, files) : undefined;
         // A typed follow-up can refer to the same visible text as Resume, with its own instructions.
         const last = meta.branchedFrom && await latestEntry(tx, conv.id);

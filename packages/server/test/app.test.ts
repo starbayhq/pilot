@@ -775,7 +775,7 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect([empty.status, await empty.json()]).toEqual([415, { error: 'Résumé.png is empty.' }]);
   const mismatched = await upload(png, { 'Content-Type': 'application/pdf' });
   expect(mismatched.status).toBe(415);
-  expect(await mismatched.json()).toEqual({ error: 'Résumé.png does not match its file type. Choose a PNG, JPEG, WebP, GIF, or PDF.' });
+  expect(await mismatched.json()).toEqual({ error: 'Résumé.png does not match its file type. Choose UTF-8 text, a PNG, JPEG, WebP, GIF, or PDF.' });
   expect(await (await upload(png.subarray(0, 8))).json()).toEqual({
     error: 'Pilot could not read Résumé.png. Check that it opens or choose another image.'
   });

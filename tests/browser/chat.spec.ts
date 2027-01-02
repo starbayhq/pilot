@@ -984,7 +984,7 @@ test('switches prompt starters, restores edits after reload and sends the draft 
   expect(snapshot.messages[0].text).toBe(text);
 });
 
-test('preserves the end of an oversized paste until the user shortens it', async ({page,harness,message}) => {
+test('turns an oversized paste into a file, and keeps an oversized message until the user shortens it', async ({page,harness,message}) => {
   const chat = await seedChat(page, harness, 'Review');
   const path = '/api/v1/conversations/' + chat.id;
   const posts = conversationPosts(page);
@@ -996,15 +996,11 @@ test('preserves the end of an oversized paste until the user shortens it', async
   await message.fill('Pending review');
   await page.evaluate(() => navigator.clipboard.writeText('x\n'.repeat(524288)));
   await message.press('ControlOrMeta+v');
-  const warning = page.getByRole('dialog', { name: 'Too much text' });
-  await expect(warning).toBeVisible();
   await expect(message).toHaveValue('Pending review');
-  await page.keyboard.press('Escape');
-  await expect(message).toBeFocused();
-  await message.selectText();
-  await page.evaluate(value => navigator.clipboard.writeText(value), text);
-  await message.press('ControlOrMeta+v');
-  expect((await message.inputValue()).endsWith('DO NOT RELEASE.')).toBe(true);
+  const pasted = page.getByRole('button', { name: 'Remove Pasted text.txt' });
+  await pasted.click();
+  await expect(pasted).toHaveCount(0);
+  await message.fill(text);
   await expect(page.getByRole('alert')).toContainText('15 characters over');
   await expect(send).toBeDisabled();
   await message.press('ControlOrMeta+Enter');

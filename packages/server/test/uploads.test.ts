@@ -3,16 +3,22 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { locks } from 'node:worker_threads';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { Message } from '@earendil-works/pi-ai';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import { createRuntime } from '@starbayhq/pilot-core';
+import { approvalOrIdle } from '../../../tests/faux.ts';
 import { createProjectReadExtension } from '../src/coding.ts';
 import { projectCoding } from '../src/project-coding.ts';
-import { createUploads } from '../src/uploads.ts';
+import { attachmentReader, createUploads } from '../src/uploads.ts';
 import { animations, decodeImage, firstPixel, jpeg, png, slowJpeg } from './image-fixtures.ts';
 
-let uploads: ReturnType<typeof createUploads>;
+let uploads: ReturnType<typeof createUploads>, dataDir: string;
 beforeEach(async ({ onTestFinished }) => {
   const dir = await mkdtempDisposable(join(tmpdir(), 'pilot-uploads-'));
   onTestFinished(dir.remove);
-  uploads = createUploads(dir.path);
+  uploads = createUploads(dataDir = dir.path);
 });
 
 async function prepareImage(id: string, label?: string, mode?: string) {
@@ -180,3 +186,34 @@ it('fits uploads to both the pixel and base64 limits', async () => {
   expect(converted.mimeType).toBe('image/jpeg');
   expect(converted.data.length).toBeLessThanOrEqual(maxBytes);
 }, 10_000);
+
+it('gives the model the start and end of a long text, and a tool for the rest', async ({ onTestFinished }) => {
+  const log = 'start\n' + 'ok 1\n'.repeat(20_000) + 'Error: disk full\n' + 'ok 2\n'.repeat(20_000) + 'the end';
+  const { id: file } = await uploads.save('server.log', 'text/plain', Buffer.from(log));
+  await expect(uploads.save('program', 'text/plain', Buffer.from('\u007fELF\0'))).rejects.toMatchObject({ status: 415 });
+  const requests: Message[][] = [];
+  const script: Record<string, string | number>[] = [{ find: 'DISK' }, { offset: 100_006 }];
+  const runtime = await createRuntime({ dataDir, extensions: [attachmentReader(dataDir)], mockResponse: ({ messages }: { messages: Message[] }) => {
+    requests.push(messages);
+    const next = getCurrentTools(messages).some(tool => tool.name === 'read_attachment') && script.shift();
+    return next ? fauxAssistantMessage(fauxToolCall('read_attachment', { id: file, ...next }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
+  } });
+  onTestFinished(() => runtime.close());
+  const { id } = await runtime.create();
+  const send = async (attachments: string[]) => {
+    await runtime.submit(id, 'Why did it stop?', crypto.randomUUID(), { attachments, prepare: uploads.prepare });
+    await approvalOrIdle(runtime, id, AbortSignal.timeout(10_000));
+  };
+  // The tool costs nothing until a chat has such a file.
+  await send([]);
+  expect(requests).toHaveLength(1);
+  await send([file]);
+  const sent = contentText(requests[1]!.findLast(message => message.role === 'user')!.content);
+  expect(sent).toContain('File: "server.log"');
+  expect(sent).toMatch(/<file>\nstart\nok 1[^]*characters left out[^]*the end\n<\/file>/);
+  expect(sent.length).toBeLessThan(30_000);
+  expect(sent).not.toContain('disk full');
+  const results = requests.at(-1)!.filter(message => message.role === 'toolResult').map(message => contentText(message.content));
+  expect(results[0]).toContain('100006: Error: disk full');
+  expect(results[1]).toMatch(/Characters 100006 to 116006 of \d+\. Continue at offset 116006\.\n\nError: disk full\nok 2/);
+});

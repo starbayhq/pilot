@@ -1,14 +1,14 @@
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import { formatMessageText, type AttachmentInfo, type AttachmentInput, type MessageAttachment, type TextFile } from './contracts.ts';
 
-export type PreparedAttachment = AttachmentInfo & { parts: (TextContent | ImageContent)[] };
+export type PreparedAttachment = AttachmentInfo & { parts: (TextContent | ImageContent)[]; /** A hidden tool that the chat needs for this file. */ reveals?: string };
 
 // Keep filenames on one line in model inputs. Display and retry identity use the originals.
 export function modelFilename(name: string) {
   return JSON.stringify(name).replace(/[\u0085\u2028\u2029\p{Bidi_Control}]/gu, ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
-function modelFile({ name, text }: TextFile): TextFile {
+export function modelFile({ name, text }: TextFile): TextFile {
   const label = modelFilename(name);
   const tags = new Set(Array.from((label + '\n' + text).matchAll(/<\/?(file(?:_\d+)?)[\s/>]/gu), match => match[1]));
   let tag = 'file';

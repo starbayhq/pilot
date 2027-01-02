@@ -122,7 +122,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Show Changes in a linked Git worktree.** **Undo** works there too.
 
-- [ ] **Attach any text file, and turn a very long paste into one.** Pilot takes images and PDFs today, and refuses text over 32,768 characters.
+- [x] **Attach any text file, and turn a very long paste into one.** The model gets the start and end of a long text, and searches the rest.
 
 - [ ] **Notice a pasted API key.** Offer to save it in Settings instead of sending it to the model.
 

@@ -1,7 +1,7 @@
 import type { Context } from '@earendil-works/chord/context';
 import {
   CompactionEntry, defineDoc, defineDocFamily, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
-  type ToolExecutionApi, type ToolRegistration, type Tx
+  type ToolExecutionApi, type Tx
 } from '@earendil-works/pi-durable';
 import type { ChatPlan, ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
@@ -41,7 +41,7 @@ export function workspacePin({ location, project, projectScope, workspaceRevisio
 
 // Initial chats hide tools that require a saved ID. Release just that group's
 // declarations, keeping workspace grants and tools discovered through MCP.
-export function revealControls(agent: AgentState, tools: readonly ToolRegistration[]) {
+export function revealControls(agent: AgentState, tools: readonly { name: string }[]) {
   const filter = agent.modelTools;
   if (!filter || Array.isArray(filter) || !filter.remove) return;
   const hidden = filter.remove;

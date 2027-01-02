@@ -37,6 +37,8 @@ type Online = { online?: true };
 export type HostExtension = Extension & Online & {
   /** Whether chats get it with their next message. Omit for always. */
   available?(): boolean;
+  /** Leaves its tools out of a chat until an attachment needs them. */
+  hidden?: true;
 };
 
 // Immutable entries survive summaries. Index only on a page read, once per entry and registry, in small batches

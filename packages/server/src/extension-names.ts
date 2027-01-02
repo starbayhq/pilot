@@ -11,3 +11,4 @@ export const addonsExtensionName = 'pilot.add-ons';
 export const otherChatsExtensionName = 'pilot.other-chats';
 /** Lets Settings add MCP servers, and with them programs. */
 export const mcpSettingsName = 'pilot.mcp';
+export const attachmentsExtensionName = 'pilot.attachments';

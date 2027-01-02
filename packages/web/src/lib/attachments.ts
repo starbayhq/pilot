@@ -51,8 +51,7 @@ export async function readAttachment(file: File): Promise<DraftAttachment> {
   if (type === 'video/quicktime' || extension === 'mov') {
     throw new Error(`${file.name} is a video. Attach a still image instead.`);
   }
-  // A UTF-8 file that fits in the message has at most three bytes per UTF-16 code unit.
-  if (file.size > messageLimit * 3) throw new Error(`${file.name} exceeds the 32,768-character text limit. ${fileHint}`);
+  if (file.size > uploadLimit) throw new Error(`${file.name} exceeds the 10 MiB file limit.`);
   return { kind: 'text', name: file.name, text: await readText(file, file.name) };
 }
 
@@ -60,19 +59,25 @@ export async function readText(file: File | ArrayBuffer, name: string) {
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(file instanceof ArrayBuffer ? file : await file.arrayBuffer()); }
   catch { throw new Error(`Could not read ${name}. ${fileHint}`); }
+  text = text.replace(/\u001b\[[0-?]*[ -\/]*[@-~]/g, ''); // The colors in a log
   if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/u.test(text)) throw new Error(`${name} contains binary data. ${fileHint}`);
   return text;
 }
 
 // The caller commits the staged batch only after all files pass validation.
 export function addAttachment(attachments: DraftAttachment[], added: DraftAttachment, text: string) {
+  // A text that is too long for the message goes as a file, and the model reads what it needs.
+  if (added.kind === 'text' && formatMessageText(text.trim(), [...attachments, added]).length > messageLimit) {
+    const file = new File([added.text], added.name);
+    added = { kind: 'upload', name: added.name, file, mimeType: 'text/plain', size: file.size };
+  }
   const missing = attachments.findIndex(item => item.kind === 'missing' && item.name === added.name);
   if (missing >= 0) attachments[missing] = added;
   else attachments.push(added);
   const binaries = attachments.filter(item => item.kind === 'upload');
-  if (binaries.length > attachmentCount) throw new Error('Attach up to four images or PDFs per message.');
+  if (binaries.length > attachmentCount) throw new Error('Attach up to four images, PDFs or long texts per message.');
   if (binaries.reduce((bytes, item) => bytes + item.size, 0) > attachmentBatchLimit) {
-    throw new Error('The attached images and PDFs must total 20 MiB or less.');
+    throw new Error('The attached files must total 20 MiB or less.');
   }
   if (formatMessageText(text.trim(), attachments).length > messageLimit) throw new Error('The message and text files must fit within 32,768 characters.');
 }

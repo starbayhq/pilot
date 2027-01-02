@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { messageLimit } from '@starbayhq/pilot-core/contracts';
   import type { Draft } from './attachments';
   import type { UploadProgress } from './message-delivery';
   import { getAbortSignal, tick, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
-  import PromptGuard from './PromptGuard.svelte';
   import { slashPrefix } from './commands';
   import { mention, mentionAt } from './mentions';
   import { apiPath } from './api';
@@ -33,7 +33,6 @@
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   const listId = $props.id();
   let picker: HTMLInputElement;
-  let guard: ReturnType<typeof PromptGuard>;
   let attachButton: HTMLButtonElement;
   let { text: value, attachments } = $derived(draft);
   let filesDisabled = $derived(busy || archived || loadingFiles);
@@ -84,8 +83,17 @@
     dialog.showModal();
     return () => trigger.append(image);
   };
+  /** A text that no message can hold becomes a file. It also stays out of native layout and draft storage. */
+  function takeText(event: ClipboardEvent | DragEvent) {
+    const text = ('clipboardData' in event ? event.clipboardData : event.dataTransfer)?.getData('text/plain') ?? '';
+    if (text.length <= messageLimit || filesDisabled) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    onfiles([new File([text], 'Pasted text.txt', { type: 'text/plain' })]);
+    return true;
+  }
   function paste(event: ClipboardEvent) {
-    if (guard.reject(event)) return;
+    if (takeText(event)) return;
     const files = Array.from(event.clipboardData?.files ?? []);
     if (!files.length || filesDisabled) return;
     if (!event.clipboardData?.types.includes('text/plain')) event.preventDefault();
@@ -189,10 +197,9 @@
     aria-invalid={invalid} aria-describedby={invalid ? 'message-limit' : undefined}
     rows="1" bind:this={element} {value} oninput={event => { resetSuggestions(); update({ ...draft, text: event.currentTarget.value }); }}
     placeholder={archived ? 'Restore this conversation to send a message or resume its routines.' : steering ? 'Steer the response…' : draft.job ? 'Describe the job…' : 'Write a message…'}
-    readonly={busy} disabled={archived} onkeydown={keys} onpaste={paste} ondrop={event => guard.reject(event)}
+    readonly={busy} disabled={archived} onkeydown={keys} onpaste={paste} ondrop={takeText}
     onfocus={resetSuggestions} onclick={resetSuggestions} onblur={() => showSuggestions = false}
     oncompositionstart={() => composing = true} oncompositionend={() => composing = false}></textarea>
-  <PromptGuard bind:this={guard}/>
   <div class="controls">
     <input type="file" hidden multiple aria-label="Choose text files, images, or PDFs" bind:this={picker} disabled={filesDisabled}
       onchange={event => {
