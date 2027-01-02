@@ -125,7 +125,9 @@ export class ChatRuntime {
         project: patch.project ?? defaultProject(this.agent, patch.location),
         yolo: this.#settings.yolo === false ? false : undefined, offline: this.#settings.offline || undefined };
     } else if (patch.model) {
-      this.#settings.thinkingLevel = draftThinkingLevel(this.models, patch.model, patch.thinkingLevel ?? this.thinkingLevel);
+      // A default that nobody chose stays with its model.
+      const chosen = this.thinkingLevel === draftThinkingLevel(this.models, this.model) ? undefined : this.thinkingLevel;
+      this.#settings.thinkingLevel = draftThinkingLevel(this.models, patch.model, patch.thinkingLevel ?? chosen);
       this.#settings.model = patch.model;
     } else if (patch.thinkingLevel !== undefined) this.#settings.thinkingLevel = patch.thinkingLevel;
     else if (patch.project !== undefined) {

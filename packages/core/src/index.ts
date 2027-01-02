@@ -1220,8 +1220,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               }
             }
           }
+          // A default that nobody chose stays with its model.
+          const chosen = agent.model && agent.thinkingLevel === providers.defaultThinkingLevel(`${agent.model.provider}/${agent.model.modelId}`) ? undefined : agent.thinkingLevel;
           const selection = modelSettings(modelId, !modelChanged && patch.thinkingLevel === undefined
-            ? agent.thinkingLevel ?? null : patch.thinkingLevel, agent.thinkingLevel);
+            ? agent.thinkingLevel ?? null : patch.thinkingLevel, chosen);
           const plan = interactivePlan(selection.model?.provider);
           if (modelChanged && plan) await routines.requirePaused(tx, conv.id, plan);
           await configure(tx, conv.id, selection);
@@ -1691,7 +1693,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const execution = executionWorkspace(meta);
       const access = grants(false, boundWorkspace(execution), execution.location, { provider: model.provider, offline: meta.offline, job: !!activeJob(meta) });
       if (meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
-      await configure(tx, conv.id, access);
+      // The model of a saved chat can have learned to think since. Without a level, Pi turns that off.
+      await configure(tx, conv.id, { ...access, ...(agent.thinkingLevel === undefined && { thinkingLevel: providers.defaultThinkingLevel(`${model.provider}/${model.id}`) ?? null }) });
       delete meta.delegationWait;
       if (!unfinishedPlan(meta.plan)) delete meta.plan;
       beginRun(meta);

@@ -43,6 +43,23 @@ it('starts a chat at the default thinking level when the first message leaves it
   expect(snapshot).toMatchObject({ model: first, thinkingLevel: 'medium' });
 });
 
+it('keeps a thinking level that someone chose, not the default of another model', async () => {
+  installed = [['alpha', undefined], ['beta', null]].map(([provider, medium]) => {
+    const { provider: made } = fauxProvider({ provider: provider!, models: [{ id: 'shared', reasoning: true }] });
+    // Beta offers no medium, so its default is high.
+    const [model] = made.getModels();
+    Object.assign(model, { thinkingLevelMap: { medium } });
+    return made;
+  });
+  const runtime = await open();
+  const { id } = await runtime.create({ model: first });
+  const level = async (change: object) => (await runtime.configure(id, change)).thinkingLevel;
+  expect(await level({ model: second, expectedModel: first })).toBe('high');
+  expect(await level({ model: first, expectedModel: second })).toBe('medium');
+  await level({ thinkingLevel: 'low', expectedModel: first });
+  expect(await level({ model: second, expectedModel: first })).toBe('low');
+});
+
 it('continues a finished child on the current provider and clears an old thinking level after restart', async () => {
   const { a, b } = providers();
   a.setResponses([tool('delegate', { task: 'research' }), done(), done(), done('Old provider')]);
