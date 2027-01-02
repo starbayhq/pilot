@@ -14,6 +14,7 @@ import { commandName } from './build.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import { mountAddons } from './addon-routes.ts';
+import { signInLink } from './sign-in.ts';
 import { mountUpdates, type Updates } from './updates.ts';
 import { mountLoginStart } from './service-command.ts';
 import type { Addons } from './addons.ts';
@@ -175,6 +176,9 @@ export function createApp(options: {
       return c.json({ ok: true });
     });
   }
+  // Whoever is signed in can let another device in, as the link in the terminal does.
+  const { token } = options;
+  if (token) api.post('/session/link', c => c.json({ url: signInLink(origin + basePath + '/', token) }));
   api.delete('/session', c => {
     auth.end(getCookie(c, cookieName));
     deleteCookie(c, cookieName, cookieOptions);

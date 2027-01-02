@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
   import Passkeys from './Passkeys.svelte';
+  import SignInLink from './SignInLink.svelte';
   import Updates from './Updates.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
 
@@ -189,9 +190,10 @@
             </div>
           {/if}
           {#if passkeyMode}<Passkeys />{/if}
-          <div class="setting-row">
+          <div class="setting-row session">
             <h3>Workspace session</h3>
             <button disabled={busy} onclick={signOut}><Icon name="exit" /> {signingOut ? 'Signing out…' : 'Sign out'}</button>
+            {#if !passkeyMode}<SignInLink/>{/if}
           </div>
           {#if signOutError}<p class="error" role="alert">{signOutError}</p>{/if}
           {#if autoStart.on !== undefined}
@@ -306,6 +308,7 @@
   .setting-row:not(:first-child) { border-top:1px solid var(--line); padding-top:var(--row-gap,1rem); }
   .setting-row:not(:last-child) { padding-bottom:var(--row-gap,1rem); }
   h3 { margin:0; font-size:.95rem; font-weight:600; }
+  .session h3 { margin-right:auto; }
   .setting-row > div > span { display:block; margin-top:.2rem; color:var(--muted); font-size:.78rem; }
   .setting-row button { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
   .about { display:block; container-type:inline-size; }

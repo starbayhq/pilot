@@ -746,6 +746,11 @@ it('signs in once with a link that is less than ten minutes old', async () => {
   expect(await open(late, createApp({ dataDir: dir, runtime, origin, token }))).toBe(401);
   vi.advanceTimersByTime(10 * 60 * 1000);
   expect(await open(late)).toBe(401);
+  // Settings makes one for another device.
+  expect((await app.request(prefix + '/session/link', { method: 'POST', headers: { Origin: origin } })).status).toBe(401);
+  const [address, code] = (await (await request('POST', '/session/link')).json()).url.split('#sign-in=');
+  expect(address).toBe(origin + '/');
+  expect(await open(code)).toBe(200);
 });
 
 it('closes an open SSE subscription when its session signs out', async () => {

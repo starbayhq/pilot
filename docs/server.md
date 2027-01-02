@@ -4,7 +4,10 @@ The [first start](../README.md#try-it) installs dependencies, builds Pilot and s
 
 Open the link printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
 
-The link in the terminal signs you in once, in the ten minutes after it was made. For a new one while Pilot runs, such as after twelve hours, when a sign-in ends, run `pnpm sign-in` in Pilot’s folder. It needs the same access to the token file as the other ways below. A service log never gets such a link.
+The link in the terminal signs you in once, in the ten minutes after it was made. A sign-in ends after twelve hours.
+
+- **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It works once, for ten minutes, and anyone who has it can sign in. A Pilot that only answers on its own computer shows no code, because [other devices can’t reach it](deployment.md).
+- **Get back in when no browser is signed in:** run `pnpm sign-in` in Pilot’s folder for a new link. It needs the same access to the token file as the way below. A service log never gets such a link.
 
 To sign in without a link, use the 256-bit token that Pilot creates in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
 
@@ -735,6 +738,7 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | POST | `/session` | Exchange `{token}`, or the one-time `{code}` of a sign-in link, for a session cookie in token mode |
 | POST | `/session/passkey/options`, `/session/passkey/verify` | Begin sign-in with `{}` and verify a WebAuthn assertion in passkey mode |
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
+| POST | `/session/link` | In token mode, make a sign-in link for another device. Returns `{url}`. It works once, for ten minutes. |
 | DELETE | `/session` | End the current session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |
 | POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}`, `{"telegram":true}`, `{"mcp":true}`, `{"workspace":true}`, `{"providers":true}` or `{"addons":true}`. Verification returns registration options, removes the key or authorizes one change of the selected kind |

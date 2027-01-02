@@ -22,7 +22,7 @@ test('turns the automatic start on and off, and hides it where Pilot cannot chan
   const answered = page.waitForResponse('**/api/v1/login-start');
   let account = await openSettings(page);
   await (await answered).finished();
-  await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(account.getByRole('button', { name: 'Sign in another device' })).toBeVisible();
   await expect(account.getByRole('heading', { name: 'Automatic start' })).toHaveCount(0);
 
   state = { on: true, background: true };
@@ -39,4 +39,25 @@ test('turns the automatic start on and off, and hides it where Pilot cannot chan
   await account.getByRole('button', { name: 'Turn on automatic start' }).press('Enter');
   await expect(account.getByRole('button', { name: 'Turn off automatic start' })).toBeFocused();
   expect(wanted).toEqual([{ on: false }, { on: false }, { on: true }]);
+});
+
+test('signs in another browser with a link from Settings, and shows a code for a phone that can reach Pilot', async ({ page, harness, browser }) => {
+  await openWorkspace(page, harness);
+  const account = await openSettings(page);
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { document.body.dataset.copied = text; } } }); });
+  await account.getByRole('button', { name: 'Sign in another device' }).click();
+  await expect(account).toContainText('Other devices cannot reach this Pilot yet.');
+  await expect(account.getByRole('img', { name: 'QR code of the link' })).toHaveCount(0);
+  await account.getByRole('button', { name: 'Copy link' }).click();
+  await expect(account.getByRole('status').filter({ hasText: 'Link copied.' })).toBeVisible();
+  const link = await page.locator('body').getAttribute('data-copied');
+  await using other = await browser.newContext();
+  const device = await other.newPage();
+  await device.goto(link!);
+  await expect(device.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+
+  await page.route('**/api/v1/session/link', route => route.fulfill({ json: { url: link!.replace(/^http:\/\/[^/]+/, 'https://pilot.example.test') } }));
+  await account.getByRole('button', { name: 'New link' }).click();
+  await expect(account.getByRole('img', { name: 'QR code of the link' })).toBeVisible();
+  await expect(account).toContainText('Scan this with the other device');
 });
