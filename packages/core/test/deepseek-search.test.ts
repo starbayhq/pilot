@@ -21,7 +21,8 @@ let registry: ReturnType<typeof modelRegistry>;
 beforeEach(async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-only');
   dir = await mkdtemp(join(tmpdir(), 'pilot-deepseek-search-'));
-  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir, deepseekModel: modelId });
+  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir });
+  await registry.connections.load(['deepseek/' + modelId]);
 });
 
 afterEach(async () => {

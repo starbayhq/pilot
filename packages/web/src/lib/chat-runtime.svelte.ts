@@ -13,7 +13,7 @@ export class ChatRuntime {
   models = $state.raw<ModelInfo[]>([]);
   grokConnected = $derived(this.models.some(model => model.provider === 'xai'));
   agent = $state.raw<AgentInfo>();
-  provider = $state.raw<ProviderStatus>({ enabled: false, connected: false });
+  provider = $state.raw<ProviderStatus>({ connected: false });
   /** Unknown until something asks for it. */
   #settings = $state<DraftSettings>({ model: '', thinkingLevel: null });
   #catalogRequest = 0;

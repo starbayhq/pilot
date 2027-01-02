@@ -9,19 +9,25 @@ import { modelFailure } from './model-failure.ts';
 
 // Only the host can specify a secret reference. A browser cannot choose an environment
 // variable, a vault item, a command or a server to receive the resolved key.
-interface Source { name: string; env: string; suggested: readonly string[]; load?: () => Promise<Provider> }
+interface Source { name: string; env: string; suggested: readonly string[]; load: () => Promise<Provider> }
+/** OpenAI with a key, under a name of its own: `openai` is the ChatGPT account, which can be connected at the same time. */
+async function openaiApi(): Promise<Provider> {
+  const id = 'openai-api', provider = (await import('@earendil-works/pi-ai/providers/openai')).openaiProvider();
+  const models = provider.getModels().map(model => ({ ...model, provider: id }));
+  return { ...provider, id, name: 'OpenAI API', getModels: () => models, getAllModels: () => models };
+}
 export const sources: ReadonlyMap<string, Source> = new Map<string, Source>([
   ['openrouter', { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', suggested: ['~anthropic/claude-sonnet-latest', '~deepseek/deepseek-flash-latest', '~z-ai/glm-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider() }],
   ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', suggested: ['accounts/fireworks/routers/glm-latest', 'accounts/fireworks/routers/glm-flash-latest', 'accounts/fireworks/routers/deepseek-flash-latest', 'auto'], load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
   ['anthropic', { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', suggested: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'], load: async () => (await import('@earendil-works/pi-ai/providers/anthropic')).anthropicProvider() }],
   ['google', { name: 'Google Gemini', env: 'GEMINI_API_KEY', suggested: ['gemini-pro-latest', 'gemini-flash-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/google')).googleProvider() }],
   ['opencode-go', { name: 'OpenCode Go', env: 'OPENCODE_API_KEY', suggested: ['glm-5.4', 'kimi-k3.1-pro', 'deepseek-v4.1-flash'], load: async () => (await import('@earendil-works/pi-ai/providers/opencode-go')).opencodeGoProvider() }],
-  ['deepseek', { name: 'DeepSeek', env: 'DEEPSEEK_API_KEY', suggested: ['deepseek-flash'] }],
-  ['openai', { name: 'OpenAI API', env: 'OPENAI_API_KEY', suggested: ['gpt-6.2-sol'] }]
+  ['deepseek', { name: 'DeepSeek', env: 'DEEPSEEK_API_KEY', suggested: ['deepseek-flash'], load: async () => (await import('@earendil-works/pi-ai/providers/deepseek')).deepseekProvider() }],
+  ['openai-api', { name: 'OpenAI API', env: 'OPENAI_API_KEY', suggested: ['gpt-6.2-sol'], load: openaiApi }]
 ]);
 
 export function reservedProvider(id: string) {
-  return sources.has(id) || id === 'faux' || id === 'xai';
+  return sources.has(id) || ['faux', 'openai', 'xai'].includes(id);
 }
 
 interface Entry { id: string; models: string[]; apiKey?: string }
@@ -35,7 +41,7 @@ function validKey(key: unknown): key is string {
 
 function validEntry(entry: Entry) {
   const source = sources.get(entry?.id);
-  return source && Array.isArray(entry.models) && entry.models.length <= (source.load ? 100 : 1)
+  return source && Array.isArray(entry.models) && entry.models.length <= 100
     && entry.models.every(id => typeof id === 'string' && id.length + entry.id.length < 160 && /^\S+$/.test(id))
     && new Set(entry.models).size === entry.models.length
     && (entry.apiKey === undefined || (entry.models.length > 0 && validKey(entry.apiKey)));
@@ -195,15 +201,18 @@ function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof
 
 /** Empty overrides keep a provider disconnected even when the host has a key. */
 export class ApiConnections extends CredentialFile<Entry[]> {
-  private readonly host = new Map<string, { models: string[]; provider?: Provider }>();
+  private readonly host = new Map<string, readonly string[]>();
   private readonly registry: MutableModels;
   private readonly lifetime: AbortSignal;
+  private readonly extend: (provider: Provider) => Provider;
   readonly info = new Map<string, ModelConnection>();
 
-  constructor(dataDir: string, registry: MutableModels, lifetime: AbortSignal) {
+  /** `extend` adds what Pilot itself brings to a provider, such as web search. */
+  constructor(dataDir: string, registry: MutableModels, lifetime: AbortSignal, extend = (provider: Provider) => provider) {
     super(dataDir, 'Providers', validFile);
     this.registry = registry;
     this.lifetime = lifetime;
+    this.extend = extend;
   }
 
   private chosenKey(id: string, { apiKey, useHost }: KeyChoice) {
@@ -219,9 +228,8 @@ export class ApiConnections extends CredentialFile<Entry[]> {
 
   // Browsing uses the original provider, never the registry restricted to enabled models.
   async catalog(id: string, account?: KeyChoice, signal = this.lifetime): Promise<CatalogModel[]> {
-    const host = this.host.get(id);
-    if (!host || (account && id !== 'openrouter')) throw new RuntimeError(404, 'Unknown or extension-managed model provider.');
-    const provider = host.provider ?? await sources.get(id)!.load!();
+    if (!this.host.has(id) || (account && id !== 'openrouter')) throw new RuntimeError(404, 'Unknown or extension-managed model provider.');
+    const provider = await sources.get(id)!.load();
     const local = [...modelCatalog(provider).values()];
     const models = account ? await openRouterModels(local, this.chosenKey(id, account), AbortSignal.any([signal, this.lifetime])) : local;
     return models.map(({ id, name, contextWindow, reasoning, input, cost }) => ({
@@ -233,16 +241,16 @@ export class ApiConnections extends CredentialFile<Entry[]> {
   // Validate before replacing the file. Startup and reset can surface a bad host
   // setting in the UI without disabling unrelated providers.
   private install(id: string, provider?: Provider, change?: ApiChange | 'reset') {
-    const { name, env, load, suggested } = sources.get(id)!;
+    const { name, env, suggested } = sources.get(id)!;
     const host = hostKey(env);
     const current = this.saved?.find(entry => entry.id === id);
     const override = !change ? current : change === 'reset' ? undefined : {
       id, models: change.models, apiKey: this.chosenKey(id, change)
     };
-    const entry = override ?? { id, models: this.host.get(id)!.models };
+    const entry = override ?? { id, models: [...this.host.get(id)!] };
     let selected: Provider | undefined, problem: string | undefined;
     if (provider && entry.models.length) {
-      try { selected = keyedProvider(provider, entry, host); }
+      try { selected = this.extend(keyedProvider(provider, entry, host)); }
       catch (error) {
         if (!(error instanceof RuntimeError) || (change && override)) throw error;
         problem = error.message;
@@ -258,27 +266,21 @@ export class ApiConnections extends CredentialFile<Entry[]> {
     else this.registry.deleteProvider(id);
     const hostSource = host?.source;
     const source = entry.apiKey ? 'saved' : hostSource ?? 'none';
-    this.info.set(id, { id, name, models: [...entry.models], editable: true, single: !load,
+    this.info.set(id, { id, name, models: [...entry.models], editable: true,
       overridden: !!override, source, hostSource, problem, suggested, mayRequireApproval: source === '1password' });
-  }
-
-  // OpenAI and DeepSeek have their own host settings and hosted search adapters.
-  builtin(provider: Provider, model?: string) {
-    this.host.set(provider.id, { provider, models: model ? [model] : [] });
-    this.install(provider.id, provider);
   }
 
   async load(ids: readonly string[]) {
     const groups = Map.groupBy(ids, key => key.split('/', 1)[0]);
     for (const id of groups.keys()) {
-      if (!sources.get(id)?.load) throw new Error('Unsupported provider in runtime.api_models: ' + id);
+      if (!sources.has(id)) throw new Error('Unsupported provider in runtime.api_models: ' + id);
     }
-    for (const [id, source] of sources) if (source.load && !groups.has(id)) groups.set(id, []);
+    for (const id of sources.keys()) if (!groups.has(id)) groups.set(id, []);
     for (const [id, keys] of groups) {
       const models = keys.map(key => key.slice(id.length + 1));
-      this.host.set(id, { models });
+      this.host.set(id, models);
       const active = this.saved?.find(entry => entry.id === id)?.models ?? models;
-      this.install(id, active.length ? await sources.get(id)!.load!() : undefined);
+      this.install(id, active.length ? await sources.get(id)!.load() : undefined);
     }
   }
 
@@ -289,8 +291,8 @@ export class ApiConnections extends CredentialFile<Entry[]> {
       if (change && (!validEntry({ id, models: change.models }) || (!change.models.length && !change.useHost))) {
         throw new RuntimeError(400, 'Check the model list and API key. Use one unique model ID per line.');
       }
-      const active = change?.models ?? host.models;
-      const provider = host.provider ?? (active.length ? await sources.get(id)!.load!() : undefined);
+      const active = change?.models ?? host;
+      const provider = active.length ? await sources.get(id)!.load() : undefined;
       this.lifetime.throwIfAborted();
       this.install(id, provider, change ?? 'reset');
     });

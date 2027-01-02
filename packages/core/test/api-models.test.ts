@@ -34,7 +34,6 @@ afterEach(() => vi.unstubAllEnvs());
 it('requires explicit API model IDs and keeps saved chats on their original model across restarts', async () => {
   const first = await open({ apiModels: [routed, gemini, claude] });
   expect(first.models.map(m => m.id)).toEqual(['faux/faux-1', routed, gemini, claude]);
-  expect(first.chatgpt.status().enabled).toBe(true);
   const chat = await first.create();
   expect(chat.model).toBe(routed);
   await first.close();
@@ -109,8 +108,7 @@ it('sends Nexus Auto through Fireworks alongside explicit Pi models', async () =
 });
 
 it('suggests only models that the installed Pi has', async () => {
-  vi.stubEnv('OPENAI_API_KEY', 'test-only');
-  const { modelConnections } = await open({ openaiModel: 'gpt-4.1-mini' });
+  const { modelConnections } = await open();
   const connections = modelConnections.list();
   expect(connections.map(connection => connection.id).sort()).toEqual([...sources.keys()].sort());
   for (const { id, suggested = [] } of connections) {

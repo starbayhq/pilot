@@ -29,10 +29,10 @@ it('loads TOML relative to its directory and fails on unsafe or unknown settings
   const path = join(root, 'settings.toml');
   vi.stubEnv('PILOT_CONFIG', path);
   await expect(loadConfig()).rejects.toThrow(`Pilot could not find ${path}. Check the path in PILOT_CONFIG.`);
-  await writeFile(path, '[server]\nport = 4321\n[storage]\ndata_dir = "./store"\n[runtime]\ndeepseek_model = "deepseek-flash"\napi_models = ["openrouter/anthropic/claude-sonnet-4.6"]');
+  await writeFile(path, '[server]\nport = 4321\n[storage]\ndata_dir = "./store"\n[runtime]\napi_models = ["openrouter/anthropic/claude-sonnet-4.6"]');
   expect(await loadConfig(path)).toMatchObject({
     host: '127.0.0.1', origin: 'http://127.0.0.1:4321', dataDir: join(root, 'store'), agentInstructions: instructionsFile,
-    deepseekModel: 'deepseek-flash', apiModels: ['openrouter/anthropic/claude-sonnet-4.6'], delegationEnabled: true
+    apiModels: ['openrouter/anthropic/claude-sonnet-4.6'], delegationEnabled: true
   });
   await mkdir(join(root, 'agents'));
   await writeFile(join(root, 'agents/chat.md'), 'My own instructions');
@@ -217,7 +217,7 @@ it('switches between native search and Exa per request, rejects stale Exa calls 
     return modelResponse('resp_' + n, item);
   });
   const runtime = await createRuntime({
-    dataDir: root, openaiModel: 'chat-latest', hostedSearchEnabled: true, extensions: [publicWebExtension],
+    dataDir: root, apiModels: ['openai-api/chat-latest'], hostedSearchEnabled: true, extensions: [publicWebExtension],
     delegationEnabled: false, routinesEnabled: false
   });
   try {

@@ -43,8 +43,8 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
   let unlinking = false;
 
   function status(owner: AbortSignal) {
-    const { enabled, connected, model, profiles, revoked } = provider.status();
-    const base = { enabled, connected, model, profiles, revoked };
+    const { connected, model, profiles, revoked } = provider.status();
+    const base = { connected, model, profiles, revoked };
     if (!attempt || attempt.owner !== owner) return base;
     const { id, prompt, error } = attempt;
     const status = error ? 'failed' : prompt?.deliver ? 'ready' : 'pending';
@@ -58,7 +58,6 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
 
   function start(owner: AbortSignal, profile?: number | null) {
     const account = status(owner);
-    if (!account.enabled) throw new HTTPException(409, { message: 'This provider is managed by server configuration.' });
     if (shutdown?.aborted || owner.aborted) throw new HTTPException(409, { message: 'This session is closing.' });
     if (unlinking) throw new HTTPException(409, { message: 'Account disconnect is in progress.' });
     if (profile === undefined) profile = account.profiles?.[0]?.id ?? null;
@@ -132,7 +131,6 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
   }
 
   async function unlink(owner: AbortSignal, profile?: number) {
-    if (!provider.status().enabled) throw new HTTPException(409, { message: 'This provider is managed by server configuration.' });
     if (unlinking || (attempt && !attempt.error)) throw new HTTPException(409, { message: 'An account change is in progress.' });
     unlinking = true;
     let removed = true;

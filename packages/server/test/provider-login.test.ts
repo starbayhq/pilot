@@ -113,7 +113,7 @@ it('relays Pi browser login to its initiating session and refreshes the provider
   const { owner, other, state, request, start, transport, idp, tokens } = await fixture();
   expect((await request('', 'GET', provider + '/status')).status).toBe(401);
   expect((await request(owner, 'POST', provider + '/login', {}, 'https://other.example')).status).toBe(403);
-  expect(await state()).toMatchObject({ enabled: true, connected: false });
+  expect(await state()).toMatchObject({ connected: false });
   expect(transport).not.toHaveBeenCalled();
   const { id, url, path, send } = await start();
   expect((await state(other)).attempt).toBeUndefined();
@@ -267,22 +267,15 @@ it('releases the login prompt after ending the initiating session', async () => 
   expect((await state(other)).attempt).toBeUndefined();
 });
 
-it('reports safe failures, cancels blocked prompts and protects managed accounts', async () => {
+it('reports safe failures and cancels blocked prompts', async () => {
   const secret = 'provider-token-error-with-secret';
-  let enabled = false;
-  const logout = vi.fn();
   const methods: Parameters<typeof providerLogin>[0] = {
-    status: () => ({ enabled, connected: false, model: '', profiles: undefined, revoked: undefined }), logout, forget: vi.fn(),
+    status: () => ({ connected: false, model: '', profiles: undefined, revoked: undefined }), logout: vi.fn(), forget: vi.fn(),
     async login() { throw new Error(secret); }
   };
   const shutdown = new AbortController();
   const owner = new AbortController().signal;
   const manager = providerLogin(methods, shutdown.signal);
-  expect(manager.status(owner)).toMatchObject({ enabled: false });
-  expect(() => manager.start(owner)).toThrow(/server configuration/);
-  await expect(manager.unlink(owner)).rejects.toThrow(/server configuration/);
-  expect(logout).not.toHaveBeenCalled();
-  enabled = true;
   manager.start(owner);
   await vi.waitFor(() => expect(manager.status(owner)).toMatchObject({ attempt: { status: 'failed' } }));
   expect(JSON.stringify(manager.status(owner))).not.toContain(secret);

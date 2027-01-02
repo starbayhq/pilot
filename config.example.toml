@@ -30,15 +30,13 @@ max_concurrent_runs = 2
 # Delegated tasks get their own 200 turns and 40 minutes with a project, 100 and 20 without.
 # worker_timeout_ms = 2400000
 # worker_max_turns = 200
-# OpenAI API mode replaces ChatGPT sign-in. Set OPENAI_API_KEY or enter the key in Settings → Providers.
-# openai_model = "gpt-4.1-mini"
-# Set DEEPSEEK_API_KEY or enter the key in Settings → Providers to enable a DeepSeek model.
-# deepseek_model = "deepseek-flash"
 # Settings → Providers can override these models. Keep keys out of TOML. For 1Password use e.g. OPENROUTER_API_KEY_REF.
 # api_models = [
 #   "anthropic/claude-sonnet-4-6",        # ANTHROPIC_API_KEY
+#   "deepseek/deepseek-flash",            # DEEPSEEK_API_KEY
 #   "fireworks/auto",                    # FIREWORKS_API_KEY (Nexus Auto)
 #   "google/gemini-3.5-flash",            # GEMINI_API_KEY
+#   "openai-api/gpt-6.2-sol",             # OPENAI_API_KEY
 #   "opencode-go/kimi-k3",               # OPENCODE_API_KEY (paid OpenCode Go plan)
 #   "openrouter/anthropic/claude-sonnet-4.6", # OPENROUTER_API_KEY
 # ]

@@ -2832,7 +2832,7 @@ test('connects and manages Grok from Account without changing a draft', async ({
 test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
   const base = harness.url + '/api/v1/providers/xai/';
   let url = 'https://grok.com.example/device', cancelled = 0;
-  await page.route('**/api/v1/providers/openai/status',route => route.fulfill({json:{enabled:false,connected:false}}));
+  await page.route('**/api/v1/providers/openai/status',route => route.fulfill({json:{connected:false}}));
   await page.route(base+'status', route => route.fulfill({json:{
     connected:false, model:'', attempt:{id:'existing',status:'ready',url,userCode:'TEST-CODE'}
   }}));
@@ -2880,7 +2880,7 @@ test('refreshes the ChatGPT account and default model after a lost disconnect re
   const base = harness.url + '/api/v1/providers/openai/';
   const model = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:false,thinkingLevels:[]};
   let connected = true, changes = 0;
-  await page.route(base+'status',route => route.fulfill({json:{enabled:true,connected,profiles:[{id:1}]}}));
+  await page.route(base+'status',route => route.fulfill({json:{connected,profiles:[{id:1}]}}));
   await page.route(base+'connection',route => {
     expect(route.request().method()).toBe('DELETE');
     changes++;
@@ -3099,7 +3099,7 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
 });
 
 test.describe('conversation settings', () => {
-  test.use({runtime:'openai_model = "gpt-5.4"\napi_models = ["opencode-go/kimi-k3"]'});
+  test.use({runtime:'api_models = ["openai-api/gpt-5.4", "opencode-go/kimi-k3"]'});
 
   test('shows Go billing and keeps scheduling out of user-started Go chats', async ({page,harness,message}) => {
     let checks = 0;
@@ -3130,7 +3130,7 @@ test.describe('conversation settings', () => {
     await expect(trigger).toBeFocused();
     await expect(await page.request.patch(routines + '/' + id, { headers, data: { paused: true, revision } })).toBeOK();
     await page.keyboard.press('Enter');
-    await expect(model).toHaveAccessibleName('Model, GPT-5.4');
+    await expect(model).toHaveAccessibleName('Model, OpenAI API · GPT-5.4');
     await chooseModel(panel, 'Kimi K3');
     await panel.getByRole('button', {name:'Switch to OpenCode Go'}).click();
     await expect(model).toHaveAccessibleName('Model, OpenCode Go · Kimi K3');
@@ -3175,7 +3175,7 @@ test.describe('conversation settings', () => {
   test('changes model and thinking level on an existing conversation', async ({page,harness}) => {
     await openWorkspace(page, harness);
     const trigger = page.getByRole('button',{name:/Runtime settings/});
-    await expect(trigger).toHaveAccessibleName('Runtime settings, GPT-5.4, No workspace, thinking Medium');
+    await expect(trigger).toHaveAccessibleName('Runtime settings, OpenAI API · GPT-5.4, No workspace, thinking Medium');
     await trigger.click();
     const panel = page.getByRole('dialog',{name:'Runtime settings'});
     const model = panel.getByRole('button',{name:/^Model, /});
@@ -3208,12 +3208,12 @@ test.describe('conversation settings', () => {
     await chooseModel(panel, 'GPT-5.4');
     await panel.getByRole('button', {name:'Switch to OpenAI API'}).click();
     await expect(thinking).toBeEnabled();
-    expect(patches).toEqual([{model:'openai/gpt-5.4',expectedModel:'faux/faux-1'}]);
+    expect(patches).toEqual([{model:'openai-api/gpt-5.4',expectedModel:'faux/faux-1'}]);
     await expect(panel).toContainText('OpenAI API billing');
     await thinking.selectOption({label:'High'});
     await expect(thinking).toHaveValue('high');
     await page.reload();
-    await expect(trigger).toHaveAccessibleName('Runtime settings, GPT-5.4, No workspace, thinking High');
+    await expect(trigger).toHaveAccessibleName('Runtime settings, OpenAI API · GPT-5.4, No workspace, thinking High');
     await expect(page.locator('.markdown')).toHaveText('Local echo: Keep this message.');
     await trigger.click();
     await expect(thinking).toHaveValue('high');

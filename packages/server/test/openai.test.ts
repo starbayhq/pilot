@@ -49,10 +49,10 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
   vi.stubGlobal('fetch', intercepted);
   let runtime: PilotRuntime | undefined;
   try {
-    runtime = await createRuntime({ dataDir, openaiModel: model });
+    runtime = await createRuntime({ dataDir, apiModels: ['openai-api/' + model] });
     const { id, model: defaultModel } = await runtime.create();
-    expect(defaultModel).toBe('openai/' + model);
-    await runtime.configure(id, { model: 'openai/' + model, thinkingLevel: 'high' });
+    expect(defaultModel).toBe('openai-api/' + model);
+    await runtime.configure(id, { model: 'openai-api/' + model, thinkingLevel: 'high' });
     await runtime.submit(id, 'Hello', 'openai-adapter-test', { attachments: ['test-image'], prepare: async () => [{
       id: 'test-image', name: 'pixel.png', mimeType: 'image/png', parts: [{ type: 'image', mimeType: 'image/png', data: imageData }]
     }] });
@@ -67,15 +67,15 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
     expect(result.messages.at(-1)?.text).toBe('It works.');
     expect((await runtime.sessionInfo(id)).tokens).toMatchObject({ input: 10, output: 3, total: 13 });
     await runtime.close();
-    runtime = await createRuntime({ dataDir, openaiModel: model });
-    expect(await runtime.get(id)).toMatchObject({ model: 'openai/' + model, thinkingLevel: 'high' });
+    runtime = await createRuntime({ dataDir, apiModels: ['openai-api/' + model] });
+    expect(await runtime.get(id)).toMatchObject({ model: 'openai-api/' + model, thinkingLevel: 'high' });
     await expect(runtime.configure(id, { model: 'faux/faux-1', thinkingLevel: 'high' })).rejects.toMatchObject({ status: 400 });
-    expect(await runtime.get(id)).toMatchObject({ model: 'openai/' + model, thinkingLevel: 'high' });
+    expect(await runtime.get(id)).toMatchObject({ model: 'openai-api/' + model, thinkingLevel: 'high' });
     // Switch to a model that cannot express the former effort. Pi keeps the transcript.
     const switched = await runtime.configure(id, { model: 'faux/faux-1' });
     expect(switched.thinkingLevel).toBeNull();
     expect(switched.messages).toEqual(result.messages);
-    const reopened = await runtime.configure(id, { model: 'openai/' + model, thinkingLevel: 'low' });
+    const reopened = await runtime.configure(id, { model: 'openai-api/' + model, thinkingLevel: 'low' });
     expect(reopened.thinkingLevel).toBe('low');
     await runtime.submit(id, 'Continue.', 'continue-after-switch');
     await waitForChat(runtime, id, view => view.status === 'idle' && view.messages.length === 4, signal);

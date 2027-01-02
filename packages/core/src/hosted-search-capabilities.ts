@@ -19,7 +19,7 @@ const openaiWebSearchModels = new Set([
 ]);
 
 export function hostedSearchAdapter(model: Pick<Model<Api>, 'provider' | 'api' | 'id'>) {
-  if (model.provider === 'openai' && model.api === 'openai-responses' && openaiWebSearchModels.has(model.id)) {
+  if ((model.provider === 'openai' || model.provider === 'openai-api') && model.api === 'openai-responses' && openaiWebSearchModels.has(model.id)) {
     return ResponsesSearch;
   }
   // https://api-docs.deepseek.com/guides/web_tools/

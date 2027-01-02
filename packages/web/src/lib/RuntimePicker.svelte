@@ -17,7 +17,7 @@
     { id: 'off', name: 'Off in this chat' }
   ];
   let {
-    agent, models, activeModel, model, thinkingLevel, disabled, chatGPT,
+    agent, models, activeModel, model, thinkingLevel, disabled,
     location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change: save, onopen, addModels
   }: {
     agent?: AgentInfo;
@@ -26,7 +26,6 @@
     model: string;
     thinkingLevel: ThinkingLevel | null;
     disabled: boolean;
-    chatGPT: boolean;
     location?: WorkspaceChoice;
     locations: Choice[];
     workspaceUnavailable: boolean;
@@ -57,7 +56,8 @@
   function account({ provider, providerName }: ModelInfo) {
     switch (provider) {
       case 'faux': return 'Without a model';
-      case 'openai': return chatGPT ? 'ChatGPT' : 'OpenAI API';
+      case 'openai': return 'ChatGPT';
+      case 'openai-api': return 'OpenAI API';
       case 'anthropic': return 'Claude API';
       case 'google': return 'Gemini API';
       case 'openrouter': return 'OpenRouter';
@@ -286,7 +286,7 @@
       {/if}
     </p>
   {/if}
-  {#if activeModel?.provider === 'openai' && chatGPT}
+  {#if activeModel?.provider === 'openai'}
     <p class="plan-usage">Using ChatGPT plan · <ChatGPTUsage/></p>
   {:else if activeModel?.provider === 'xai'}
     <p class="plan-usage">Grok subscription</p>

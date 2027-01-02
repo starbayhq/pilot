@@ -68,8 +68,8 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   await expect(first.submit(chat.id, 'Stale draft', 'stale', { expectedModel: 'faux/faux-1' })).rejects.toMatchObject({ status: 409 });
   await first.close();
 
-  const next = await open({ dataDir: roots[0], openaiModel: 'gpt-5.5' });
-  expect(next.agent.model).toBe('openai/gpt-5.5');
+  const next = await open({ dataDir: roots[0], apiModels: ['openai-api/gpt-5.5'] });
+  expect(next.agent.model).toBe('openai-api/gpt-5.5');
   expect(next.models.find(model => model.id === chat.model)).toMatchObject({ name: 'Grok 4.7', supportsImages: true });
   vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Test: never-forward');
   await expect(next.submit(chat.id, 'Write the report.', 'one', { expectedModel: model })).rejects.toThrow('OPENAI_CUSTOM_HEADERS');

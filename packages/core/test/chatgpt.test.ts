@@ -87,7 +87,7 @@ it('keeps distinct registrations across restarts and never replaces an account b
 
 it('stages a verified account model and restores its private credentials without network access', async () => {
   runtime = await createRuntime({ dataDir: dir });
-  expect(runtime.chatgpt.status()).toEqual({ enabled: true, connected: false, model: '' });
+  expect(runtime.chatgpt.status()).toEqual({ connected: false, model: '' });
   expect(runtime.models).toHaveLength(1);
   await runtime.chatgpt.login(interaction);
   expect(runtime.chatgpt.status().model).toBe('openai/gpt-6.2-sol');
@@ -290,7 +290,7 @@ describe('age-based account discovery', () => {
       expect((await saved()).credential).toMatchObject({ access: 'test-only-access', pilotModels: [], pilotModelsFetchedAt: now });
       await registry.close();
       registry = modelRegistry({ dataDir: dir });
-      expect(registry.chatgpt.status()).toEqual({ enabled: true, connected: true, model: '' });
+      expect(registry.chatgpt.status()).toEqual({ connected: true, model: '' });
     }
     now += ttl;
     transport.mockResolvedValueOnce(Response.json({ models: [listed('gpt-5.5')] }));
@@ -366,17 +366,17 @@ describe('age-based account discovery', () => {
   });
 });
 
-it('isolates explicit API keys from a stored OAuth grant and checks credential-file permissions', async () => {
+it('keeps the ChatGPT account and an OpenAI key apart and checks credential-file permissions', async () => {
   const account = modelRegistry({ dataDir: dir });
   await account.chatgpt.login(interaction);
   await account.close();
   vi.stubEnv('OPENAI_API_KEY', 'explicit-test-only');
-  const keyed = modelRegistry({ dataDir: dir, openaiModel: 'gpt-4.1-mini' });
-  expect(keyed.chatgpt.status()).toEqual({ enabled: false, connected: false, model: '' });
-  expect((await keyed.models.getAuth('openai'))?.auth.apiKey).toBe('explicit-test-only');
-  await expect(keyed.chatgpt.login(interaction)).rejects.toThrow();
-  await expect(keyed.chatgpt.logout()).rejects.toThrow();
-  await keyed.close();
+  const both = modelRegistry({ dataDir: dir });
+  await both.connections.load(['openai-api/gpt-4.1-mini']);
+  expect(both.chatgpt.status().connected).toBe(true);
+  expect((await both.models.getAuth('openai-api'))?.auth.apiKey).toBe('explicit-test-only');
+  expect((await both.models.getAuth('openai'))?.auth.apiKey).not.toBe('explicit-test-only');
+  await both.close();
   await chmod(join(dir, 'chatgpt-auth.json'), 0o644);
   await expect(createRuntime({ dataDir: dir })).rejects.toThrow(/private regular file/);
   await chmod(join(dir, 'chatgpt-auth.json'), 0o600);

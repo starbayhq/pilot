@@ -4,7 +4,6 @@ import { ChatGPTStore, PilotCredentials, type PlanModel } from './credentials.ts
 import { clampThinkingLevel, createModels, getSupportedThinkingLevels, type Provider } from '@earendil-works/pi-ai/models';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
-import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
 import { ApiConnections, modelBilling, readGoUsage, reservedProvider } from './api-models.ts';
@@ -90,18 +89,14 @@ export interface ModelRegistryOptions {
   dataDir: string;
   apiModels?: readonly string[];
   modelProviders?: readonly HostProvider[];
-  openaiModel?: string;
-  deepseekModel?: string;
   hostedSearchEnabled?: FeatureSwitch;
   mockResponse?: FauxResponseFactory;
 }
 
 export function modelRegistry(options: ModelRegistryOptions) {
-  const { dataDir, openaiModel, deepseekModel, hostedSearchEnabled, mockResponse = echo } = options;
+  const { dataDir, hostedSearchEnabled, mockResponse = echo } = options;
   const extensions = new Map<string, HostProvider>();
-  // Explicit API-key mode uses its own Pi credential context. A stored ChatGPT grant
-  // takes precedence over ambient keys in Pi, so only OAuth mode opens that store.
-  const credentials = openaiModel ? undefined : new ChatGPTStore(dataDir);
+  const credentials = new ChatGPTStore(dataDir);
   const store = new PilotCredentials(dataDir, credentials);
   const models = createModels({ credentials: store, identity: clientIdentity });
   // Keep Local echo at reading speed. Scripted responses still yield to the event loop between chunks.
@@ -117,7 +112,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
   const provider = openaiProvider();
   const supported = new Map(provider.getModels().map(model => [model.id, model]));
   const lifetime = new AbortController();
-  const connections = new ApiConnections(dataDir, models, lifetime.signal);
+  const connections = new ApiConnections(dataDir, models, lifetime.signal, hostedSearchEnabled ? withHostedSearch : undefined);
   let loginAbort: AbortController | undefined;
   let catalogAbort: AbortController | undefined;
   let lastFailure: number | undefined;
@@ -135,8 +130,8 @@ export function modelRegistry(options: ModelRegistryOptions) {
   }
 
   function accountCatalog() {
-    const cached = credentials?.catalog;
-    if (!credentials || !cached || catalogAbort || loginAbort || lifetime.signal.aborted) return cached;
+    const cached = credentials.catalog;
+    if (!cached || catalogAbort || loginAbort || lifetime.signal.aborted) return cached;
     const now = Date.now();
     if (recent(credentials.catalogFetchedAt, now, catalogMaxAgeMs) || recent(lastFailure, now, catalogRetryMs)) return cached;
     const attempt = catalogAbort = new AbortController();
@@ -166,48 +161,41 @@ export function modelRegistry(options: ModelRegistryOptions) {
     }
     return [{ ...model, name: plan.name, thinkingLevelMap }];
   });
-  if (openaiModel) {
-    connections.builtin(hostedSearchEnabled ? withHostedSearch(provider) : provider, openaiModel);
-  } else if (credentials) {
-    const oauth = provider.auth.oauth!;
-    const auth: typeof provider.auth = { oauth: {
-      ...oauth,
-      async login(interaction, options) {
-        let issued: string | undefined;
-        const loginOptions = { ...options, onOpenAIClientId(id: string) { issued = id; } };
-        const grant = await oauth.login(interaction, loginOptions).catch(async error => {
-          if (issued && error instanceof Error && /\binvalid_grant\b/.test(error.message) &&
-              !credentials.registrations.some(entry => entry.clientId === issued)) {
-            await credentials.remember({ clientId: issued }, interaction.signal);
-          }
-          throw error;
-        });
-        try {
-          const identity = await verifyChatGPT(grant, interaction.signal);
-          await credentials.remember(identity, interaction.signal);
-          const { nonce: _, ...credential } = grant;
-          const catalog = await discoverModels(credential.access, supported, interaction.signal);
-          interaction.signal.throwIfAborted();
-          if (!catalog.pilotModels.length) throw new NoEligibleModels('No ChatGPT models available to this account match the installed Pi catalog.');
-          return { ...credential, ...catalog };
-        } catch (error) {
-          // The login itself may be cancelled, but the newly issued grant still needs closing.
-          await revokeChatGPT(grant, lifetime.signal);
-          throw error;
+  const oauth = provider.auth.oauth!;
+  const auth: typeof provider.auth = { oauth: {
+    ...oauth,
+    async login(interaction, options) {
+      let issued: string | undefined;
+      const loginOptions = { ...options, onOpenAIClientId(id: string) { issued = id; } };
+      const grant = await oauth.login(interaction, loginOptions).catch(async error => {
+        if (issued && error instanceof Error && /\binvalid_grant\b/.test(error.message) &&
+            !credentials.registrations.some(entry => entry.clientId === issued)) {
+          await credentials.remember({ clientId: issued }, interaction.signal);
         }
-      },
-      async refresh(credential, signal) {
-        const refreshed = await oauth.refresh(credential, signal);
-        return { ...credential, ...refreshed };
+        throw error;
+      });
+      try {
+        const identity = await verifyChatGPT(grant, interaction.signal);
+        await credentials.remember(identity, interaction.signal);
+        const { nonce: _, ...credential } = grant;
+        const catalog = await discoverModels(credential.access, supported, interaction.signal);
+        interaction.signal.throwIfAborted();
+        if (!catalog.pilotModels.length) throw new NoEligibleModels('No ChatGPT models available to this account match the installed Pi catalog.');
+        return { ...credential, ...catalog };
+      } catch (error) {
+        // The login itself may be cancelled, but the newly issued grant still needs closing.
+        await revokeChatGPT(grant, lifetime.signal);
+        throw error;
       }
-    } };
-    const selectedOpenAI = { ...provider, auth, getModels: selected, getAllModels: selected };
-    models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedOpenAI) : selectedOpenAI);
-  }
+    },
+    async refresh(credential, signal) {
+      const refreshed = await oauth.refresh(credential, signal);
+      return { ...credential, ...refreshed };
+    }
+  } };
+  const selectedOpenAI = { ...provider, auth, getModels: selected, getAllModels: selected };
+  models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedOpenAI) : selectedOpenAI);
 
-  const deepseek = deepseekProvider();
-  const deepseekModels = new Map(deepseek.getModels().map(model => [model.id, model]));
-  connections.builtin(hostedSearchEnabled ? withHostedSearch(deepseek) : deepseek, deepseekModel);
   /** Put these in place of the ones that an add-on supplied before. */
   function setProviders(next: readonly HostProvider[], before: readonly HostProvider[] = []) {
     for (const { provider: { id } } of before) {
@@ -270,6 +258,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
       case 'openrouter': return 'OpenRouter · ' + model.name;
       case 'fireworks': return 'Fireworks · ' + model.name;
       case 'opencode-go': return 'OpenCode Go · ' + model.name;
+      case 'openai-api': return 'OpenAI API · ' + model.name;
       default: return model.name;
     }
   }
@@ -306,12 +295,11 @@ export function modelRegistry(options: ModelRegistryOptions) {
     status() {
       const plans = accountCatalog();
       return {
-        enabled: !!credentials, connected: !!plans, model: accountModel(plans),
-        profiles: credentials?.profiles(), revoked: credentials?.revoked
+        connected: !!plans, model: accountModel(plans),
+        profiles: credentials.profiles(), revoked: credentials.revoked
       };
     },
     async login(interaction: AuthInteraction, profile?: number | null) {
-      if (!credentials) throw new Error('ChatGPT sign-in is disabled while an API-key model is configured.');
       if (credentials.disconnecting) throw new Error('ChatGPT disconnect is in progress.');
       if (loginAbort) throw new Error('Another ChatGPT sign-in is in progress.');
       if (process.env.PI_OAUTH_CALLBACK_HOST && process.env.PI_OAUTH_CALLBACK_HOST !== '127.0.0.1') {
@@ -331,11 +319,10 @@ export function modelRegistry(options: ModelRegistryOptions) {
     },
     async forget(profile: number) {
       lifetime.signal.throwIfAborted();
-      if (!credentials || credentials.disconnecting || loginAbort) return false;
+      if (credentials.disconnecting || loginAbort) return false;
       return credentials.forget(profile);
     },
     async logout() {
-      if (!credentials) throw new Error('ChatGPT is disabled while an API-key model is configured.');
       lifetime.signal.throwIfAborted();
       loginAbort?.abort();
       cancelCatalogRefresh();
@@ -371,7 +358,6 @@ export function modelRegistry(options: ModelRegistryOptions) {
   }
   // Saved conversations can still reference a model after its credential is removed.
   function recordedModel(provider: string, id: string) {
-    if (provider === 'deepseek') return deepseekModels.get(id);
     if (provider === 'xai') return grokModels.find(model => model.id === id);
     return provider === 'openai' ? supported.get(id) : models.getModel(provider, id);
   }
@@ -380,8 +366,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
     const registered = models.getModels();
     return store.grokConnected ? registered : [...registered, ...grokModels];
   }
-  const preferred = [...(openaiModel ? ['openai'] : []), ...(deepseekModel ? ['deepseek'] : []),
-    ...(options.apiModels ?? []).map(id => id.split('/', 1)[0])];
+  const preferred = (options.apiModels ?? []).map(id => id.split('/', 1)[0]);
   function firstModel(ids: Iterable<string>) {
     for (const id of ids) {
       // Telegram and routines also start on the default, so an interactive plan stays an explicit choice.

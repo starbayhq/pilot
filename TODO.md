@@ -34,7 +34,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Ask a model again when it falls silent in the middle of an answer.** Pilot waits for 90 seconds instead of five minutes.
 
-- [ ] **Add an OpenAI API key in Settings.** It still needs `openai_model` in the configuration file.
+- [x] **Use OpenAI with an API key from Settings,** also while ChatGPT is connected, and any number of DeepSeek models. Neither needs the configuration file any more.
+
+- [x] **Let models think.** Without a chosen level, Pilot turned thinking off in DeepSeek, Kimi, MiniMax and Claude. They now start at **Medium**, or the next level up that they have.
 
 - [x] **Find a model by typing.** The list in Runtime has a search and is grouped by provider. `/model` opens it. [Guide](docs/using-pilot.md#models)
 

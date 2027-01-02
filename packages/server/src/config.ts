@@ -34,8 +34,6 @@ const settings = compile(obj({
     worker_max_turns: opt(int({ minimum: 1, maximum: 500 })),
     worker_timeout_ms: timeout,
     run_timeout_ms: timeout,
-    openai_model: opt(pathString),
-    deepseek_model: opt(pathString),
     api_models: opt(arr(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 }), { uniqueItems: true }))
   })),
   agent: opt(obj({ instructions: opt(pathString), model: opt(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 })) })),
@@ -166,8 +164,6 @@ export async function loadConfig(file?: string | ConfigFile) {
     workerMaxTurns: parsed.runtime?.worker_max_turns,
     workerTimeoutMs: parsed.runtime?.worker_timeout_ms,
     runTimeoutMs: parsed.runtime?.run_timeout_ms,
-    openaiModel: parsed.runtime?.openai_model?.trim(),
-    deepseekModel: parsed.runtime?.deepseek_model?.trim(),
     apiModels: parsed.runtime?.api_models
   };
 }

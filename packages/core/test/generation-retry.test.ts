@@ -73,7 +73,7 @@ afterEach(async () => {
 
 it('fails at once when the provider asks for a longer wait than Pilot allows', async () => {
   reply = res => fail(res, 429, { 'retry-after': '61' });
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'], hostedSearchEnabled: true });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Try once', 'one');
   expect((await settled(runtime, id, 4000)).failureReason).toBe('rate_limit');
@@ -91,7 +91,7 @@ it('survives a provider outage of a minute after a tool round, running the tool 
     if (Date.now() < requests[1].at + 60_000) return fail(res, 503);
     answer(res);
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', extensions: [defineExtension({ name: 'test.tools', tools: [tool] })] });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'], extensions: [defineExtension({ name: 'test.tools', tools: [tool] })] });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Use the local tool', 'one-input');
   const chat = await settled(runtime, id, 4000);
@@ -104,7 +104,7 @@ it('survives a provider outage of a minute after a tool round, running the tool 
 it('waits as long as Retry-After asks', async () => {
   using _retries = skipRetryWaits();
   reply = (res, n) => n === 1 ? fail(res, 429, { 'retry-after': '42' }) : answer(res);
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'] });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Later', 'one');
   expect((await settled(runtime, id)).status).toBe('idle');
@@ -117,7 +117,7 @@ it('keeps a retry delay across restart and isolates it from other chats', async 
   using _now = vi.spyOn(Date, 'now').mockImplementation(clock.now);
   using _timers = vi.spyOn(schedule, 'wallClockTimer').mockImplementation(clock.setTimer);
   reply = (res, n) => n > 2 ? answer(res) : fail(res, 503, { 'Retry-After': n === 1 ? '3' : 'invalid' });
-  const options = { dataDir, openaiModel: 'gpt-5.1' };
+  const options = { dataDir, apiModels: ['openai-api/gpt-5.1'] };
   runtime = await createRuntime(options);
   const a = await runtime.create();
   await runtime.submit(a.id, 'Later', 'one');
@@ -144,7 +144,7 @@ it('titles only the first and fifth successful exchanges, without tools or dupli
     answer(res, false, n === 2 ? 'KEEP' : n === 7 ? 'Garden planting schedule' : 'April planting advice');
     if (n === 2) kept.resolve();
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-6.3-astra', hostedSearchEnabled: true });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-6.3-astra'], hostedSearchEnabled: true });
   const { id } = await runtime.create({ title: 'Hello', autoTitle: true });
   for (let turn = 1; turn <= 6; turn++) {
     const prompt = 'Planting question ' + turn;
@@ -178,7 +178,7 @@ async function titleAnotherChat() {
 it('protects even an identical manual rename while a title request is in flight', async () => {
   const titleRequest = Promise.withResolvers<ServerResponse>();
   reply = (res, n) => { if (n === 2) titleRequest.resolve(res); else answer(res); };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'] });
   const { id } = await runtime.create({ title: 'Keep this title', autoTitle: true });
   await runtime.submit(id, 'Plan a garden', 'first');
   const pending = await titleRequest.promise;
@@ -197,7 +197,7 @@ it('protects even an identical manual rename while a title request is in flight'
 it.each(['before output', 'after text', 'after a search'])('handles a provider disconnect %s', async stage => {
   const early = stage === 'before output', hosted = stage === 'after a search';
   using _retries = early ? skipRetryWaits() : undefined;
-  const options: RuntimeOptions = { dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: hosted, agent: { instructions: '' } };
+  const options: RuntimeOptions = { dataDir, apiModels: ['openai-api/gpt-5.1'], hostedSearchEnabled: hosted, agent: { instructions: '' } };
   let first: ServerResponse;
   reply = (res, attempt) => {
     if (attempt > 1) return answer(res);
@@ -243,7 +243,7 @@ it('publishes the first text early, throttles later text and resumes after Stop'
     stream = res;
     res.write(frames(added, { ...text, delta: '' }, text));
   };
-  const options = { dataDir, openaiModel: 'gpt-5.1' };
+  const options = { dataDir, apiModels: ['openai-api/gpt-5.1'] };
   runtime = await createRuntime(options);
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
@@ -273,7 +273,7 @@ it('publishes the first text early, throttles later text and resumes after Stop'
 it('ends its retries when the stream repeatedly ends after empty framing', async () => {
   using _retries = skipRetryWaits();
   reply = res => res.end(frames({ type: 'response.created', response: { id: 'resp_1' } }, added));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'] });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
   const failed = await settled(runtime, id, 4000);
@@ -301,7 +301,7 @@ it('retries unfinished local arguments and the next empty generation, executing 
     if (attempt === 3) return res.destroy();
     answer(res);
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', extensions: [extension],
+  runtime = await createRuntime({ dataDir, apiModels: ['openai-api/gpt-5.1'], extensions: [extension],
     agent: { instructions: '' } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Use the local tool', 'one-input');
@@ -319,7 +319,7 @@ it('retries unfinished local arguments and the next empty generation, executing 
 it('resumes a disconnected draft once after a restart and model switch, keeping completed work', async () => {
   const execute = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'Report queued. Receipt Q-372.' }] }));
   const tool = defineTool({ name: 'queue_report', description: 'Start a report', parameters: obj({}), execute });
-  const options = { dataDir, openaiModel: 'gpt-5.1', deepseekModel: 'deepseek-flash', hostedSearchEnabled: true,
+  const options = { dataDir, apiModels: ['openai-api/gpt-5.1', 'deepseek/deepseek-flash'], hostedSearchEnabled: true,
     agent: { instructions: '' }, extensions: [defineExtension({ name: 'test.reports', tools: [tool] })] };
   const call = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: tool.name, arguments: '{}' };
   const draft = 'Opening section\n' + 'Verified dispatch row.\n'.repeat(800) + 'Next check row 843';

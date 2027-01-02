@@ -40,19 +40,15 @@ afterEach(() => {
   closeSandbox.mockClear();
   vi.unstubAllEnvs();
   vi.doUnmock('@earendil-works/pi-ai/api/openai-responses');
-  vi.doUnmock('@earendil-works/pi-ai/api/openai-completions');
   vi.resetModules();
 });
 
 it.each([
-  { models: { openaiModel: 'gpt-5.5', deepseekModel: 'deepseek-flash' }, connected: false, expected: [1, 1] },
-  { models: {}, connected: 'Grok', expected: [1, 0] },
-  { models: {}, connected: false, expected: [0, 0], terminal: true }
-])('reports readiness and preloads only configured transports after listening ($models, connected=$connected)', async ({ models, connected, expected, terminal }) => {
+  { connected: 'Grok', expected: 1 },
+  { connected: false, expected: 0, terminal: true }
+])('reports readiness and preloads the transport of a subscription after listening (connected=$connected)', async ({ connected, expected, terminal }) => {
   const responses = vi.fn(() => ({}));
-  const completions = vi.fn(() => ({}));
   vi.doMock('@earendil-works/pi-ai/api/openai-responses', responses);
-  vi.doMock('@earendil-works/pi-ai/api/openai-completions', completions);
   vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
   vi.spyOn(process, 'umask').mockReturnValue(0o077);
   const ready = Promise.withResolvers<void>();
@@ -64,7 +60,7 @@ it.each([
   const probe = Object.assign(new EventEmitter(), { listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {} });
   createServer.mockReturnValueOnce(probe).mockReturnValue(server);
   loadConfig.mockResolvedValue({
-    ...models, ...address, dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
+    ...address, dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
   });
   createRuntime.mockImplementation(async (_options, load) => {
     await load();
@@ -79,7 +75,7 @@ it.each([
   const running = start();
   await starting.promise;
   try {
-    expect([responses.mock.calls.length, completions.mock.calls.length]).toEqual([0, 0]);
+    expect(responses).not.toHaveBeenCalled();
     server.emit('listening');
     await ready.promise;
     if (terminal) {
@@ -89,7 +85,7 @@ it.each([
       ]);
     } else expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'ready', version: pilot.version });
     await vi.dynamicImportSettled();
-    expect([responses.mock.calls.length, completions.mock.calls.length]).toEqual(expected);
+    expect(responses).toHaveBeenCalledTimes(expected);
   } finally {
     server.emit('close');
     await closed.promise;

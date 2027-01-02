@@ -140,7 +140,7 @@ Use your own account on a private, single-user Pilot server. Anyone with workspa
 2. Follow the link to sign in to xAI. Enter the displayed code if asked and review the request. If the code expires or you decline, choose **Try again** in Pilot for a new code.
 3. When Pilot shows **Connected**, choose **Done**. Click the model name in the composer and select a Grok model in **Runtime**. If you have no ChatGPT connection and no API model in `config.toml` that Pilot can use by default, [new chats start with Grok](#api-models). Otherwise your default stays the same. Existing chats and drafts keep their model.
 
-You can keep ChatGPT connected or use a configured OpenAI API model alongside Grok. Leave `OPENAI_CUSTOM_HEADERS` unset. Pilot never falls back to `XAI_API_KEY`. Keep `xai/` models out of `runtime.api_models`.
+You can keep ChatGPT or an API key connected alongside Grok. Leave `OPENAI_CUSTOM_HEADERS` unset. Pilot never falls back to `XAI_API_KEY`. Keep `xai/` models out of `runtime.api_models`.
 
 Pi handles device sign-in and token refresh. Pilot saves the tokens in `grok-auth.json` in the host’s data directory. Keep that file and [backups](backup.md#what-the-archive-holds) private.
 
@@ -244,8 +244,10 @@ api_models = [
 | Provider | Server environment | Model ID |
 | --- | --- | --- |
 | [Anthropic API](https://platform.claude.com/docs/en/manage-claude/authentication) | `ANTHROPIC_API_KEY` | Prefix a Claude API model ID with `anthropic/`. Use a Console API key. |
+| [DeepSeek](https://api-docs.deepseek.com/) | `DEEPSEEK_API_KEY` | Prefix a model ID with `deepseek/`, as in `deepseek/deepseek-flash`. |
 | [Fireworks](https://docs.fireworks.ai/nexus/apis-and-sdks) | `FIREWORKS_API_KEY` | Use `fireworks/auto` for Nexus Auto or prefix the full Pi ID with `fireworks/`. |
 | [Gemini API](https://aistudio.google.com/docs/api-key) | `GEMINI_API_KEY` | Prefix a chat model ID with `google/`. [Deep Research](https://aistudio.google.com/docs/deep-research) needs a different API. |
+| [OpenAI API](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` | Prefix a model ID with `openai-api/`. IDs with `openai/` belong to the ChatGPT sign-in. |
 | [OpenCode Go](https://opencode.ai/docs/console/harnesses/pi/) | `OPENCODE_API_KEY` | Use a personal Console key on a paid Go plan and prefix the model ID with `opencode-go/`. |
 | [OpenRouter](https://openrouter.ai/docs/quickstart) | `OPENROUTER_API_KEY` | Prefix the complete model slug with `openrouter/`, including its publisher. |
 
@@ -257,11 +259,11 @@ Pilot uses a Gemini API key. Google limits [direct AI Ultra sign-in](https://ais
 
 Follow the [Gemini API terms](https://aistudio.google.com/docs/terms) for adult professional or business use in supported regions. Serving users in the EEA, Switzerland or the UK requires paid services. Keep sensitive, personal and confidential data out of unpaid requests.
 
-For API-key access with OpenAI Platform billing, set `runtime.openai_model` to its Pi AI catalog ID and restart. Supply `OPENAI_API_KEY` on the host or enter a key in **Settings → Providers**. The browser lists the configured model in place of ChatGPT models. While `runtime.openai_model` is set, ChatGPT sign-in is unavailable and a saved connection goes unused. Keep secrets out of instruction files and TOML.
+An OpenAI API key bills your [OpenAI Platform](https://platform.openai.com/) account, separately from a ChatGPT plan. Both can be connected at the same time, and the model menu lists them as **OpenAI API** and **ChatGPT**.
 
-To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and restart. Supply `DEEPSEEK_API_KEY` on the host or enter a key in **Settings → Providers**. Then select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
+`deepseek-flash` and most of OpenAI’s models search the web with their provider’s own tool. Other models use Pilot’s web search. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [your own model servers](#your-own-model-server) and other [add-ons with models](#models-from-an-add-on). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [your own model servers](#your-own-model-server) and other [add-ons with models](#models-from-an-add-on). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
 
 ### Your own model server
 

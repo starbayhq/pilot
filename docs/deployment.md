@@ -38,7 +38,7 @@ sudo systemctl daemon-reload
 
 The `--base=/ai/` option sets the path for both the browser build and server routes. Keep `server.origin` in `/etc/pilot/config.toml` as `https://home.example.com` for the browser's Origin header and passkey verification. If you choose another hostname, update the DNS, Caddy site address, and `server.origin`. If you choose another path, update the Caddy matcher and the build flag. Path segments can contain letters, digits, underscores and hyphens, as in `/tools/ai/`.
 
-For API-key models, set the model in `/etc/pilot/config.toml` and put the matching environment variable in `/etc/pilot/environment`, owned by root with mode `0600`. The unit loads that file at startup. To connect ChatGPT from the browser, leave `runtime.openai_model` unset. [Model and ChatGPT configuration](server.md#configuration)
+Add a model once Pilot runs, in **Settings → Providers**. To keep an API key out of Pilot’s data, put its environment variable in `/etc/pilot/environment`, owned by root with mode `0600`. The unit loads that file at startup. [Providers](server.md#configuration)
 
 ## Enable HTTPS and sign in
 

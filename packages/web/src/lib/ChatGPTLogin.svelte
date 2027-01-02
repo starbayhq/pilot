@@ -1,6 +1,5 @@
 <script lang="ts" module>
   export interface ProviderStatus {
-    enabled: boolean;
     connected: boolean;
     revoked?: boolean;
     profiles?: { id: number; email?: string }[];
@@ -117,9 +116,7 @@
     <h2 id="provider-title">ChatGPT connection</h2>
     <button class="dismiss" aria-label="Close connection dialog" disabled={request.busy} onclick={dismiss}>×</button>
   </div>
-  {#if !status.enabled}
-    <p>This server uses an OpenAI model configured by its operator.</p>
-  {:else if status.connected}
+  {#if status.connected}
     <p role="status">
       <strong>{active ? 'Connection ' + active.id + ' is active' : 'Connected'}</strong>
       {#if active?.email}<span class="email">{active.email}</span>{/if}

@@ -54,7 +54,7 @@ export function createCacheRebilledEstimate(
         readRate = calculateCost(model, cached).cacheRead / prompt;
         // Pi scales all OpenAI prices together after calculateCost. Infer that scale
         // from the recorded charge, assuming the catalog has not changed since then.
-        if (message.provider === 'openai') {
+        if (message.api === 'openai-responses') {
           const list = calculateCost(model, { ...message.usage, cost: cached.cost });
           const listPaid = list.input + list.cacheWrite;
           if (listPaid > 0) readRate *= (cost.input + cost.cacheWrite) / listPaid;

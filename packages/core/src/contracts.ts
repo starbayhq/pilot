@@ -221,7 +221,6 @@ export interface ModelConnection {
   source: 'none' | 'environment' | 'saved' | '1password' | 'addon';
   hostSource?: 'environment' | '1password';
   editable: boolean;
-  single?: boolean;
   overridden?: boolean;
   problem?: string;
   mayRequireApproval?: boolean;

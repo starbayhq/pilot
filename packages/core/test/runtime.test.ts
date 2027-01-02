@@ -72,7 +72,7 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   const sent = () => send.mock.calls.map(([{ messageId, text }]) => [messageId, text]);
   const task = Promise.withResolvers<void>();
   const { options: workspaces, local } = switchingFixture();
-  const options = { ...workspaces, agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro',
+  const options = { ...workspaces, agent: { model: 'faux/faux-1', instructions: '' }, apiModels: ['deepseek/deepseek-v4-pro'],
     directMessenger: { name: 'Telegram', destination: 'telegram:dm:123:321', send }, mockResponse: async (ctx: TranscriptContext) => {
     const text = inputText(lastMessage(ctx));
     if (text === 'Long task') await task.promise;
@@ -884,7 +884,7 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   const directMessenger = { name: 'Telegram', destination: 'test' as string | undefined, send };
   vi.stubEnv('DEEPSEEK_API_KEY', 'local-test');
   onTestFinished(() => { vi.unstubAllEnvs(); });
-  const runtime = await open({ agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro', directMessenger, mockResponse(context) {
+  const runtime = await open({ agent: { model: 'faux/faux-1', instructions: '' }, apiModels: ['deepseek/deepseek-v4-pro'], directMessenger, mockResponse(context) {
     received.push(withoutRequestTime(context.messages.findLast(message => message.role === 'user')!));
     return fauxAssistantMessage('A cat.');
   } });

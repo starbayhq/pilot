@@ -390,7 +390,7 @@
         <RuntimePicker bind:this={runtimePicker} {agent} models={catalog} {activeModel} {model} {thinkingLevel} disabled={controlsDisabled}
           onopen={() => void runtime.refreshCatalog().catch(report)} addModels={() => openPanel('providers')}
           location={workspaceChoice === 'none' && !runtime.managed ? undefined : workspaceChoice} {locations} workspaceUnavailable={!!unavailableReason}
-          {project} {selected} {yolo} {offline} {offlineByDefault} keepWebAccess={workspace.keepWebAccess} {change} chatGPT={provider.connected}/>
+          {project} {selected} {yolo} {offline} {offlineByDefault} keepWebAccess={workspace.keepWebAccess} {change}/>
         {#if !selected}{@render workspacePicker()}{/if}
         <div class="extension-actions">{@render children()}</div>
         <div class="send-controls">
@@ -428,7 +428,7 @@
   </div>
   {#if !selected && model === 'faux/faux-1'}
     <p class="echo-hint">Local echo repeats your message for testing.
-      {#if provider.enabled && !provider.connected}<button type="button" onclick={openProvider}>Connect ChatGPT</button>{/if}
+      {#if !provider.connected}<button type="button" onclick={openProvider}>Connect ChatGPT</button>{/if}
     </p>
   {/if}
 </div></footer>

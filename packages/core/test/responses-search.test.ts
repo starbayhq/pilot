@@ -105,8 +105,9 @@ it.each([
 ])('uses supported tools for API-key requests with $id', async ({ id, reasoning, supportsSearch }) => {
   await registry.close();
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-only');
-  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir, openaiModel: id });
-  const model = registry.models.getModel('openai', id)!;
+  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir });
+  await registry.connections.load(['openai-api/' + id]);
+  const model = registry.models.getModel('openai-api', id)!;
   const request = vi.fn();
   const result = await registry.models.completeSimple(model, context, { onPayload: hostedSearchPayload, reasoning, maxTokens: 128, fetch: transport([
     { type: 'response.completed', response: { status: 'completed', output: [] } }
@@ -122,8 +123,9 @@ it('filters every batch of Astra’s incremental tools and omits empty declarati
   await registry.close();
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-only');
   const id = 'gpt-6.3-astra';
-  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir, openaiModel: id });
-  const model = registry.models.getModel('openai', id)!;
+  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir });
+  await registry.connections.load(['openai-api/' + id]);
+  const model = registry.models.getModel('openai-api', id)!;
   const request = vi.fn();
   await registry.models.completeSimple(model, { messages: [
     ...context.messages, { role: 'system', content: '', timestamp: 2, toolsAdded: [localTools[1]] }

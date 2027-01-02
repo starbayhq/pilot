@@ -117,10 +117,9 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     await listening;
     messengers.start(runtime, app.uploads);
     if (installedHome) void removeOldVersions(installedHome, build.version).catch(error => console.error(JSON.stringify({ event: 'old_versions_kept', reason: error.code })));
-    if (config.openaiModel || runtime.chatgpt.status().connected || runtime.grok.status().connected) {
+    if (runtime.chatgpt.status().connected || runtime.grok.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }
-    if (config.deepseekModel) void import('@earendil-works/pi-ai/api/openai-completions').catch(() => {});
     const url = config.origin + base;
     const accessTokenFile = passkeys ? undefined : join(data, 'access-token');
     const passkeyCodeFile = passkeys?.grant?.path;

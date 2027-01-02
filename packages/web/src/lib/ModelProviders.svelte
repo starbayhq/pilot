@@ -118,7 +118,7 @@
   }
 
   function toggle(id: string) {
-    models = models.includes(id) ? models.filter(value => value !== id) : selected?.single ? [id] : [...models, id];
+    models = models.includes(id) ? models.filter(value => value !== id) : [...models, id];
   }
 
   async function change(action: 'save' | 'disconnect' | 'reset') {
@@ -207,15 +207,15 @@
           {#if lookup}<p role="status">Loading models…</p>{/if}
           {#if catalog}
             <div class="catalog" role="group" aria-labelledby="models-title">
-              <strong id="models-title">{selected.single ? 'Model' : 'Models'}</strong>
+              <strong id="models-title">Models</strong>
               <input type="search" aria-label="Search models" placeholder="Search models"
                 bind:value={query} oninput={() => limit = 25} onkeydown={e => { if (e.key === 'Enter') e.preventDefault(); }}/>
-              <p role="status">{selected.single ? '' : models.length + ' chosen · '}{matches.length} {matches.length === 1 ? 'model' : 'models'}{catalog.account ? ' for your account' : ''}</p>
+              <p role="status">{models.length} chosen · {matches.length} {matches.length === 1 ? 'model' : 'models'}{catalog.account ? ' for your account' : ''}</p>
               <div class="results">
                 {#each matches.slice(0, limit) as item (item.id)}
                   {const checked = $derived(models.includes(item.id))}
                   <label>
-                    <input type={selected.single ? 'radio' : 'checkbox'} name="model" {checked}
+                    <input type="checkbox" name="model" {checked}
                       disabled={!checked && models.length >= 100} onchange={() => toggle(item.id)}/>
                     <span>
                       <strong>{item.name}</strong>

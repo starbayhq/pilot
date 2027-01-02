@@ -37,8 +37,8 @@
   const handleUnauthorized = getUnauthorizedHandler();
   let grokAction = $state<'connect' | 'manage'>();
   const subscriptions = $derived([
-    ...(provider.enabled ? [{ name: 'ChatGPT', connected: provider.connected, open: openProvider,
-      action: provider.connected ? 'Manage connection' : 'Connect ChatGPT' }] : []),
+    { name: 'ChatGPT', connected: provider.connected, open: openProvider,
+      action: provider.connected ? 'Manage connection' : 'Connect ChatGPT' },
     { name: 'Grok', connected: grokConnected, open: () => grokAction = grokConnected ? 'manage' : 'connect',
       action: grokConnected ? 'Manage Grok' : 'Connect Grok' }
   ]);
