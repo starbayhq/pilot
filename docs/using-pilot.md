@@ -221,7 +221,7 @@ The preview has no storage, cookies, top-level navigation or popups, and its pol
 
 ## Web search
 
-Pilot prefers the model provider’s built-in tools for searching and opening pages. Including a URL in a message does not automatically send it to Jina Reader. Request timestamps ground relative dates without a separate clock call. The `pilot.clock` extension supplies `current_time` for a fresh UTC reading.
+Pilot prefers the model provider’s built-in tools for searching and opening pages. Including a URL in a message does not automatically send it to Jina Reader. Request timestamps ground relative dates without a separate clock call. The model can ask for the time in any timezone with `current_time`.
 
 Web search is on by default. You can turn it off for all chats in [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do). Compatible OpenAI models support hosted search through ChatGPT sign-in or an API key, and DeepSeek Flash supports it through a DeepSeek API key. Select the web search line to see the reported queries or pages in **Tasks**. Source links supplied by the provider stay with the answer when you reopen the conversation. **Copy source links** copies those URLs, one per line. **Copy Markdown** keeps the answer as written.
 

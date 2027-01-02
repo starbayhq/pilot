@@ -203,7 +203,7 @@ The model decides whether to call `read_url`. The default instructions reserve i
 
 The default `pilot.plan` extension lets the model write a plan for longer work, which the chat shows above the message box. It stores the plan with the chat and runs nothing. [Settings → Add-ons](add-ons.md#choose-what-the-model-can-do) turns it off.
 
-The default `pilot.clock` extension supplies current UTC time so Pilot can calculate date windows without relying on model knowledge.
+The default `pilot.clock` extension tells the time in any timezone, so that the model doesn’t have to guess or calculate it.
 
 Exa’s keyless endpoint requires a direct IPv4 connection. IPv6 and proxies can receive HTTP 403. [Exa MCP troubleshooting](https://exa.ai/docs/get-started/exa-mcp#troubleshooting)
 

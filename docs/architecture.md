@@ -716,7 +716,7 @@ After an HTTP 429, new calls to that server fail locally until the wait ends, af
 
 | Extension | Package | Tools and replay policy | Enabled by default | Bundled access |
 | --- | --- | --- | --- | --- |
-| `pilot.clock` | server | `current_time`, replay-safe | Yes | Pilot |
+| `pilot.clock` | server | `current_time` in any timezone, replay-safe | Yes | Pilot |
 | `pilot.delegate` | core | `delegate`, `delegation_status`, `wait_delegate`, `continue_delegate`, `cancel_delegate`; replay-safe control operations | Yes | Top-level chats |
 | `pilot.questions` | core | `ask_user` ends the turn and saves up to three questions. A reply starts one new turn per result ID. | Yes | Interactive clients opting in with `allowQuestions` |
 | `pilot.plan` | core | `update_plan`, replay-safe, saves up to 12 steps in the chat. It needs no approval. | Yes | Top-level chats |
