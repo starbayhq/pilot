@@ -539,6 +539,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       ...(current && !shown.hiddenCharacters && approval?.logbookFolder && { logbookFolder: approval.logbookFolder(request.arguments) }),
       ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
       ...(request.discourse && { discourse: true }),
+      ...(external && approval?.addon && { addon: true }),
       ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
       ...(directory !== undefined && path !== undefined && outsideProject(path, directory) && { outsideProject: true as const }),
       ...(external ? { external } : pin.location && { location: pin.location, workspaceName: workspaceName(pin.location, pin.project) }),
@@ -2144,8 +2145,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (answer && reply.stopReason === 'stop' && !isEmptyReply(reply)) return { answer };
       throw new RuntimeError(503, reply.errorMessage ? modelFailureReasons[modelFailure(reply.errorMessage).reason] : 'The model did not finish its answer. Try again.');
     },
-    /** Decide the request that `task` waits on, only while it sleeps on `park`, the park of the request the user saw. */
-    async approveWorkspace(id: string, task: string, allow: boolean, park: number) {
+    /**
+     * Decide the request that `task` waits on, only while it sleeps on `park`, the park of the request the user saw.
+     * `confirm` throws unless the user has confirmed a request that adds code to Pilot.
+     */
+    async approveWorkspace(id: string, task: string, allow: boolean, park: number, confirm?: () => void) {
       const conv = await find(id);
       const taskId = Number(task) as TaskId;
       if (!/^[1-9][0-9]*$/.test(task) || !Number.isSafeInteger(taskId)) throw new RuntimeError(404, 'Workspace approval not found.');
@@ -2168,6 +2172,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (allow && request.external && !externalApprovals.has(slot.name)) {
             throw new RuntimeError(409, 'This tool is unavailable. Try again when it is connected or deny the request.');
           }
+          if (allow && request.external && externalApprovals.get(slot.name)?.addon) confirm?.();
           // Another waiting card will account for the overlap when it is decided.
           let now = clock.now();
           for (const { taskId: other, details } of tools) {

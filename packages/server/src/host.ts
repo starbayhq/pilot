@@ -73,7 +73,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       resources.defer(addons.close);
       addOns = addons;
       const extensions = [...chatExtensions(modules), ...addons.extensions()];
-      const context = { addonSkills: addons.skills, dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
+      const context = { addons, dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
       async function openLocations() {
         const project = await loadWorkspaceLocations({ ...config, dataDir: data });
         extensions.push(...project.extensions);

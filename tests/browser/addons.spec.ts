@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { openWorkspace } from './actions.ts';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
+import { openSnapshot, openWorkspace, seedChat, send, waitForApproval } from './actions.ts';
 import { launchServer, serverAddress } from './server.ts';
 
 const sample = {
@@ -97,4 +99,78 @@ test('adds add-ons to a running Pilot from the command line and shows their page
     await expect(page.getByText('Keep going until a goal is met')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Press me' })).toHaveCount(0);
   } finally { await server.stop(); }
+});
+
+test('makes an add-on in a chat, shows its files before it runs, and adds its button without a reload', async ({ page }) => {
+  await page.clock.install();
+  const button = (label: string) => `export default {
+  composerActions(element) {
+    const button = element.appendChild(document.createElement('button'));
+    button.textContent = '${label}';
+  }
+};`;
+  const save = (change: object) => fauxToolCall('save_addon', { id: 'star', name: 'Star', description: 'Adds a button below the message.', ...change });
+  const script = [fauxToolCall('read_addon', {}), save({ files: [{ path: 'web.js', text: button('Star') }] })];
+  await withBrowserHost({ withAddons: true, mockResponse: async () => {
+    const call = script.shift();
+    return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
+  } }, async host => {
+    await openWorkspace(page, host);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('/add-on');
+    await message.press('Enter');
+    await expect(message).toHaveValue('Make me an add-on that ');
+    await send(page, 'Make me an add-on that adds a button');
+    const card = page.getByRole('region', { name: 'Workspace approval' });
+    const star = page.getByRole('button', { name: 'Star', exact: true });
+    await expect(card).toContainText('Add the add-on Star?');
+    await expect(card.locator('.request')).toContainText('document.createElement');
+    await expect(star).toHaveCount(0);
+    await waitForApproval(card.getByRole('button', { name: 'Approve' }));
+    await card.getByRole('button', { name: 'Approve' }).click();
+    await expect(star).toBeVisible();
+
+    const api = host.url + 'api/v1/';
+    const [{ version }] = await (await page.request.get(api + 'addons')).json();
+    script.push(save({ base: version, files: [{ path: 'web.js', text: 'export const button = 1;' }] }));
+    await send(page, 'Change it');
+    await expect(card).toContainText('Change the add-on Star?');
+    await waitForApproval(card.getByRole('button', { name: 'Approve' }));
+    await card.getByRole('button', { name: 'Approve' }).click();
+    await expect(page.getByRole('alert')).toContainText('addon.star: web.js has no default export. Tell Pilot');
+    await expect(star).toHaveCount(0);
+  });
+});
+
+test('says what an add-on from a chat can do and shows each of its files', async ({ page }) => {
+  await page.clock.install();
+  await withBrowserHost({}, async host => {
+    const snapshot = await seedChat(page, host, 'Add-ons');
+    const request = { id: 'standup', name: 'Standup', description: 'Collects what you did today.' };
+    const code = Array.from({ length: 40 }, (_, line) => `const line${line} = ${line};`).join('\n');
+    snapshot.status = 'running';
+    snapshot.liveTools = [
+      { ...request, files: [{ path: 'server.mjs', text: code }, { path: 'web.js', text: 'export default {};' }] },
+      { ...request, base: 'a'.repeat(16), files: [{ path: 'web.js', text: '' }] },
+      { ...request, files: [{ path: 'skills/standup/SKILL.md', text: 'Write a standup.\u202e' }] }
+    ].map((args, index) => ({ name: 'save_addon', status: 'sleeping', output: '',
+      approval: { taskId: String(index + 7), park: 1, external: true, addon: true, arguments: JSON.stringify(args, null, 2) } }));
+    await openSnapshot(page, host, snapshot, 'static');
+    const cards = page.getByRole('region', { name: 'Workspace approval' });
+    await expect(cards).toHaveCount(3);
+    const [add, change, skill] = await cards.all();
+    await expect(add).toContainText('Add the add-on Standup?');
+    await expect(add).toContainText('Collects what you did today.');
+    await expect(add).toContainText('It can read your chats, keys and files and act as you, and nothing limits it.');
+    await expect(add).toContainText('More below. Scroll to review the whole request.');
+    await expect(add.locator('.request h3')).toHaveText(['server.mjs', 'web.js']);
+    // Each line has its number.
+    await expect(add.locator('.request pre').first().locator('span')).toHaveCount(40);
+    await expect(change).toContainText('Change the add-on Standup?');
+    await expect(change).toContainText('Files that aren’t shown here stay as they are.');
+    await expect(change.locator('.request h3')).toHaveText('web.js · deleted');
+    await expect(skill).toContainText('It contains instructions for the model and no code of its own.');
+    await expect(skill).toContainText('This request contains hidden or direction-changing characters');
+    expect(await add.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  });
 });

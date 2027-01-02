@@ -18,7 +18,8 @@ const id = str({ format: 'base64url', minLength: 1, maxLength: 4096 });
 const name = boundedText(1, 80, true);
 const enroll = compileRequest(obj({ code: str({ pattern: '^[\\w-]{43}$' }), name }));
 const changeFields = union([
-  obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) }), obj({ mcp: lit(true) }), obj({ workspace: lit(true) }), obj({ providers: lit(true) })
+  obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) }), obj({ mcp: lit(true) }), obj({ workspace: lit(true) }), obj({ providers: lit(true) }),
+  obj({ addons: lit(true) })
 ]);
 const changeRequest = compileRequest(changeFields);
 const encoded = str({ format: 'base64url', minLength: 1 });
@@ -41,7 +42,7 @@ const publicPosts = new Set([
 export const isPublicPasskeyPost = (path: string) => publicPosts.has(path);
 
 type Grant = NonNullable<PasskeyStore['grant']>;
-type Confirmation = 'telegram' | 'mcp' | 'workspace' | 'providers';
+type Confirmation = 'telegram' | 'mcp' | 'workspace' | 'providers' | 'addons';
 type Purpose =
   | { kind: 'sign-in' }
   | { kind: 'enroll'; grant: Grant; name: string }

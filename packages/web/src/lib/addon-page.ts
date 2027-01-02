@@ -45,8 +45,16 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
   };
 }
 
-/** One loader for each add-on with a page part. The address holds its version, so an update is never served from a cache. */
+const loaded = new Map<string, UiExtension>();
+/**
+ * One loader for each add-on with a page part. The address holds its version, so an update is never served from a cache.
+ * The same version gives the same components. A change to one add-on leaves the views of the others alone.
+ */
 export const pageModules = (addons: readonly Addon[]) => Object.fromEntries(addons.filter(addon => addon.web).map(({ id, version }) => {
-  const name = 'addon.' + id;
-  return [name, async () => pageExtension(name, (await import(/* @vite-ignore */ apiPath(`addons/${id}/${version}/web.js`))).default)];
+  const name = 'addon.' + id, address = apiPath(`addons/${id}/${version}/web.js`);
+  return [name, async () => {
+    const page = loaded.get(address) ?? pageExtension(name, (await import(/* @vite-ignore */ address)).default);
+    loaded.set(address, page);
+    return page;
+  }];
 }));

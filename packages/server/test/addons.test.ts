@@ -9,9 +9,10 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
-import { addonState, fetchAddon, installAddon } from '../src/addon-files.ts';
+import { approvalOrIdle, settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
+import { addonDir, addonState, fetchAddon, installAddon } from '../src/addon-files.ts';
 import { runAddonCommand } from '../src/addon-command.ts';
+import { createAddonTools } from '../src/addon-tools.ts';
 import { openAddons } from '../src/addons.ts';
 import { createApp } from '../src/app.ts';
 import type { ExtensionFetch } from '../src/extensions.ts';
@@ -49,7 +50,7 @@ async function host() {
       requests.push([...messages]);
       const next = script.shift() ?? fauxAssistantMessage('Done.');
       return typeof next === 'function' ? next(options?.signal) : next;
-    } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, ...addons.extensions()] }));
+    } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, createAddonTools(data, addons), ...addons.extensions()] }));
     addons.start(runtime.installExtension);
     const close = async () => { addons.close(); await runtime.close(); };
     onTestFinished(close);
@@ -59,6 +60,14 @@ async function host() {
       async ask(text = 'Go on.', chat = id) {
         requests.length = 0;
         await runtime.submit(chat, text, crypto.randomUUID());
+        return this.end(chat);
+      },
+      /** The next request for approval, which has to come. */
+      async asked() {
+        const request = await approvalOrIdle(runtime, id);
+        return request ?? expect.unreachable('Pilot did not ask.');
+      },
+      async end(chat = id) {
         const state = await settled(runtime, chat);
         const last = requests.at(-1)!;
         return { state, tools: getCurrentTools(last).map(tool => tool.name), prompt: getCurrentSystemPrompt(last) ?? '' };
@@ -233,6 +242,100 @@ it('serves the page part only to the signed-in owner, and only while the add-on 
   await command('off', 'page');
   await get('addons');
   expect((await get(address + 'web.js')).status).toBe(404);
+});
+
+const results = (state: { messages: { role: string; text: string }[] }) => state.messages.filter(message => message.role === 'tool').map(message => message.text);
+const greeter = (change: object) => call('save_addon', { id: 'greeter', name: 'Greeter', description: 'Says hello.', ...change });
+
+it('makes an add-on in a chat and changes it, each time after the user has agreed', async () => {
+  const { start, script, data, requests } = await host();
+  const pilot = await start();
+  const files = [{ path: 'server.mjs', text: echo('hello') }, { path: 'skills/greet/SKILL.md', text: 'How to greet' }, { path: 'web.js', text: 'export default {};' }];
+  script.push(call('read_addon', {}), greeter({ files }));
+  await pilot.runtime.submit(pilot.id, 'Make me an add-on that says hello.', 'one');
+  const request = await pilot.asked();
+  // A chat that makes no add-on has only the small tool.
+  expect(requests.map(messages => getCurrentTools(messages).map(tool => tool.name).filter(name => name.endsWith('_addon')))).toEqual([['read_addon'], ['read_addon', 'save_addon']]);
+  expect(request).toMatchObject({ external: true, addon: true });
+  expect(JSON.parse(request.arguments).files).toEqual(files);
+  await expect(access(addonState(data))).rejects.toThrow();
+  await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
+  const [guide, saved] = results((await pilot.end()).state);
+  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\nNone yet\.$/);
+  const [{ version, source }] = await pilot.addons.list();
+  expect(source).toBe('Chat');
+  expect(saved).toContain(`Saved Greeter as version ${version}.`);
+
+  script.push(call('greeter__say', {}), call('read_addon', { id: 'greeter' }), greeter({ base: version, files: [{ path: 'server.mjs', text: echo('hi') }, { path: 'web.js', text: '' }] }));
+  await pilot.runtime.submit(pilot.id, 'Say hi instead.', 'two');
+  const next = await pilot.asked();
+  await pilot.runtime.approveWorkspace(pilot.id, next.taskId, true, next.park);
+  const [, , said, read] = results((await pilot.end()).state);
+  expect(said).toBe('hello');
+  expect(read).toMatch(new RegExp(`^greeter, version ${version}\n\n=== server\\.mjs ===\n`));
+  const [changed] = await pilot.addons.list();
+  expect(await readdir(addonDir(data, 'greeter', changed.version!))).toEqual(['addon.json', 'server.mjs', 'skills']);
+  script.push(call('greeter__say', {}));
+  expect(results((await pilot.ask()).state).at(-1)).toBe('hi');
+});
+
+it('saves nothing when the user says no, and asks only about an add-on that can work', async () => {
+  const { start, script, data, write, command } = await host();
+  await write('greeter', { 'server.mjs': echo('mine') });
+  await command('add', 'greeter');
+  const before = await readFile(addonState(data), 'utf8');
+  const pilot = await start();
+  const [{ version }] = await pilot.addons.list();
+  const web = (text: string, path = 'web.js') => [{ path, text }];
+  const refused: [object, string][] = [
+    [{ files: web('export default {};') }, 'There is an add-on greeter already.'],
+    [{ base: '0'.repeat(16), files: web('export default {};') }, 'There is no version'],
+    [{ base: '../../skills', files: web('export default {};') }, 'Use the version that read_addon shows'],
+    [{ base: version, files: web('export default { a: 1; };') }, 'web.js is not valid JavaScript. Line 1'],
+    [{ base: version, files: web('', 'gone.js') }, 'There is no gone.js to delete'],
+    [{ base: version, files: web('{}', 'addon.json') }, 'Leave out addon.json'],
+    ...['../a.js', '/a.js', 'a//b.js', './a.js', 'a\\b.js', 'node_modules/a.js'].map((path): [object, string] => [{ base: version, files: web('1', path) }, 'Use another path']),
+    [{ id: 'mcp', files: web('export default {};') }, 'reserved'],
+    [{ id: '../x', files: web('export default {};') }, 'addon.json']
+  ];
+  script.push(call('read_addon', { id: 'goal' }), ...refused.map(([change]) => greeter(change)));
+  const { state } = await pilot.ask();
+  const [goal, ...messages] = results(state);
+  expect(goal).toContain('goal comes with Pilot and isn’t added.');
+  expect(messages).toHaveLength(refused.length);
+  for (const [index, [, message]] of refused.entries()) expect(messages[index]).toContain(message);
+
+  script.push(greeter({ base: version, files: web('export default {};') }));
+  await pilot.runtime.submit(pilot.id, 'Add a button.', 'no');
+  const request = await pilot.asked();
+  await pilot.runtime.approveWorkspace(pilot.id, request.taskId, false, request.park);
+  expect(results((await pilot.end()).state).at(-1)).toContain('denied');
+  expect(await readFile(addonState(data), 'utf8')).toBe(before);
+});
+
+it('tells the model why its add-on could not load, and keeps the one before', async () => {
+  const { start, script, write, command } = await host();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  await write('greeter', { 'server.mjs': echo('mine') });
+  await command('add', 'greeter');
+  const pilot = await start();
+  const [{ version }] = await pilot.addons.list();
+  script.push(call('read_addon', {}), greeter({ base: version, files: [{ path: 'server.mjs', text: 'export default { tools: [{ name: "say" }] };' }] }));
+  await pilot.runtime.submit(pilot.id, 'Change it.', 'one');
+  const request = await pilot.asked();
+  await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
+  const told = results((await pilot.end()).state).at(-1)!;
+  expect(told).toMatch(/it could not load: .*description[^]*The previous version still runs\. Correct it and save it with base [0-9a-f]{16}\./);
+  const base = told.match(/base ([0-9a-f]{16})/)![1];
+  expect((await pilot.ask()).tools).toContain('greeter__say');
+  script.push(greeter({ base, files: [{ path: 'server.mjs', text: echo('fixed') }] }));
+  await pilot.runtime.submit(pilot.id, 'Fix it.', 'two');
+  const again = await pilot.asked();
+  await pilot.runtime.approveWorkspace(pilot.id, again.taskId, true, again.park);
+  await pilot.end();
+  script.push(call('greeter__say', {}));
+  expect(results((await pilot.ask()).state).at(-1)).toBe('fixed');
 });
 
 const set = () => call('goal__start', { goal: 'The tests pass', check: 'Run them' });

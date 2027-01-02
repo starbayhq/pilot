@@ -59,6 +59,8 @@ export function toolPurpose(name: string, args?: string, result?: Pick<Step, 'st
       case 'cancel_delegate': return excerpt('Stop task ' + field('id'));
       case 'search_chats': return excerpt((values.archived ? 'Search archived chats for ' : 'Search other chats for ') + field('query'));
       case 'read_skill': return excerpt('Read skill ' + field('name'));
+      case 'read_addon': return field('id') ? excerpt('Read the add-on ' + field('id')) : 'Read the add-on guide';
+      case 'save_addon': return excerpt('Save the add-on ' + field('name'));
       case 'publish_file': return field('path') && excerpt('Publish ' + field('path'));
       default:
         if (!name.startsWith('mcp__')) return '';
@@ -151,7 +153,8 @@ function purpose(call: Step) {
   if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;
   if (call.name.startsWith('mcp__')) return [label, detail, call.status === 'running' && 'running'].filter(Boolean).join(' · ');
   if (call.status === 'running') {
-    if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
+    if (['read', 'workspace_read', 'read_skill', 'read_addon'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
+    if (call.name === 'save_addon' && detail) return detail.replace(/^Save /, 'Saving ') + '…';
     // The model words a command as an instruction, which does not follow on from “Running”.
     return (command(call.name) && detail ? 'Running: ' + detail : 'Running ' + (detail || label)) + '…';
   }
@@ -173,6 +176,7 @@ export function toolIcon(name: string) {
     case 'read':
     case 'workspace_read':
     case 'read_skill':
+    case 'read_addon':
     case 'publish_file': return 'page';
     case 'ls':
     case 'workspace_list': return 'folder';
@@ -181,7 +185,8 @@ export function toolIcon(name: string) {
     case 'search_chats':
     case publicWebSearchTool: return 'search';
     case 'edit':
-    case 'write': return 'pencil';
+    case 'write':
+    case 'save_addon': return 'pencil';
     case 'read_url': return 'external';
   }
 }

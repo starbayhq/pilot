@@ -41,12 +41,16 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     } finally { if (!signal.aborted) { request = undefined; checked = true; } }
   }
   // The workspace doesn't wait for add-ons. Most have no page part, and then this is one small request.
+  let changes = 0, hasAddons = false;
   async function loadAddons() {
+    const change = ++changes;
     try {
       const addons = (await api<Addon[]>('addons')).filter(addon => addon.web);
-      if (!addons.length) return;
+      if (!addons.length && !hasAddons) return;
       const { pageModules } = await import('./addon-page');
       const added = await loadUiExtensions(reserved, { ...modules, ...pageModules(addons) }, disabled);
+      if (change !== changes) return;
+      hasAddons = addons.length > 0;
       registry = added;
     } catch (error) { if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
   }
@@ -72,7 +76,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   }
 
   return {
-    installed, refresh, search, readPreferences,
+    installed, refresh, search, readPreferences, loadAddons,
     get ids() { return ids; },
     get mcpForms() { return mcpForms; },
     get savedDisabled() { return savedDisabled; },

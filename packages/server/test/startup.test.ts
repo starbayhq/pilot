@@ -117,7 +117,7 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
   });
   createServer.mockReturnValueOnce(probe).mockImplementationOnce(() => { throw new Error('listener failed'); });
   const order = ['example.clock', 'addon.goal', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
-    'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
+    'pilot.add-ons', 'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
   loadConfig.mockResolvedValue({
     dataDir: '/tmp/pilot-startup-store', codingRoot: '/project', workspaceRoot: '/files', authMode: 'token',
     enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }], modelProviders: [],

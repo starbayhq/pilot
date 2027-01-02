@@ -473,7 +473,7 @@ export function createApp(options: {
   });
   chat.post('/workspace-approvals/:task', async c => {
     const { allow, park } = await body(c, workspaceDecision);
-    await runtime.approveWorkspace(c.req.param('id'), c.req.param('task'), allow, park);
+    await runtime.approveWorkspace(c.req.param('id'), c.req.param('task'), allow, park, () => confirm?.(c, 'addons'));
     return c.json({ ok: true });
   });
   chat.post('/delegations/:child/cancel', async c => {

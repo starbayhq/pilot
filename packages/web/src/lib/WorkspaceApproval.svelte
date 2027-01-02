@@ -15,7 +15,7 @@
   import type { AccessMode } from './passkey';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
-  import { readArguments, requestedEdit } from './approval-text';
+  import { readArguments, requestedAddon, requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import { describeSchedule } from './routine-schedule';
   import { toolLabel } from './tool-summary';
@@ -42,7 +42,8 @@
   let edit = $derived(name === 'edit' && requestedEdit(text));
   let forum = $derived(approval.discourse && approval.serverUrl?.endsWith('/mcp') && isCitationUrl(approval.serverUrl)
     ? approval.serverUrl.slice(0, -4) : undefined);
-  let fields = $derived(routine ? [] : readArguments(text));
+  let addon = $derived(approval.addon && requestedAddon(text));
+  let fields = $derived(routine ? [] : readArguments(text).filter(field => !addon || !['name', 'description', 'base'].includes(field.name)));
   let box: HTMLDivElement;
   let more = $state(false);
   let actions: HTMLDivElement;
@@ -96,15 +97,17 @@
     decided = key;
     error = '';
     try {
+      const current = () => actions?.isConnected && key === request;
+      async function withPasskey(change: { mcp: true } | { addons: true }) {
+        if ((await api<AccessMode>('access', 'GET', undefined, controlTimeout())).mode !== 'passkey') return current();
+        const { confirmPasskey, passkeyError } = await import('./passkey');
+        return !!await confirmPasskey(change, current).catch(cause => {
+          if (!handleUnauthorized(cause) && current()) error = passkeyError(cause);
+        }) && current();
+      }
+      if (allow && approval.addon && !await withPasskey({ addons: true })) return;
       if (allow && remember === key && logbookFolder) {
-        const current = () => actions?.isConnected && key === request;
-        if ((await api<AccessMode>('access', 'GET', undefined, controlTimeout())).mode === 'passkey') {
-          const { confirmPasskey, passkeyError } = await import('./passkey');
-          if (!await confirmPasskey({ mcp: true }, current).catch(cause => {
-            if (!handleUnauthorized(cause) && current()) error = passkeyError(cause);
-          })) return;
-        }
-        if (!current()) return;
+        if (!await withPasskey({ mcp: true })) return;
         await api('mcp/servers/logbook', 'PATCH', { logbookFolder }, controlTimeout());
         if (!current()) return;
       }
@@ -123,6 +126,7 @@
 <section aria-label="Workspace approval" data-approval>
   <strong>
     {#if routine}{name === 'update_routine' ? 'Save this changed routine' : name === 'pause_routine' ? 'Resume this routine' : 'Schedule this routine'}?
+    {:else if addon}{addon.change ? 'Change' : 'Add'} the add-on {addon.name}?
     {:else if approval.external}Approve {toolLabel(name)}?
     {:else}Approve {name} in {approval.workspaceName ?? 'this workspace'}?{/if}
   </strong>
@@ -137,6 +141,14 @@
         {#if routine.condition}checks the {routine.condition.scope ?? 'system'} service {routine.condition.name} on that schedule and sends this prompt when it starts or stops:
         {:else}sends this prompt on that schedule:{/if}
       {/if}
+    </p>
+  {:else if addon}
+    <p>{addon.description}</p>
+    <p class="note">
+      {#if addon.code}This code becomes part of Pilot. It can read your chats, keys and files and act as you, and nothing limits it. Approve only what you have read or would trust.
+      {:else}It contains instructions for the model and no code of its own.{/if}
+      {#if addon.change}Files that aren’t shown here stay as they are.{/if}
+      YOLO does not cover it.
     </p>
   {:else if approval.external && name === 'read_url'}
     <p class="note">This sends the address to Jina Reader, which opens the page. This chat has used an MCP server or searched your other chats, so check that the address contains no private text.</p>
@@ -168,10 +180,11 @@
     {#if edit}
       <EditReview {edit} pending/>
     {:else}
-      {#each fields as { name, block, text }}
-        {#if block}
+      {#each fields as { name, block, code, text }}
+        {#if addon && code && !text}<h3 class="exact">{name} · deleted</h3>
+        {:else if block}
           <h3 class="exact">{name}</h3>
-          <pre class="exact">{#if name === 'command'}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
+          <pre class="exact">{#if code}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
         {:else}
           {const kind = $derived(forum && /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text)) && /^(topic|category|post)_id$/.exec(name)?.[1])}
           <code class="exact">{name}: {text}{#if kind}<a href={forum + '/' + kind[0] + '/' + text} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {kind} <Icon name="external"/></a>{/if}</code>

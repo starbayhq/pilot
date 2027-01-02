@@ -23,6 +23,14 @@ Chats get a change with their next message, and the page after a reload. **Setti
 
 **Only add code that you have read or whose author you trust.** An add-on can do everything that Pilot can. Its `server.mjs` can read your chats, keys and files, and its `web.js` acts as you. Pilot keeps its own copy of the files, so a later change at the source reaches you only when you add it again.
 
+## Ask Pilot to make one
+
+Say what you want in any chat, for example “Make me an add-on that shows today’s weather beside the chat”. The command `/add-on` starts such a message. Pilot writes the files and shows all of them, and nothing runs until you choose **Approve**. Where you sign in with a passkey, Pilot asks for it too. A later “Make the button smaller” changes the same add-on.
+
+The model can’t see what happens in the page. If a button or a panel looks wrong, tell it what you see.
+
+To turn this off, put `"pilot.add-ons"` in [`extensions.disabled`](server.md#configuration). Add-ons that you have keep working.
+
 ## Make one
 
 Make a folder with an `addon.json` and at least one of the other parts.
@@ -78,7 +86,8 @@ export default ({ dataDir }) => {
 ```
 
 - **Tool names** get the add-on’s ID in front. The model sees `note` as `standup__note`. In tool names, hyphens of the ID become underscores.
-- **`dataDir`** is a private folder for your files.
+- **`execute`** gets the arguments and returns what the model reads. Throw an error to say what went wrong.
+- **`dataDir`** is a private folder for your files. To use a service that needs a key, ask for the key in your panel and keep it there. It must not be in the code.
 - **`offline: true`** says that the add-on sends nothing to another service. Without it, chats with [web access off](using-pilot.md#keep-a-chat-off-the-web) go without the add-on.
 - **`approval`** makes Pilot ask before a tool runs. [Tool options](server.md#custom-tool-extensions)
 - **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it.
@@ -117,7 +126,15 @@ export default {
 };
 ```
 
-`context.request` calls your own `fetch`. The other fields of `context` are those of [UiContext](../packages/web/src/lib/ui-extensions.ts).
+| In `context` | What it is |
+| --- | --- |
+| `request(path, options)` | Calls your own `fetch`. Reach other services from there, because most refuse requests from a page. |
+| `draft`, `setDraft(text)`, `canEditDraft` | The message that the user is writing. |
+| `conversationId` | The open chat, or `null` before its first message. |
+| `model`, `modelInfo`, `thinkingLevel` | What answers in this chat. |
+| `panel`, `showPanel(id)` | The open panel. Yours has the ID `addon.` and then your own ID. `null` closes it. |
+
+[All of them](../packages/web/src/lib/ui-extensions.ts)
 
 To put something in another place, export a function under the name of that place: `composerActions`, `newConversation`, `sidebar`, `headerActions` or `appearance`. Every view gets an empty element and can return these functions:
 

@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { approvalOrIdle, settled, waitForChat } from '../../../tests/faux.ts';
+import { readAddons } from '../src/addon-files.ts';
+import { createAddonTools } from '../src/addon-tools.ts';
 import { createApp } from '../src/app.ts';
 import { loadMcpExtensions, type McpServers } from '../src/mcp.ts';
 import { loadConfig } from '../src/config.ts';
@@ -228,6 +232,27 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.()
   const confirmed = await confirm('workspace');
   expect(await add(confirmed)).toBe(201);
   expect(await add(confirmed)).toBe(403);
+});
+
+it('adds code from a chat only with a fresh passkey, but takes a no without one', async () => {
+  const save = (path: string) => fauxToolCall('save_addon', { id: 'greeter', name: 'Greeter', description: 'Says hello.', files: [{ path, text: 'Hello' }] });
+  const script = [fauxToolCall('read_addon', {}), save('skills/a/SKILL.md'), save('skills/b/SKILL.md')].map(call => fauxAssistantMessage(call, { stopReason: 'toolUse' }));
+  const workspace = await createRuntime({ dataDir: dir, mockResponse: async () => script.shift() ?? fauxAssistantMessage('Done.') },
+    async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [createAddonTools(dir, { list: async () => [] })] }));
+  const { post, session, confirm } = await signedIn({ workspace });
+  const { id } = await workspace.create({});
+  await workspace.submit(id, 'Make one.', 'one');
+  const first = (await approvalOrIdle(workspace, id))!;
+  const decide = async (allow: boolean, cookies: string, { taskId, park } = first) => (await post(`/conversations/${id}/workspace-approvals/${taskId}`, { allow, park }, cookies)).status;
+  expect(await decide(true, session)).toBe(403);
+  expect(await decide(true, await confirm('mcp'))).toBe(403);
+  expect(await decide(false, session)).toBe(200);
+  const second = (await waitForChat(workspace, id, state => state.liveTools.some(tool => tool.approval && tool.approval.taskId !== first.taskId))).liveTools.find(tool => tool.approval)!.approval!;
+  expect(await readAddons(dir)).toEqual({});
+  const confirmed = await confirm('addons');
+  expect(await decide(true, confirmed, second)).toBe(200);
+  await settled(workspace, id);
+  expect(Object.keys(await readAddons(dir))).toEqual(['greeter']);
 });
 
 it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {

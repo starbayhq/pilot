@@ -63,12 +63,12 @@ async function readFiles(root: string) {
     }
   }
   await visit('');
-  return new Map([...files].sort(([a], [b]) => a < b ? -1 : 1));
+  return files;
 }
 
-/** Read and check a folder without running anything in it. */
-export async function readAddonFolder(root: string): Promise<AddonFiles> {
-  const files = await readFiles(root);
+/** Check the files of an add-on without running anything in them. */
+export function checkAddon(unsorted: ReadonlyMap<string, Buffer>): AddonFiles {
+  const files = new Map([...unsorted].sort(([a], [b]) => a < b ? -1 : 1));
   const source = files.get('addon.json');
   if (!source) throw new Error('This folder has no addon.json.');
   let info: unknown;
@@ -85,19 +85,26 @@ export async function readAddonFolder(root: string): Promise<AddonFiles> {
   return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, files };
 }
 
+export const readAddonFolder = async (root: string) => checkAddon(await readFiles(root));
+
+/** One that comes with Pilot and goes by its ID. */
+export async function readOwnAddon(id: string): Promise<AddonFiles & { source: string } | undefined> {
+  const folder = fileURLToPath(new URL('../../../addons/' + id, import.meta.url));
+  if (new RegExp(idPattern).test(id) && await isFolder(folder)) return { ...await readAddonFolder(folder), source: 'Pilot' };
+}
+
+const isFolder = async (path: string) => (await lstat(path).catch(() => undefined))?.isDirectory();
 /** Anything that Git reads as an address, and not as a folder on this machine. */
 const isAddress = (source: string) => /^(?:https?|ssh|git|file):\/\//i.test(source) || /^[\w.-]+@[\w.-]+:/.test(source);
 
 /** Hold the files of a source in memory. Keeps access tokens in an address out of what Pilot saves. */
 export async function fetchAddon(source: string, cwd: string): Promise<AddonFiles & { source: string; commit?: string }> {
   if (!isAddress(source)) {
-    const isFolder = async (path: string) => (await lstat(path).catch(() => undefined))?.isDirectory();
     const folder = resolve(cwd, source);
     if (await isFolder(folder)) return { ...await readAddonFolder(folder), source: folder };
-    // Those that come with Pilot go by their ID.
-    const own = fileURLToPath(new URL('../../../addons/' + source, import.meta.url));
-    if (!new RegExp(idPattern).test(source) || !await isFolder(own)) throw new Error(`There is no folder at ${folder}.`);
-    return { ...await readAddonFolder(own), source: 'Pilot' };
+    const own = await readOwnAddon(source);
+    if (!own) throw new Error(`There is no folder at ${folder}.`);
+    return own;
   }
   const [address, ref] = source.split(/#(.*)/s, 2);
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));

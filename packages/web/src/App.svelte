@@ -307,6 +307,8 @@
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
     { label: 'Telegram', run: openTelegram },
     { label: 'Add an MCP server', get available() { return mcpEnabled; }, run: () => { panel = 'mcp-add'; } },
+    { label: 'Make an add-on', command: '/add-on', get available() { return addonsEnabled && uiContext.canEditDraft; },
+      run: () => uiContext.setDraft('Make me an add-on that ') },
     { label: 'Rename conversation', command: '/rename', available: hasConversation && !busy && title === undefined, run: startRename },
     { label: chatArchived ? 'Restore conversation' : 'Archive conversation', command: '/archive',
       available: hasConversation && !busy && !running, run: () => workspace.change({ archived: !chatArchived }) },
@@ -317,6 +319,16 @@
     () => stage === 'ready', handleUnauthorized
   );
   let uiRegistry = $derived(extensions.registry);
+  // The page part of an add-on appears as soon as this chat has saved it.
+  const savedAddon = $derived(current?.messages.findLast(message => message.name === 'save_addon' && !message.failed)?.id);
+  $effect(() => {
+    if (!savedAddon) return;
+    const known = untrack(() => uiRegistry.errors);
+    untrack(() => extensions.loadAddons()).then(() => {
+      const problem = uiRegistry.errors.find(error => error.startsWith('addon.') && !known.includes(error));
+      if (problem) report(new Error(`An add-on has a mistake in its part for this page. ${problem} Tell Pilot, so that it can correct this.`));
+    });
+  });
   let uiContext: UiContext = $derived.by(() => {
     const owner = active;
     return {
@@ -362,6 +374,7 @@
   });
   const sideView = $derived([wantedView, '/tasks', '/files', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
+  const addonsEnabled = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
     run: () => runAction(() => entry.run(uiContext))

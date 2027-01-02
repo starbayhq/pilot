@@ -1,16 +1,34 @@
 import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 
-/** A request as its owner reads it: commands and longer text with real line breaks, other values as JSON.
+/** Complete files in a list, and nothing else that would go unseen. */
+const isFiles = (value: unknown): value is { path: string; text: string }[] => Array.isArray(value) && value.length > 0
+  && value.every(file => typeof file?.path === 'string' && typeof file.text === 'string' && Object.keys(file).length === 2);
+
+/** A request as its owner reads it: commands, files and longer text with real line breaks, other values as JSON.
  * Every argument stays visible, and the command comes first. */
 export function readArguments(text: string) {
+  function field(name: string, value: unknown, code = name === 'command') {
+    const block = typeof value === 'string' && (code || value.includes('\n'));
+    const shown = visibleArguments(block ? value as string : JSON.stringify(value, null, 2));
+    return { name: /^[\w./-]+$/.test(name) ? name : visibleArguments(JSON.stringify(name)).arguments, block, ...code && { code },
+      text: shown.arguments, hidden: shown.hiddenCharacters };
+  }
   try {
     const args = JSON.parse(text);
-    return Object.entries('command' in args ? { command: '', ...args } : args).map(([name, value]) => {
-      const block = typeof value === 'string' && (name === 'command' || value.includes('\n'));
-      const shown = visibleArguments(block ? value : JSON.stringify(value, null, 2));
-      return { name: /^\w+$/.test(name) ? name : visibleArguments(JSON.stringify(name)).arguments, block, text: shown.arguments, hidden: shown.hiddenCharacters };
-    });
+    return Object.entries('command' in args ? { command: '', ...args } : args).flatMap(([name, value]) =>
+      name === 'files' && isFiles(value) ? value.map(file => field(file.path, file.text, true)) : field(name, value));
   } catch { return []; /* The card shows the original text. */ }
+}
+
+/** What the heading of a request to save an add-on says. The card shows its files as for any other tool. */
+export function requestedAddon(text: string) {
+  try {
+    const { name, description, base, files } = JSON.parse(text);
+    if (typeof name !== 'string' || typeof description !== 'string' || !isFiles(files)) return;
+    return { name: visibleArguments(name).arguments, description: visibleArguments(description).arguments, change: base !== undefined,
+      // Files that a change leaves alone can hold code too.
+      code: base !== undefined || files.some(({ path }) => path === 'server.mjs' || path === 'web.js') };
+  } catch { /* Text that is not JSON has no heading of its own. */ }
 }
 
 /** Only describe complete, bounded requests. The tool result is the authority on what ran. */

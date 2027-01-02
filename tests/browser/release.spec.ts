@@ -52,6 +52,9 @@ test('installs Pilot with one command, and the installed copy works @desktop', a
   expect(await pilot.install()).toContain(`To start it, run: ${command}`);
   expect((await readdir(folder)).sort()).toEqual(['app', 'node', 'pilot']);
   expect((await stat(folder)).mode & 0o777).toBe(0o700);
+  // The model reads the guide before it makes an add-on.
+  const [version] = await readdir(join(folder, 'app'));
+  expect(await readdir(join(folder, 'app', version, 'docs'))).toEqual(['add-ons.md']);
 
   const { port, url } = await serverAddress();
   await writeFile(join(folder, 'config.toml'), `[server]\nport = ${port}\n[extensions]\nadd = ["codemode"]`);

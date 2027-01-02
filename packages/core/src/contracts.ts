@@ -409,6 +409,8 @@ export interface WorkspaceApprovalRequest {
   /** The web address of the MCP server when the call asked, masked as in Settings. */
   serverUrl?: string;
   discourse?: true;
+  /** Approving adds code to Pilot itself. */
+  addon?: true;
   logbookFolder?: { id: string; folder: string };
   /** The routine that this action would save, with invisible characters shown as in `arguments`. */
   routine?: RoutineReview;

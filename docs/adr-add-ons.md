@@ -81,9 +81,15 @@ Pilot watches `addons.json`. New tools, instructions and hooks reach a chat with
 
 An add-on that fails to load never stops Pilot or the other add-ons. **Settings → Extensions** shows the error. After a failed update, the previous version runs until Pilot restarts.
 
+## Making one in a chat
+
+`read_addon` returns the guide and the add-ons there are. Only then does the chat get `save_addon`, so a chat that makes none carries one short tool. The model sends each new or changed file in full, and the version it read. Pilot refuses a change to another version, because the owner would decide about files that the model has not seen.
+
+Pilot checks the format and the syntax before it asks, and loads the add-on after the owner has agreed. If that fails, the model gets the error. The page shows the new part at once, and tells the owner about a mistake in it, which the model can’t see.
+
 ## Trust
 
-An add-on runs with the same access as Pilot: its server part can read the chats, the keys and every file that Pilot can, and its page part acts as the signed-in owner. There is no sandbox, and the command says so before it asks. Nothing adds an add-on without the owner’s answer. Pinned contents mean that a change at the source can’t reach Pilot until the owner adds it again.
+An add-on runs with the same access as Pilot: its server part can read the chats, the keys and every file that Pilot can, and its page part acts as the signed-in owner. There is no sandbox, and the command says so before it asks. Nothing adds an add-on without the owner’s answer. For one from a chat, that is the approval card with all its files, and a passkey where Pilot uses them. YOLO never covers it. Pinned contents mean that a change at the source can’t reach Pilot until the owner adds it again.
 
 The checks in the format prevent accidents, such as two tools with one name. They are no protection against a hostile add-on.
 

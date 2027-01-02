@@ -23,6 +23,8 @@ export type GuardedTool = ToolRegistration & {
     /** Already masked for display. */
     serverUrl?: string;
     discourse?: true;
+    /** It adds code to Pilot itself. The owner confirms this with a passkey where Pilot uses them. */
+    addon?: true;
     logbookFolder?(args: string): { id: string; folder: string } | undefined;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
