@@ -60,10 +60,16 @@ Ask Pilot how much memory the Pilot host has free. With a tool-capable model and
 
 - Follow a tool from the host configuration into a model request.
 - Tell what makes a tool visible and what makes its execution permissible.
-- Read a small custom extension and find the built-in bundles.
+- Read a small host module and find the built-in bundles.
 - Follow a documentation lookup from Pilot to the service that handles it.
 
 </Learn>
+
+<Callout type="plain" title="Want to add something? Start with an add-on">
+
+An [add-on](/handbook/add-ons/) brings tools to a running Pilot, and Pilot can write it for you. This chapter follows such a tool to the model and back. It also covers modules in `config.toml`, which can supply models and take over a built-in tool’s name. <Source file="docs/server.md" />
+
+</Callout>
 
 ## One tool call crosses from a model to code
 
@@ -91,7 +97,7 @@ export default {
 };
 ```
 
-The name `example.clock` is what the operator enables and the host grants. The model asks for `current_time`. Its only valid arguments are an empty object, and its result is the UTC time as text. Pi gives the result back to the model so it can answer in the context of your question. <Source file="examples/tools/clock.mjs" /> <Source repo="pi" file="packages/durable/README.md" />
+The name `example.clock` is what the operator enables and the host grants. The model asks for `current_time`. Its only valid arguments are an empty object, and its result is the UTC time as text. Pi gives the result back to the model. <Source file="examples/tools/clock.mjs" /> <Source repo="pi" file="packages/durable/README.md" />
 
 <Aside>
 
@@ -101,7 +107,7 @@ A tool’s `output` goes to the model. A tool can also return `details` for the 
 
 ## The host selects the agent’s capabilities
 
-Start at `[extensions]` in `config.toml`. Use `add` to extend the defaults and `disabled` to remove capabilities. For an exact allowlist, use `enabled` alone. Put the path to your own module in `[extensions.modules]`. Add <Term id="mcp">MCP</Term> servers in Settings or [select them from a file](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+Start at `[extensions]` in `config.toml`. Use `add` to extend the defaults and `disabled` to remove capabilities. For an exact allowlist, use `enabled` alone. Put the path to your own module in `[extensions.modules]`. Add-ons need no entry here. Add <Term id="mcp">MCP</Term> servers in Settings or [select them from a file](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
 Core selects the loaded host capabilities for the shared agent. `grants()` adds enabled delegation and routine tools to top-level chats except those using OpenCode Go. Children receive the same ordinary capabilities but cannot delegate or manage routines. The server rejects a host list that includes both `pilot.project-read` and `pilot.coding`, because both supply `read`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
@@ -113,13 +119,13 @@ Pi uses the saved extension selection and caller rules to decide which tools to 
 
 </Callout>
 
-A parked call can wake, and a replay-safe call interrupted in progress can execute again. Pi can enter `execute()` without repeating its earlier `beforeTool` hook. Pilot therefore checks workspace state at the execution boundary, where it can reject a stale binding or ask for approval under the current scope. <Source file="packages/core/src/index.ts" />
+A parked call can wake later, and an interrupted one can execute again. Pi then doesn’t repeat its `beforeTool` hook. Pilot therefore checks workspace state at the execution boundary, where it can reject a stale binding or ask again. <Source file="packages/core/src/index.ts" />
 
 <DeepDive title="Where the current policy rejects a saved call">
 
-The host loads selected modules, including Eclipse when enabled. It follows the order in `builtins.ts`, calling `open()` for each enabled entry that provides it. The host loads workspace tools as a group before entries marked `afterLocations` (`pilot.workspace` and `codemode`). Saved MCP tools follow. Core adds hosted search last if enabled. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
+The host loads selected modules, then add-ons. It follows the order in `builtins.ts`, calling `open()` for each enabled entry that provides it. The host loads workspace tools as a group before entries marked `afterLocations` (`pilot.workspace` and `codemode`). Saved MCP tools follow. Core adds hosted search last if enabled. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
-Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. `read`, `ls`, `find` and `grep` on a visible project path and local job inspection (`background_jobs`) run without approval. The same tools on a hidden path and the other project tools need approval for the bound workspace or a matching YOLO grant. YOLO leaves a tool’s own `approval` rule in place. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
+Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. `read`, `ls`, `find` and `grep` on a visible project path and local job inspection (`background_jobs`) run without approval. The same tools on a hidden path or outside the project, and the other project tools, need approval for the bound workspace or a matching YOLO grant. YOLO leaves a tool’s own `approval` rule in place. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
 
 `grants()` omits project extensions when the chat has no current binding. With a binding, it removes tools absent from that location’s `toolNames` from the model request. `createTurnContext()` describes the workspace for this turn. <Source file="packages/core/src/turn-budget.ts" /> On execution, Core supplies `executionLocation` and the project’s scope in `developmentProject`. The host’s `route()` rechecks the open location and scope, then calls that location’s implementation. The shared Bash, job and clone definitions live in `project-tool-definitions.ts`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
 
@@ -133,38 +139,38 @@ When the process dies in the middle of a tool invocation, Pi reruns it on recove
 | --- | --- |
 | `pilot.questions` (core) | `ask_user`. **Default on.** A client can allow the agent to ask questions during an interactive reply. |
 | `pilot.delegate` (core) | `delegate`, `continue_delegate`, `delegation_status`, `wait_delegate`, `cancel_delegate`. **Default on.** Top-level chats except OpenCode Go. |
+| `pilot.plan` (core) | `update_plan`. **Default on.** Top-level chats. Keeps a list of up to 12 steps for the work. <Source file="packages/core/src/plan.ts" /> |
 | `pilot.system-diagnostics` (server) | `system_overview`, `top_processes`, `service_status`, `listening_port`, `service_logs`. **Default on.** `service_logs` asks before each call. |
-| `pilot.web-artifacts` (core) | `publish_web_artifact`, `read_web_artifact`. **Default on.** |
+| `pilot.web-artifacts` (core) | `publish_web_artifact`, `read_web_artifact`. **Default on.** [How they work](/handbook/files-and-artifacts/) |
 | `pilot.workspace` (core) | `workspace_list`, `workspace_search`, `workspace_read`. **Default off.** |
 | `pilot.project-read` (server) | `read`, `ls`, `find`, `grep`. **Default off.** Enable without `pilot.coding`. |
 | `pilot.coding` (server) | `read`, `ls`, `find`, `grep`, `edit`, `write`, `publish_file`. **In the default list.** Pilot with a current workspace binding. <Source file="packages/server/src/project-coding.ts" /> |
 | `pilot.bash` (server) | `bash` at each location. **This machine** adds `bash_background`, `background_jobs` and `stop_background_job`. **Docker** adds `git_clone` if `allow_git_clone` is enabled. **In the default list.** Requires a current binding. <Source file="packages/server/src/project-tool-definitions.ts" /> |
 | `pilot.web-search` (core) | Provider request hook. **Default on.** Pilot, with a compatible model and request. |
-| `pilot.public-web` (server) | `search_public_web` offers Exa when hosted search is unavailable. `read_url` reads a page through Jina Reader. **Default on.** Pilot can use both without a web-service API key. |
-| `pilot.clock` (server) | `current_time`. **Default on.** A fresh UTC reading. |
-| `pilot.skills` (server) | `read_skill`. **Default on.** Offered once you save [a skill](/handbook/agent-and-models/#a-skill-teaches-one-kind-of-work). <Source file="packages/server/src/skills.ts" /> |
+| `pilot.public-web` (server) | `search_public_web` offers Exa when hosted search is unavailable. `read_url` reads a page through Jina Reader. **Default on.** Neither needs an API key. |
+| `pilot.clock` (server) | `current_time`. **Default on.** |
+| `pilot.attachments` (server) | `read_attachment`. **Default on.** Offered once a chat has a [long text](/handbook/files-and-artifacts/). <Source file="packages/server/src/uploads.ts" /> |
+| `pilot.skills` (server) | `read_skill`. **Default on.** Offered once you or an add-on have [a skill](/handbook/agent-and-models/#a-skill-teaches-one-kind-of-work). <Source file="packages/server/src/skills.ts" /> |
+| `pilot.add-ons` (server) | `read_addon`, then `save_addon`. **Default on.** Lets a chat [make an add-on](/handbook/add-ons/#ask-pilot-to-make-one). Saving asks every time. <Source file="packages/server/src/addon-tools.ts" /> |
 | `pilot.other-chats` (server) | `search_chats`. **Default on.** Asks before each [search of your other chats](/handbook/search-context-and-cost/#pilot-can-search-your-other-chats). <Source file="packages/server/src/other-chats.ts" /> |
 | `pilot.mcp` (server) | **Default on.** [MCP servers added in Settings](/handbook/mcp-tools/). |
-| `eclipse` (server) | **Default on.** Serves [Eclipse Notes](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) over HTTP to signed-in browsers. Adds no model tools. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> |
 | `codemode` (Pi Durable) | `codemode`. **Default off.** <Source file="packages/server/src/codemode.ts" /> |
 | `pilot.routines` (core) | `create_routine`, `list_routines`, `update_routine`, `pause_routine`, `delete_routine`. **Default on.** Top-level chats except OpenCode Go. Adding a routine or changing what it does [asks first](/handbook/routines/). <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `pilot.direct-messages` (core) | **Installed by core.** Defines the background reply task for [Telegram private messages](/handbook/telegram/). The host runs the receiver while an account is connected. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/server/src/host.ts" /> |
 | `pilot.chat-history` (core) | `chat_history`. **Installed by core.** Searches and reads saved text of the same chat, once Pilot has summarized it. <Source file="packages/core/src/chat-history.ts" /> |
 | `pilot.turn-budget` (core) | Model request and tool hooks. **Installed by core.** `grants()` attaches it when applying the conversation’s host grants. It warns as tool rounds run low and reserves a final text answer. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
 
-The host enables 14 entries from `builtins.ts` by default, including `eclipse`. The host applies `add` and `disabled` to those defaults. A strict `enabled` list replaces the defaults and logs a warning. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how to keep a separately installed Eclipse module. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
+The host starts with the entries of `builtins.ts` that aren’t marked `optIn`, then applies `add` and `disabled`. A strict `enabled` list replaces the defaults and logs a warning. [Configuration](/handbook/configuration/#extensions-and-their-backends) lists the settings. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
 
 `pilot.workspace` needs `workspace_root`. To use `pilot.project-read`, set `coding_root` and disable `pilot.coding`. Disable `pilot.bash` as well to remove shell access. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 <Aside>
 
-Core reserves the names of the extensions it installs and the tool names `ask_user` and `chat_history`. [The core runtime](/handbook/the-core-runtime/#the-limits-count-different-kinds-of-work) explains what the budget hooks count. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+Core reserves the names of the extensions it installs and the tool names `ask_user` and `chat_history`. <Source file="packages/core/src/index.ts" />
 
 With **This machine**, project commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 </Aside>
-
-[Files in, artifacts out](/handbook/files-and-artifacts/) follows project file downloads and web artifacts. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
 **Questions.** When the model needs a decision about the work, it can end the reply with one to three questions. Choose an option or type an answer. **Skip** hides the form without sending anything. <Source file="packages/web/src/lib/QuestionPanel.svelte" />
 
@@ -176,7 +182,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 </DeepDive>
 
-**Host diagnostics.** `system_overview` reads from Node’s system APIs. The other probes start fixed executables, such as `/bin/ps` for the process list on macOS and Linux. A log can hold secrets, so `service_logs` asks before each call, and YOLO doesn’t cover it. Inputs such as a port number or service name are bounded by the tool schema. On macOS and Linux, the host also uses diagnostics to [check a service on a schedule](/handbook/routines/#a-service-check-can-leave-the-chat-quiet). <Source file="packages/server/src/system-diagnostics.ts" />
+**Host diagnostics.** `system_overview` reads from Node’s system APIs. The other probes start fixed executables, such as `/bin/ps` for the process list. A log can hold secrets, so `service_logs` asks before each call, and YOLO doesn’t cover it. On macOS and Linux, the host also uses diagnostics to [check a service on a schedule](/handbook/routines/#a-service-check-can-leave-the-chat-quiet). <Source file="packages/server/src/system-diagnostics.ts" />
 
 <DeepDive title="How the diagnostics keep inputs inside a probe">
 
@@ -202,7 +208,7 @@ Pilot loads Code Mode when it appears in the enabled list. It disables the extra
 
 <Callout type="try" title="Wire up the clock in a default setup">
 
-Both clocks supply `current_time`. In `config.toml`, replace `pilot.clock` with `example.clock` and keep the other defaults. <Source file="packages/server/src/clock.ts" /> <Source file="config.example.toml" />
+This needs a Pilot that you built from its source. Both clocks supply `current_time`. In `config.toml`, replace `pilot.clock` with `example.clock` and keep the other defaults. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/clock.ts" /> <Source file="config.example.toml" />
 
 ```toml title="Illustration: enable the bundled clock example"
 [extensions]
@@ -213,21 +219,21 @@ disabled = ["pilot.clock"]
 "example.clock" = "./examples/tools/clock.mjs"
 ```
 
-Restart Pilot and ask a model that can use tools for the current UTC time. To return to the built-in clock, undo these settings and restart. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/config.ts" />
+Restart Pilot and ask a model that can use tools for the current UTC time. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/config.ts" />
 
 </Callout>
 
 <Callout type="gotcha" title="Importing a module runs its code">
 
-Enable only code you trust with the service account’s privileges. To ask before every call, even with YOLO, give the tool `approval: { scope: 'example.publish' }`. Spell `approval` exactly. Pilot accepts extra tool fields, so a typo lets the call run without asking. Test with a harmless action first. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+Enable only code you trust with the service account’s privileges. To ask before every call, even with YOLO, give the tool `approval: { scope: 'example.publish' }`. The tools of an add-on take the same field. Spell it exactly. Pilot accepts extra tool fields, so a typo lets the call run without asking. Test with a harmless action first. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
 
 </Callout>
 
 <DeepDive title="What the server expects from a module export">
 
-For a selected module with a configured path, the launcher loads `host.ts` from source to share Pi packages. Keep the source and dependencies. <Source file="packages/server/src/start.mjs" />
+For a selected module with a configured path, the launcher loads `host.ts` from source to share Pi packages. A Pilot from the one-line install has no source and doesn’t start with one. <Source file="packages/server/src/start.mjs" />
 
-Export an extension or a factory taking `{ dataDir }` as the default. Match its name to the TOML key. Tools need `parameters` and `execute`. Pilot checks any `approval.review`, `render` and `fetch` functions. Load errors name the module and path. <Source file="packages/server/src/extensions.ts" />
+Export an extension or a factory taking `{ dataDir }` as the default. Match its name to the TOML key. Supply at least one of `tools`, `sections`, `hooks`, `providers` and `fetch`. Tools need `parameters` and `execute`. <Source file="packages/server/src/extensions.ts" />
 
 To decide which calls need approval, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show the proposed routine or `undefined` to go ahead. <Source file="packages/core/src/workspace-approval.ts" />
 
@@ -237,7 +243,7 @@ In TypeScript, check tool definitions with `satisfies GuardedTool`. Pass `ctx.ab
 
 To disable a module, remove it from `extensions.add` or `extensions.enabled` and restart. To uninstall, also remove its entries in `extensions.modules` and `extensions.disabled`. Pilot keeps `extensions/<name>/` in the data directory. Chats keep their history and get updated tools on their next message. <Source file="packages/server/src/config.ts" /> <Source file="docs/server.md" />
 
-Eclipse’s `fetch` handler serves notebook requests after the server checks the session. Only modules with tools or prompt sections reach Core. Saving a note leaves the model’s prompt unchanged. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
+A `fetch` handler serves requests after the server checks the session. Only modules with tools, prompt sections or hooks reach Core. Notes has just a handler, so saving a note leaves the model’s prompt unchanged. <Source file="addons/notes/server.mjs" /> <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/app.ts" />
 
 A Code Mode namespace groups a module’s tools. With `inlineBudget` at 0, the prompt lists each namespace in one line. Scripts look up signatures with `api()`. <Source file="packages/server/src/codemode.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
@@ -255,7 +261,7 @@ Select the web search line to see the reported queries and pages in **Tasks**. P
 
 <DeepDive title="When adapters add search and what they record">
 
-The selected extension adds search through its generation hook. The adapter is chosen by provider, transport and model ID. OpenAI Responses uses an allowlist and adds `web_search`. It skips minimal reasoning effort and preserves existing search declarations, including preview variants. DeepSeek’s Chat Completions adapter adds `deepseek_web_search` for `deepseek-flash` when the request is compatible. Both skip adding search when `tool_choice` is set to anything other than `auto`. Compaction, Pi’s pass to summarize earlier context, runs without the search grant. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/hosted-search-capabilities.ts" /> <Source file="packages/core/src/responses-search.ts" /> <Source file="packages/core/src/deepseek-search.ts" /> <Source file="packages/core/test/responses-search.test.ts" />
+The selected extension adds search through its generation hook. OpenAI Responses uses an allowlist and adds `web_search`. It skips minimal reasoning effort and preserves existing search declarations, including preview variants. DeepSeek’s Chat Completions adapter adds `deepseek_web_search` for `deepseek-flash` when the request is compatible. Both skip adding search when `tool_choice` is set to anything other than `auto`. Compaction, Pi’s pass to summarize earlier context, runs without the search grant. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/hosted-search-capabilities.ts" /> <Source file="packages/core/src/responses-search.ts" /> <Source file="packages/core/src/deepseek-search.ts" /> <Source file="packages/core/test/responses-search.test.ts" />
 
 OpenAI reports search items and annotations in its event stream or terminal response. DeepSeek reports hosted activity in choice events and deltas. Pilot deduplicates HTTP and HTTPS citations and drops links with credentials, spaces, control characters, double quotes, angle brackets or backslashes. `readSearchMetadata()` accepts only version 1 of the `pilot` field on the assistant message. <Source file="packages/core/src/contracts.ts" /> When a saved answer contains a search whose last status was running, the transcript shows it as interrupted. <Source file="packages/core/src/responses-search.ts" /> <Source file="packages/core/src/deepseek-search.ts" /> <Source file="packages/core/src/hosted-search-adapter.ts" /> <Source file="packages/core/src/search-metadata.ts" /> <Source file="packages/core/src/view.ts" />
 
@@ -287,11 +293,11 @@ Both tools omit credentials, reject redirects and stop after 30 seconds or 1 MiB
 
 ## A chat can go without the web
 
-Click the model name and set **Runtime → Web access** to **Off in this chat**. Pilot removes web search, page reading, repository clones and, by default, MCP tools. **Web off** appears beside the model name. Delegated tasks and routines follow the setting. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+Click the model name and set **Runtime → Web access** to **Off in this chat**. Pilot removes web search, page reading, repository clones and, by default, add-ons and the tools of MCP servers. **Web off** appears beside the model name. Delegated tasks and routines follow the setting. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
 To start new chats in a project this way, choose **Turn off for new chats in** that project below the setting. Existing chats keep theirs, but a chat you switch to the project loses web access. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
-For a server you run yourself, choose **Keep in chats without web access** in **Settings → MCP servers**. For [a file entry](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot), set `"offline": true` and restart. The server still receives the model’s arguments. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-config.ts" />
+For a server you run yourself, choose **Keep in chats without web access** in **Settings → MCP**. For [a file entry](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot), set `"offline": true` and restart. The server still receives the model’s arguments. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-config.ts" />
 
 <Callout type="gotcha" title="Some text still leaves">
 

@@ -16,7 +16,7 @@ import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 ## Connect a Discourse forum
 
-In **Settings → Extensions**, turn on **Discourse**. Discourse and Logbook are off by default in each browser. Choose **MCP servers → Discourse**. Paste a topic link or forum address. Check the address. You’re connecting the whole forum. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
+In **Settings → Add-ons**, turn on **Discourse**. Discourse and Logbook are off by default in each browser. Choose **MCP → Discourse**. Paste the forum’s address or a link to a topic or post. Check the address. You’re connecting the whole forum. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
 
 **Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum receives Pilot’s queries. What Pilot reads goes to your model provider and can enter a web search. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -28,7 +28,7 @@ In **Settings → Extensions**, turn on **Discourse**. Discourse and Logbook are
 
 Choose **Connect**. For **Open**, read the warning below first. For **Client ID**, [register a client](#sign-in-to-a-web-server). Check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Expand `discourse` in Settings. If interrupted, choose **Sign in**. Once **Ready** appears, check which tools the forum granted. Turning off the browser extension hides the setup button. You can still finish signing in, use the forum and change access. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
+Expand `discourse` in Settings. If interrupted, choose **Sign in**. Once **Ready** appears, check which tools the forum granted. Turning off **Discourse** in Add-ons only hides the setup button. The forum stays connected. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 **Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, enter the forum address again and choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
 
@@ -46,7 +46,7 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
 
 ## Add a server by name
 
-Choose **Settings → MCP servers → Add a server**. Type Airtable, Cloudflare, Linear, Miro, Netlify, Notion, PostHog, Sentry, Stripe or Supabase and Pilot fills in the address. Check it and choose **Add server**. <Source file="packages/web/src/lib/mcp-entry.ts" />
+Choose **Settings → MCP → Add a server**. Type Airtable, Cloudflare, Linear, Miro, Netlify, Notion, PostHog, Sentry, Stripe or Supabase and Pilot fills in the address. Check it and choose **Add server**. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
 ### Paste a server from a README
 
@@ -56,15 +56,17 @@ Pilot runs commands on its machine to list tools before a chat uses them. Check 
 
 Fill in missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep tools in chats without web access. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
+If term-llm runs on the same account as Pilot, **Use the servers from term-llm** fills the form with those Pilot lacks. Clear **Add this server** to leave one out. Pilot can’t fetch a key that term-llm gets from 1Password or a command, so it asks you to enter that value. <Source file="packages/server/src/term-llm.ts" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
+
 For **Sign-in needed**, choose **Sign in**. Once **Ready** appears, chats with web access can use the tools from the next message. **Turn off** keeps the setup and credentials. <Source file="packages/web/src/lib/McpServers.svelte" />
 
-In passkey mode, confirm additions and sign-ins, including **Finish**. Confirm again to replace an entry, turn it back on, skip approvals or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
+In passkey mode, confirm additions, sign-ins and reading term-llm’s servers. Confirm again to replace an entry, turn it back on, skip approvals or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
 
 ## Sign in to a web server
 
 Use the service’s Streamable HTTP address, often ending in `/mcp`. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
-Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
+Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
 <Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
   <McpScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
@@ -94,7 +96,7 @@ Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-t
 
 A program runs as the system user that runs Pilot, even if your chat works on another machine. On supported Linux systems, Pilot limits the files the program and its children can use. The lock works on x64 and arm64. It needs Linux 6.2 or newer and `setpriv` from util-linux 2.41 or newer. On macOS or a system without the lock, Settings warns that the program can read everything Pilot can, including chats and keys. <Source file="packages/server/src/mcp-confine.ts" /> <Source file="docs/server.md" />
 
-With the lock, the program has a home of its own. It can read system folders and usually its command’s folder. A directory you give it as `cwd` or as an absolute path in its arguments can give it **read and write** access there. Give it only the folder it needs. Keep your home folder out of the command. <Source file="packages/server/src/mcp-confine.ts" />
+With the lock, the program has a home of its own. It can read system folders and usually its command’s folder. A directory you give it as `cwd` or as an absolute path in its arguments can give it **read and write** access there. Give it only the folder it needs, never your home folder. <Source file="packages/server/src/mcp-confine.ts" />
 
 The lock protects Pilot’s files except the program’s own Discourse profile. It blocks Unix sockets, including Docker’s socket. The network stays open, including local services. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) explains the limits. <Source file="packages/server/src/mcp-confine.ts" />
 
@@ -165,11 +167,11 @@ To allow only servers from your file, disable `pilot.mcp` in [the extension sett
 
 ## Connect Logbook
 
-In **Settings → Extensions**, turn on **Logbook**. Choose **MCP servers → Logbook**. Pilot uses one [Logbook connection](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) named `logbook`. If it’s already listed, open that entry instead. <Source file="packages/web/src/lib/McpServers.svelte" />
+In **Settings → Add-ons**, turn on **Logbook**. Choose **MCP → Logbook**. Pilot uses one [Logbook connection](/handbook/extending-the-ui/#notes-combines-the-extension-hooks) named `logbook`. If it’s already listed, open that entry instead. <Source file="packages/web/src/lib/McpServers.svelte" />
 
 Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. Allow search and read to check for duplicates, and write to save passages. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
-Enter your **Logbook address** and **Agent key**. Pilot uses `/mcp` at the site’s root, even for a pasted note link. Check the destination before choosing **Connect**. Turning off the extension hides the button and keeps the connection. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
+Enter your **Logbook address** and **Agent key**. Pilot uses `/mcp` at the site’s root, even for a pasted note link. Check the destination before choosing **Connect**. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
 
 **Save to Logbook** sends the passage, chat title and link directly, even with web access off. No model or approval is involved. The agent’s changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
 
@@ -192,7 +194,7 @@ In `config.toml`, set `config = "mcp.json"` under `[mcp]`. Add `"mcp.logbook"` t
 
 </DeepDive>
 
-**Let a routine save notes.** To allow new notes without approval, check **Don’t ask again** when approving one. Or add a folder under **Settings → MCP servers → logbook → New notes without asking**. Remove it there too. Adding a folder requires your passkey if you use one. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+**Let a routine save notes.** To allow new notes without approval, check **Don’t ask again** when approving one. Or add a folder under **Settings → MCP → logbook → New notes without asking**. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
 
 Any chat can add notes there and in subfolders. That chat can replace its own notes even after you edit them or reuse their paths. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
 
@@ -220,9 +222,9 @@ With a Discourse forum’s own MCP server, Pilot can read long topics and posts 
 
 Each chat or delegated task reuses its own program or HTTP session. On a ready HTTP session, up to three read-only calls can run together. Exa, Jina Reader and the host project reader share that limit. A program call, resource lookup or write keeps the whole round in order. A queued write waits for earlier reads and holds back later ones. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
 
-Pilot keeps up to eight connections, closing the oldest idle one when it needs room. Archiving a chat or leaving a connection idle for ten minutes closes it too. If a server goes down, Pilot retries discovery after five seconds, doubling the delay up to five minutes. A server can ask it to wait longer. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp.ts" />
+Pilot keeps up to eight connections, closing the oldest idle one when it needs room. Archiving a chat or leaving a connection idle for ten minutes closes it too. If a server goes down, Pilot retries discovery after five seconds, doubling the delay up to five minutes. A server can ask it to wait longer. If a server with tools suddenly lists none, Pilot removes them and checks once more after five seconds. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-After HTTP 429, Pilot refuses further calls to that server locally until the retry time or a fresh tool list. It remembers the wait for at most an hour and uses 30 seconds without a usable `Retry-After`. A read can retry once for a wait of two seconds or less. <Source file="packages/server/src/mcp-connections.ts" />
+After HTTP 429, Pilot refuses further calls to that server locally until the wait ends. Only **Read again** or a new sign-in asks the server sooner. Pilot remembers the wait for at most an hour and uses 30 seconds without a usable `Retry-After`. A read can retry once for a wait of two seconds or less. <Source file="packages/server/src/mcp-connections.ts" />
 
 The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 when starting a program. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first. A longer explicit timeout still stands. <Source file="packages/server/src/mcp-connections.ts" />
 

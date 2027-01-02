@@ -343,15 +343,17 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'extending-the-ui', part: 'workspace', title: 'Extending the UI', level: 'intermediate',
-    summary: 'Add a command or a sidebar tab and see how Eclipse offers themes and a shared notebook.',
+    summary: 'What an add-on can’t do in the page: Svelte components built with Pilot, CSS themes and your own client. See how Notes and Eclipse fit in.',
     sources: [
       'packages/web/src/lib/load-ui-extensions.ts',
       'packages/web/src/lib/workspace-extensions.svelte.ts',
       'packages/web/src/lib/AppearancePicker.svelte',
       'packages/web/test/base-colors.test.ts',
-      'packages/server/src/host.ts',
+      'packages/web/src/addons/notes/',
+      'addons/notes/server.mjs',
+      'packages/web/src/lib/Selection.svelte',
+      'packages/web/src/lib/default-commands.ts',
       'packages/web/src/extensions/eclipse/',
-      'packages/server/src/extensions/eclipse/notes.mjs',
       'scripts/ui-extension.mjs',
       'packages/web/src/extensions/prompt-starters/',
       'packages/web/src/lib/ui-extensions.ts',
@@ -362,13 +364,15 @@ export const chapters: Chapter[] = [
   // V · What Pilot can do
   {
     slug: 'agent-and-models', part: 'abilities', title: 'The agent and its models', level: 'beginner',
-    summary: 'Shared Markdown instructions, saved model choices, ChatGPT sign-in, and thinking levels.',
+    summary: 'Shared Markdown instructions, skills, model providers in Settings, saved model choices, ChatGPT sign-in and thinking levels.',
     sources: [
       'agents/chat.md',
       'packages/core/src/agent.ts',
       'packages/core/src/index.ts',
       'packages/core/src/models.ts',
       'packages/core/src/api-models.ts',
+      'packages/web/src/lib/ModelProviders.svelte',
+      'packages/server/src/skills.ts',
       'packages/core/src/chatgpt-session.ts',
       'packages/core/src/credentials.ts',
       'packages/server/src/provider-login.ts',
@@ -377,8 +381,25 @@ export const chapters: Chapter[] = [
     ]
   },
   {
+    slug: 'add-ons', part: 'abilities', title: 'Add-ons', level: 'beginner',
+    summary: 'Build Pilot up from pieces: turn on Goal, ask for an add-on in a chat, add or share one, make a theme, and know whom to trust.',
+    sources: [
+      'docs/add-ons.md',
+      'docs/adr-add-ons.md',
+      'addons/goal/server.mjs',
+      'addons/goal/web.js',
+      'packages/server/src/addon-files.ts',
+      'packages/server/src/addons.ts',
+      'packages/server/src/addon-tools.ts',
+      'packages/server/src/addon-routes.ts',
+      'packages/web/src/lib/Addons.svelte',
+      'packages/web/src/lib/addon-page.ts',
+      'packages/web/src/lib/themes.ts'
+    ]
+  },
+  {
     slug: 'tools-and-extensions', part: 'abilities', title: 'Tools and extensions', level: 'intermediate',
-    summary: 'How tools reach the model, who may call them, how to write your own, and how hosted search and public-web tools work.',
+    summary: 'How tools reach the model, who may call them, when a host module beats an add-on, and how hosted search and public-web tools work.',
     sources: [
       'packages/server/src/config.ts',
       'packages/server/src/builtins.ts',
@@ -409,6 +430,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/mcp-tools.ts',
       'packages/server/src/mcp-connections.ts',
       'packages/server/src/mcp-config.ts',
+      'packages/server/src/term-llm.ts',
       'packages/server/src/logbook.ts',
       'tests/mcp.test.ts',
       'tests/mcp-signin.test.ts'
@@ -649,6 +671,10 @@ export const chapters: Chapter[] = [
       'packages/core/src/web-artifacts.ts',
       'packages/server/src/auth.ts',
       'packages/server/src/passkeys.ts',
+      'packages/server/src/sign-in.ts',
+      'packages/server/src/phone-access.ts',
+      'packages/server/src/addon-files.ts',
+      'packages/server/src/pdf.ts',
       'packages/server/src/project-shell.ts',
       'packages/core/src/workspace-approval.ts',
       'packages/server/src/project-files.mjs',

@@ -52,24 +52,34 @@ export const install = {
 
 export const ways = {
   columns: [
-    { id: 'theme', label: 'Theme', layer: 'browser' },
+    { id: 'addon', label: 'Add-on', layer: 'browser' },
+    { id: 'theme', label: 'CSS theme', layer: 'browser' },
     { id: 'extension', label: 'UI extension', layer: 'browser' },
     { id: 'client', label: 'Custom client', layer: 'browser' }
   ],
   rows: [
     { label: 'You want to', cells: {
-      theme: 'Change colors, typography or layout',
-      extension: 'Add a command, control or search result',
+      addon: 'Add a command, a button, a panel or colors',
+      theme: 'Change fonts or the layout too',
+      extension: 'Use Svelte components that are built with Pilot',
       client: 'Own the navigation, transcript or composer'
     } },
     { label: 'You provide', cells: {
-      theme: 'CSS for light or dark',
-      extension: 'A module and any Svelte components',
+      addon: 'A folder with plain JavaScript or a list of colors',
+      theme: 'CSS for light or dark, in a UI extension',
+      extension: 'A module and any Svelte components, in a Git repository',
       client: 'A web app that calls the Pilot API'
     } },
+    { label: 'To install it', cells: {
+      addon: 'Add it in Settings while Pilot runs',
+      theme: 'Build the page again and reload',
+      extension: 'Build the page again and reload',
+      client: 'Put your own build in place of Pilot’s'
+    } },
     { label: 'Pilot provides', cells: {
+      addon: 'An empty element, the draft context and the same places on the page',
       theme: 'The Appearance picker and workspace markup',
-      extension: 'Slot components, slash commands, quick switcher and draft context',
+      extension: 'Slots, slash commands, quick switcher and draft context',
       client: 'HTTP routes and the conversation stream'
     } }
   ]
@@ -77,13 +87,13 @@ export const ways = {
 
 <Lede>
 
-Open a new chat, click **Starters** in the composer, and pick a prompt. It appears in the message box, ready for whatever you want to add. Prompt Starters edits the draft. Eclipse draws the welcome panel and gives you a shared Markdown notebook. Both are on by default.
+Open a new chat, click **Starters** in the composer, and pick a prompt. It appears in the message box, ready for whatever you want to add. Prompt Starters edits the draft. Eclipse draws the welcome panel. Notes adds a shared Markdown notebook. All three are on by default.
 
 </Lede>
 
 <Learn>
 
-- Choose between a theme, a workspace contribution, and a replacement client.
+- Choose between an add-on, a CSS theme, a UI extension and a replacement client.
 - Follow a prompt into the composer and a note from the chat to disk.
 - Trace a reviewed Git commit into the web build and see what a browser switch does.
 - Identify the trust you place in an installed extension.
@@ -93,14 +103,14 @@ Open a new chat, click **Starters** in the composer, and pick a prompt. It appea
 ## Pick the part of the workspace you want to change
 
 <Figure caption="Start with the change you want to make. Each option gives you control over a different part of the browser experience." wide>
-  <Compare id="ways-to-extend" title="Three ways to change the workspace" {...ways} />
+  <Compare id="ways-to-extend" title="Four ways to change the workspace" {...ways} />
 </Figure>
 
-If the workspace already does what you want, a theme can change how it looks. For a new action, a UI extension can register a command or put a component in a <Term id="ui-slot">UI slot</Term>, a named place in the existing screen. To replace the composer or transcript, edit the workspace or build a client against the server’s HTTP routes. <Source file="packages/web/src/lib/ui-extensions.ts" />
+Start with an [add-on](/handbook/add-ons/). It needs no build, and Pilot can write it for you. This chapter is for what an add-on can’t do. A UI extension puts a compiled Svelte component in a <Term id="ui-slot">UI slot</Term>, a named place in the existing screen. To replace the composer or transcript, edit the workspace or build a client against the server’s HTTP routes. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="docs/customization.md" />
 
 The `sidebar` slot sits above the footer of the **left** chat list. `headerActions` goes before Appearance and `newConversation` above the composer. <Source file="packages/web/src/App.svelte" />
 
-To add a tab on the **right**, return a title and a Svelte component from `panel(context)`. For example, `panel: () => ({ title: 'Checklist', component: Checklist })`. Return `undefined` to hide it. Eclipse uses this hook for Notes. <Source file="packages/web/src/lib/ui-extensions.ts" />
+To add a tab on the **right**, return a title and a Svelte component from `panel(context)`. For example, `panel: () => ({ title: 'Checklist', component: Checklist })`. Return `undefined` to hide it. Notes uses this hook. <Source file="packages/web/src/lib/ui-extensions.ts" />
 
 `composerActions` sits beside Runtime. The `appearance` component stays mounted even when the picker is closed, so it can apply saved settings as soon as the page loads. <Source file="packages/web/src/lib/AppearancePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
@@ -117,7 +127,7 @@ Each slot component has a Svelte error boundary that can show a local failure me
     source={{ file: 'packages/web/src/extensions/prompt-starters/index.ts' }} />
 </Figure>
 
-The bundled `prompt-starters` module registers the toolbar button and the `/starter` command. In a new chat, the button offers one shared list of prompts. The command inserts its first prompt. Both call `insertStarter()`, which replaces a starter prefix if there already is one and keeps the text after it. That lets you try another starter without retyping your own words. <Source file="packages/web/src/extensions/prompt-starters/index.ts" /> <Source file="packages/web/src/extensions/prompt-starters/prompts.ts" />
+The bundled `prompt-starters` module registers the toolbar button and the `/starter` command. In a new chat, the button offers one shared list of prompts. The command inserts its first prompt. Both call `insertStarter()`, which replaces a starter prefix if there already is one and keeps the text after it. <Source file="packages/web/src/extensions/prompt-starters/index.ts" /> <Source file="packages/web/src/extensions/prompt-starters/prompts.ts" />
 
 <Aside>
 
@@ -129,15 +139,15 @@ A command has a slash name, a searchable label and a `run(context)` function. Ad
 
 <Callout type="try" title="Change starters with a draft in place">
 
-In a new chat with **Starters** enabled, type a few words, pick a starter from its menu, and pick another. Watch the suggested opening change while your words stay in the box. Leave the text there, open the quick switcher with <Kbd>Cmd K</Kbd> or <Kbd>Ctrl K</Kbd>, and choose **Insert a prompt starter** to run the command on that same draft. <Source file="packages/web/src/extensions/prompt-starters/Starters.svelte" /> <Source file="tests/browser/chat.spec.ts" />
+In a new chat with **Starters** enabled, type a few words, pick a starter from its menu, and pick another. Your words stay in the box. Leave them there, open the quick switcher with <Kbd>Cmd K</Kbd> or <Kbd>Ctrl K</Kbd>, and choose **Insert a prompt starter** to run the command on that same draft. <Source file="packages/web/src/extensions/prompt-starters/Starters.svelte" /> <Source file="tests/browser/chat.spec.ts" />
 
 </Callout>
 
 <DeepDive title="A rejected module leaves its command names available">
 
-`loadUiExtensions()` sorts the enabled IDs and starts the imports together. It walks the settled results in that sorted order. The default export’s ID has to match its registered name. IDs start with a lowercase letter and can continue with lowercase letters, digits, dots, underscores, or hyphens. Slash names use the same initial letter after the slash, with lowercase letters, digits, underscores, or hyphens to follow. The loader checks that slot fields, `panel` and `search`, when present, are functions. If the module sets `usesHostExtensions`, its value must be a boolean. <Source file="packages/web/src/lib/load-ui-extensions.ts" />
+`loadUiExtensions()` sorts the enabled IDs and starts the imports together. It walks the settled results in that sorted order. The default export’s ID has to match its registered name. IDs start with a lowercase letter and can continue with lowercase letters, digits, dots, underscores, or hyphens. Slash names use the same initial letter after the slash, with lowercase letters, digits, underscores, or hyphens to follow. The loader checks that slot fields, `panel` and `search`, when present, are functions. Each action for selected text needs a label and a `run` function. Add-ons pass the same checks, under IDs that start with `addon.`. <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/addon-page.ts" />
 
-Suppose two modules both claim `/checklist`. The first valid one in ID order gets the name. The second module fails as a unit, including any valid slot it also offered. Names are committed only after every command in the module passes validation, so a broken module claims none. Built-in slash names are reserved before any imports register. An import or validation failure appears under **Browser extension errors** in **Settings → Extensions**. The registry test makes this concrete. One module lists an available name and then collides with a built-in name. A later valid module still gets the first name. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/test/load-ui-extensions.test.ts" />
+Suppose two modules both claim `/checklist`. The first valid one in ID order gets the name. The second module fails as a unit, including any valid slot it also offered. Names are committed only after every command in the module passes validation, so a broken module claims none. Built-in slash names are reserved before any imports register. An import or validation failure appears under **Errors in this page** in **Settings → Add-ons**. The registry test makes this concrete. One module lists an available name and then collides with a built-in name. A later valid module still gets the first name. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/Addons.svelte" /> <Source file="packages/web/test/load-ui-extensions.test.ts" />
 
 If `available` or `search` throws, Pilot hides that command or those results and logs the error in the browser console. If you choose a result and its action fails, the error appears by the composer as long as you’re still in the same chat. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
 
@@ -147,43 +157,47 @@ App’s `setDraft()` checks that the chat is still the same and the draft is edi
 
 </DeepDive>
 
-## Eclipse combines the extension hooks
+<span id="eclipse-combines-the-extension-hooks"></span>
 
-In a new chat, look beside the rocket and sun for the model, theme and fonts. Open **Enabled features** to see which extensions run in the browser and which the server offers. <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+## Notes combines the extension hooks
 
-Eclipse’s `newConversation` fills the welcome area. Its `appearance` adds controls to the picker. <Source file="packages/web/src/extensions/eclipse/index.ts" />
+In a new chat, look beside the rocket and sun for the model, theme and fonts. Eclipse draws this with just two slots, `newConversation` for the panel and `appearance` for its controls in the picker. Open **Enabled features** to see which extensions run in the browser and which the server offers. <Source file="packages/web/src/extensions/eclipse/Home.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" />
 
-```ts title="packages/web/src/extensions/eclipse/index.ts" source
+**Notes** uses most of the other hooks. It is an [add-on](/handbook/add-ons/) that comes with Pilot. Its page part is a large Svelte component, so it is built with Pilot, and its server part is an ordinary one. <Source file="docs/adr-add-ons.md" />
+
+```ts title="packages/web/src/addons/notes/index.ts" source
 export default {
-  id: 'eclipse',
-  usesHostExtensions: true,
-  appearance: Appearance,
-  newConversation: Home,
-  headerActions: HeaderActions,
-  panel: context => !logbookAvailable(context) && notesAvailable(context)
-    ? { title: 'Notes', load: loadNotes } : undefined,
-  commands: noteCommands,
-  search: searchNotes
+  id,
+  headerActions: Unsaved,
+  panel: () => ({ title: 'Notes', load }),
+  commands: [
+    { command: '/notes', label: 'Open notes', run: context => openNote(context, { view: 'resume' }) },
+    { command: '/new-note', label: 'New note', run: context => openNote(context, { view: 'new' }) }
+  ],
+  selectionActions: [{ label: 'Save note', async run(passage, context) { openNote(context, { view: 'note', record: await saveNote(passage) }); } }],
+  async search(query, context) {
+    // …
+  }
 } satisfies UiExtension;
 ```
 
-**Select a passage** in the chat or in tool output in **Tasks**. Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/extensions/eclipse/Selection.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/capture.js" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
+**Select a passage** in the chat or in tool output in **Tasks**. Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/lib/Selection.svelte" /> <Source file="packages/web/src/lib/capture.js" /> <Source file="packages/web/src/addons/notes/Notes.svelte" />
 
-**Find it again.** The quick switcher searches note titles. **Notes** in the right sidebar also searches the body and the title of the source chat. Eclipse keeps both changes if you pin a note in one tab and edit its text in another. If both tabs change the text differently, choose **Keep mine** or **Load theirs**. <Source file="packages/web/src/extensions/eclipse/notes/draft.svelte.js" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+**Find it again.** The quick switcher searches note titles. **Notes** in the right sidebar also searches the body and the title of the source chat. Notes keeps both changes if you pin a note in one tab and edit its text in another. If both tabs change the text differently, choose **Keep mine** or **Load theirs**. <Source file="packages/web/src/addons/notes/draft.svelte.js" /> <Source file="packages/web/src/addons/notes/index.ts" /> <Source file="addons/notes/server.mjs" />
 
-Signed-in browsers on the same Pilot instance share one notebook. Eclipse’s [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) saves notes in `extensions/eclipse/notes.sqlite` under Pilot’s data directory. It handles HTTP requests and gives the model no tools to read your notes. If you send a passage in a chat, it goes to the model provider. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+Signed-in browsers on the same Pilot instance share one notebook, `extensions/addon.notes/notes.sqlite` in Pilot’s data directory. The model has no tools to read your notes. If you send a passage in a chat, it goes to the model provider. To turn Notes off for everyone, use **Settings → Add-ons**. Your notes stay. <Source file="addons/notes/server.mjs" /> <Source file="packages/web/src/lib/Addons.svelte" />
 
-When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), Eclipse hides **Notes**. Choose **Open Logbook** at the bottom of **Files** or enter `/notes` to open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), **Save to Logbook** appears beside **Save note**. It sends the passage, chat title and URL even with web access off. **Open Logbook** at the bottom of **Files** or `/logbook` opens it in another browser tab. With Notes turned off, `/notes` and `/new-note` open Logbook too. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/lib/default-commands.ts" />
 
-<DeepDive title="How Eclipse knows whether to show Notes">
+<DeepDive title="How the page learns what the server offers">
 
-When a registered module sets `usesHostExtensions: true`, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions` after sign-in. It shares the list through `context.hostExtensions`. Pilot refreshes the list when you open **Enabled features** or close Settings after visiting **MCP servers**. A failed refresh keeps the last successful list. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+After sign-in, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions`. It shares the list through `context.hostExtensions`. Pilot refreshes the list when you open **Enabled features** or close Settings after visiting **MCP**. A failed refresh keeps the last successful list. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-**Settings** and the quick switcher use the same list. Opening the switcher or Info calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP servers**. Each tab loads on first visit. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP servers** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
+**Settings** and the quick switcher use the same list. Opening Settings, the switcher, **Info** or **Files** calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP**. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
-The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. `notesAvailable()` checks `context.hostExtensions` for `eclipse`. When `logbookAvailable()` finds `mcp.logbook`, `/notes` and `/new-note` use Logbook even with the notebook off. **Files** can show Logbook links even if you disable Eclipse in the browser. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+`loadAddons()` makes a second request, `GET /api/v1/addons`, and the workspace doesn’t wait for it. For each add-on that is on and has a page part, `pageModules()` supplies an import. Then `loadUiExtensions()` builds the registry again with startup modules and add-ons together. It runs once more after each change in Settings or from a chat. <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/lib/addon-page.ts" />
 
-When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/notes`. After checking the session, Hono looks up the handler for `eclipse`. If the handler is missing, Hono returns `404`. **Save to Logbook** posts to `/api/v1/extensions/mcp.logbook/notes`. `logbookNotes()` first looks for an entry with the same text and link, then calls Logbook’s `write` tool if the entry is missing. No model takes part and no approval is needed, because you chose the passage. <Source file="packages/web/src/extensions/eclipse/notes/api.js" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/logbook.ts" />
+When you save a selection, the browser posts it to `/api/v1/extensions/addon.notes/notes`. After checking the session, Hono looks up the handler for `addon.notes`. With Notes off there is none, and Hono returns `404`. **Save to Logbook** posts to `/api/v1/extensions/mcp.logbook/notes`. `logbookNotes()` first looks for an entry with the same text and link, then calls Logbook’s `write` tool if the entry is missing. No model takes part and no approval is needed, because you chose the passage. <Source file="packages/web/src/addons/notes/api.js" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/logbook.ts" />
 
 </DeepDive>
 
@@ -193,7 +207,7 @@ When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/n
   <Walkthrough id="extension-install" title="From reviewed commit to browser" {...install} />
 </Figure>
 
-An external extension needs a local Git checkout with one `index.ts` or `index.js` at its root. Suppose you reviewed a `checklist` extension in the folder next to Pilot. From Pilot’s checkout, pass its exported ID, repository root and full commit ID to the installer. Replace `<full-commit>` with the ID you reviewed. <Source file="scripts/ui-extension.mjs" />
+This needs a Pilot that you built from its source. An external extension needs a local Git checkout with one `index.ts` or `index.js` at its root. Suppose you reviewed a `checklist` extension in the folder next to Pilot. From Pilot’s checkout, pass its exported ID, repository root and full commit ID to the installer. Replace `<full-commit>` with the ID you reviewed. <Source file="scripts/ui-extension.mjs" />
 
 ```sh
 pnpm ui-extension enable checklist ../pilot-checklist '<full-commit>'
@@ -207,7 +221,7 @@ The installer copies every regular file in the commit, including files the brows
 
 <Callout type="key" title="Installation grants page access">
 
-Open **Settings → Extensions** to see the installed names and descriptions. The warning there explains why trust matters. Disabling an extension leaves any messages it sent or settings it changed in place. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" />
+Open **Settings → Add-ons** to see the installed names and descriptions. Disabling an extension leaves any messages it sent or settings it changed in place. <Source file="packages/web/src/lib/Addons.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" />
 
 A UI extension runs in the workspace page. It can read the page and make API requests using your signed-in session. The browser sends the HttpOnly session cookie on matching requests and keeps its value out of page scripts. Protected routes still require a valid session. The module can run as soon as it imports, before registration checks and before sign-in. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/app.ts" />
 
@@ -231,9 +245,9 @@ The installer copies the files into a staging directory, publishes it at `<id>-<
 
 ## Your browser can skip an installed extension
 
-In **Settings → Extensions**, turn off Eclipse, Prompt Starters or a module installed from Git. Choose **Reload to apply**. If you have unsaved settings, Pilot asks before discarding them. On reload, this browser skips the module and its palettes for this workspace. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/appearance-init.js" />
+In **Settings → Add-ons**, turn off Eclipse, Prompt starters or a module installed from Git. Choose **Reload to apply**. If you have unsaved settings, Pilot asks before discarding them. On reload, this browser skips the module and its palettes for this workspace. <Source file="packages/web/src/lib/Addons.svelte" /> <Source file="packages/web/src/appearance-init.js" />
 
-[Discourse and Logbook](/handbook/mcp-tools/) are off by default. Their switches show or hide setup buttons in **MCP servers** immediately. Existing connections keep working. Pilot loads the Discourse form when you open it. Logbook uses the shared form with a fixed server name. Neither adds a public UI slot. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
+[Discourse and Logbook](/handbook/mcp-tools/) are off by default. Their switches show or hide setup buttons in **MCP** immediately. Existing connections keep working. Pilot loads the Discourse form when you open it. Logbook uses the shared form with a fixed server name. Neither adds a public UI slot. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
 
 <Callout type="gotcha" title="The switch affects only this browser">
 
@@ -249,17 +263,15 @@ Turning off a startup module writes `1` to `pilot.disabledExtension:<base>:<id>`
 
 For example, a Git pin for `eclipse` replaces the bundled browser module and its palettes. Run `pnpm ui-extension disable eclipse` from Pilot’s root to remove the pin, then rebuild and reload to use the bundled copy. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/vite.config.ts" />
 
-The server makes its own choice. A path for `eclipse` in `[extensions.modules]` takes precedence and still needs explicit enablement. Remove that path to use the bundled notebook. With default extensions, remove the redundant `"eclipse"` from `extensions.add`. With a strict allowlist, keep `"eclipse"` in `extensions.enabled`. Restart Pilot and reload the workspace. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/extensions/eclipse/README.md" />
-
 </DeepDive>
 
 ## The page picks its palette before Svelte starts
 
-On a first visit with Eclipse, Pilot opens in **Dark** with Starship Dawn. **Light** selects Starship Day. Under **Appearance**, choose from eight dark and three light <Term id="palette">palettes</Term>. **System** follows your device and remembers a palette for each scheme. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/themes/dark/eclipse-starship-dawn.css" /> <Source file="packages/web/src/extensions/eclipse/themes/light/eclipse-starship-day.css" />
+On a first visit with Eclipse, Pilot opens in **Dark** with Starship Dawn. **Light** selects Starship Day. Under **Appearance**, choose from eight dark and three light <Term id="palette">palettes</Term>. Nine of them come from the add-on **Palettes**. **System** follows your device and remembers a palette for each scheme. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/themes/dark/eclipse-starship-dawn.css" /> <Source file="packages/web/src/extensions/eclipse/themes/light/eclipse-starship-day.css" />
 
-In **Eclipse preferences**, **UI font** and **Chat font** both start with Instrument Sans. Choose **Literata** under **Chat font** to change just the chat text. Code keeps JetBrains Mono. You can hide the home panel and keep Notes. <Source file="packages/web/src/extensions/eclipse/Appearance.svelte" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
+In **Eclipse preferences**, **UI font** and **Chat font** both start with Instrument Sans. Choose **Literata** under **Chat font** to change just the chat text. Code keeps JetBrains Mono. <Source file="packages/web/src/extensions/eclipse/Appearance.svelte" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
 
-To add a palette, put a CSS file in your extension’s `themes/light/` or `themes/dark/` folder. The filename supplies the palette ID. For example, `eclipse-starship-dawn.css` uses the selector `[data-scheme="dark"][data-palette="eclipse-starship-dawn"]`. The same selector colors the page and its swatch in the picker. <Source file="packages/web/src/extensions/eclipse/themes/dark/eclipse-starship-dawn.css" /> <Source file="packages/web/src/lib/AppearancePicker.svelte" />
+For a palette of your own, [make a theme in an add-on](/handbook/add-ons/#make-a-theme). To change fonts or the layout too, put a CSS file in your extension’s `themes/light/` or `themes/dark/` folder. The filename supplies the palette ID. For example, `eclipse-starship-dawn.css` uses the selector `[data-scheme="dark"][data-palette="eclipse-starship-dawn"]`. The same selector colors the page and its swatch in the picker. <Source file="packages/web/src/extensions/eclipse/themes/dark/eclipse-starship-dawn.css" /> <Source file="packages/web/src/lib/AppearancePicker.svelte" />
 
 The `pilot-workspace-assets` Vite plugin discovers palettes at build time and writes their metadata into the page. A blocking script, `appearance-init.js`, restores saved choices on the document root before Svelte starts. <Source file="packages/web/vite.config.ts" /> <Source file="packages/web/index.html" />
 
@@ -277,13 +289,13 @@ The plugin generates one stylesheet per extension that supplies palettes. It req
 
 Put `/* Preferred theme */` on its own line for a scheme’s first choice. Vite marks it `data-preferred="true"`. Use `/* Default theme */` to set the starting mode too. That marker becomes `data-preferred="default"`. Git installs come first, then bundled extensions. When a saved choice is missing or invalid, `appearance-init.js` uses the first enabled default for the mode and the first enabled marker in each scheme for its palette. Without a palette marker it uses the base colors. <Source file="packages/web/vite.config.ts" /> <Source file="packages/web/src/appearance-init.js" />
 
-The generated page starts with the extension stylesheets disabled. The initializer reads the stored switches, removes palette metadata and stylesheet tags for disabled IDs, enables the other extension stylesheets, and records the disabled IDs on the document root. `createExtensions()` reads that list before it calls the module loader. Palette filtering depends on the saved switches, so a module that fails JavaScript registration can still have a palette in the picker. The picker reads the surviving metadata through `palettesFor()` and listens for appearance updates through the store in `appearance.ts`. <Source file="packages/web/vite.config.ts" /> <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/appearance.ts" />
+The generated page starts with the extension stylesheets disabled. The initializer reads the stored switches, removes palette metadata and stylesheet tags for disabled IDs, enables the other extension stylesheets, and records the disabled IDs on the document root. `createExtensions()` reads that list before it calls the module loader. Palette filtering depends on the saved switches, so a module that fails JavaScript registration can still have a palette in the picker. The picker reads the surviving metadata through `palettesFor()`, adds the themes of add-ons and listens for updates through the store in `appearance.ts`. <Source file="packages/web/vite.config.ts" /> <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/appearance.ts" />
 
 </DeepDive>
 
 ## A replacement client keeps the server API
 
-Put your `index.html`, assets and `pilot-base-path.txt` in `packages/web/build/`. The text file must contain the mount path with a trailing slash, usually `/`. Keep your source elsewhere. Run `pnpm --filter @starbayhq/pilot-server build`, then `pnpm start`. A full `pnpm build` would overwrite your client. <Source file="packages/server/src/host.ts" /> <Source file="package.json" />
+Put your `index.html`, assets and `pilot-base-path.txt` in `packages/web/build/`. The text file must contain the mount path with a trailing slash, usually `/`. Keep your source elsewhere. Run `pnpm --filter @starbayhq/pilot-server build`, then `pnpm start`. A full `pnpm build` would overwrite your client. <Source file="packages/server/src/sign-in.ts" /> <Source file="package.json" />
 
 For a first round trip, sign in and create or select a conversation through the [HTTP API](/handbook/http-api/). Serve the client on the configured origin so requests carry the session cookie and writes have the origin Hono expects. <Source file="packages/server/src/request-guards.ts" />
 
@@ -295,8 +307,9 @@ A button can fill the draft before you ever send it. Once you do send it, where 
 
 <Recap>
 
-- Prompt Starters and Eclipse run by default. Eclipse checks the server’s extension list before it offers Notes or, if you connected it, Logbook.
+- Start with an add-on. Write a UI extension when you need Svelte components that are built with Pilot.
+- Prompt Starters and Eclipse run in each browser by default. Notes is an add-on, on or off for everyone.
 - Reload after changing a startup module. Discourse and Logbook setup switches take effect immediately.
-- Themes change styles before Svelte starts. A replacement client can own the screen and still use Pilot’s HTTP API and event stream.
+- The page picks its palette before Svelte starts. A replacement client can own the screen and still use Pilot’s HTTP API and event stream.
 
 </Recap>
