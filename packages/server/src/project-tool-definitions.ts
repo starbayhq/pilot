@@ -13,14 +13,14 @@ export const projectReadParameters = obj({
 });
 
 const bashArguments = {
-  command: str({ minLength: 1, description: 'Long output is cut. Save that of a long build or test run to a file. Start with `set -o pipefail` if you pipe a command whose failure matters.' }),
+  command: str({ minLength: 1, description: 'Start with `set -o pipefail` if you pipe a command whose failure matters.' }),
   description: opt(str({ description: 'Short purpose for the transcript.' })),
   working_dir: opt(str({ description: 'Relative to the selected project, or an absolute directory.' }))
 };
 
 export const bashDefinition = {
   name: 'bash',
-  description: 'Run Bash in a fresh project shell with stdin closed. Local and SSH have network access. For persistent work use managed services or local bash_background.',
+  description: 'Run Bash in a fresh project shell with stdin closed. You get up to 50 KiB of output, or the start and end of a longer one, so run tests, checks and builds without tail, head or grep. Local and SSH have network access. For persistent work use managed services or local bash_background.',
   parameters: obj({
     ...bashArguments,
     timeout: opt(int({ minimum: 1, maximum: 3600, description: 'Foreground command timeout in seconds. Defaults to 60.' }))
@@ -35,6 +35,8 @@ export function checkBashCommand(command: string) {
 
 const head = { retain: 'head', maxBytes: 4 * 1024, maxLines: 200 } as const;
 const tail = { retain: 'tail', maxBytes: 12 * 1024, maxLines: 1000 } as const;
+// Models like to end a test run with `| tail -5`. When something failed, they run it again and again with other filters.
+const filtered = /\|\s*(?:tail|head|grep|rg|sed|awk)\b/, slowSeconds = 5;
 type RunBash = (input: { command: string; cwd?: string; timeout: number }, output: (text: string) => void, ctx: Context) => Promise<number>;
 
 export function projectShell(run: RunBash, extra: readonly ToolRegistration[] = []): Extension {
@@ -43,6 +45,7 @@ export function projectShell(run: RunBash, extra: readonly ToolRegistration[] = 
     async execute({ command, working_dir: cwd, timeout = 60 }, api, ctx) {
       checkBashCommand(command);
       let first = '', last = '';
+      const started = performance.now();
       const code = await run({ command, cwd, timeout }, chunk => {
         api.output(chunk);
         // Keep one extra character for partial lines. Defer UTF-8 and line counting until the command exits.
@@ -50,6 +53,7 @@ export function projectShell(run: RunBash, extra: readonly ToolRegistration[] = 
         last = chunk.length > tail.maxBytes ? chunk : last + chunk;
         if (last.length > 2 * tail.maxBytes) last = last.slice(-tail.maxBytes - 1);
       }, ctx);
+      const seconds = Math.round((performance.now() - started) / 1000);
       const retained = api.retainedOutput();
       // Cut before stripping terminal escapes. A sanitized tail can otherwise overlap the head.
       const text = retained.truncated
@@ -58,7 +62,10 @@ export function projectShell(run: RunBash, extra: readonly ToolRegistration[] = 
         : retained.text;
       return { output: text ? [{ type: 'text', text }] : [], isError: code !== 0, diagnostics: [{
         severity: code === 0 ? 'info' : 'error', code: 'exit_code', message: `Project command exited with code ${code}.`
-      }] };
+      }, ...(seconds >= slowSeconds && filtered.test(command) ? [{
+        severity: 'info' as const, code: 'filtered_output',
+        message: `This took ${seconds} seconds, and a filter hid part of its output. If you need more of it, save all of it to a file in one run and search that file. Don't run it again with another filter.`
+      }] : [])] };
     }
   });
   return defineExtension({ name: projectShellName, tools: [bash, ...extra] });

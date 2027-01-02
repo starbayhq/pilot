@@ -198,6 +198,19 @@ it('keeps complete Bash output until the byte limit, then shows both ends withou
   expect(clean.text).toBe('ab\nunique\n[... output omitted ...]\nend\n' + exit);
 });
 
+it('says after a slow command that a filter hid part of its output', async () => {
+  using clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const seconds = [50, 50, 1];
+  attach(async () => {
+    clock.mockReturnValue(clock() + seconds.shift()! * 1000);
+    return { ok: true, value: { exitCode: 0 } };
+  });
+  const [cut, whole, quick] = await run(...['pnpm test 2>&1 | tail -5', 'pnpm test', 'pnpm test | grep FAIL']
+    .map(command => fauxToolCall('bash', { command })));
+  expect(cut.text).toContain('This took 50 seconds, and a filter hid part of its output.');
+  expect(whole.text + quick.text).not.toContain('filter');
+});
+
 it('detects a timeout by elapsed time, not by the exit code alone', async () => {
   using clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const outcomes = [
