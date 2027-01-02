@@ -14,6 +14,7 @@ import { AttachmentMessage, ResumeMessage, RoutineMessage, approvalDenied, isEmp
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
+import { BackgroundJobEnd } from './background-jobs.ts';
 import { activeJob, continueJob, jobSection } from './jobs.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
@@ -236,7 +237,8 @@ function repeatedRounds(messages: readonly Message[]) {
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
   projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<string | undefined>,
-  describeProject?: (pin: WorkspacePin) => string) {
+  describeProject?: (pin: WorkspacePin) => string,
+  awaitsJob = async (_chat: string) => false) {
   function recordToolError({ conversationId: id, taskId }: HookApi, ctx: Context) {
     return harness().commit(async tx => {
       const { routineZone, request } = await tx.doc(Chat, id);
@@ -417,13 +419,13 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if (!job && (!notice || last)) return;
         const first = (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.first;
         if (first === undefined) return;
-        const open = job && await continueJob(harness(), api, first, last, ctx);
+        const open = job && await continueJob(harness(), api, first, last, awaitsJob, ctx);
         if (open) return { kind: 'continue', continue: [open] };
         if (!notice || last) return;
         // The saved request itself shows that this run has had one, so a crash cannot leave a record without the request.
         for (let cursor: Cursor | undefined; ;) {
           const page = await api.entries({ minEntryId: first }, transcriptPageSize, cursor, ctx);
-          if (page.items.some(entry => entry.model?.some(noticeText))) return;
+          if (page.items.some(entry => !BackgroundJobEnd.is(entry) && entry.model?.some(noticeText))) return;
           if (!page.next) return { kind: 'continue', continue: [notice] };
           cursor = page.next;
         }

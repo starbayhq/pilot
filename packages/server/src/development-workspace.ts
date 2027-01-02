@@ -14,7 +14,7 @@ import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
 import { changesWorker, waitForWorker } from './project-worker.ts';
 import { replySnapshots } from './reply-snapshots.ts';
-import { localBackgroundJobTools } from './local-background-jobs.ts';
+import { localBackgroundJobs } from './local-background-jobs.ts';
 
 export type DevelopmentConfig = { host: string; user: string; ssh_config?: string; projects_root?: string; projects?: Record<string, string> };
 type RemoteProject = { id: string; directory: string; identity: string };
@@ -34,7 +34,8 @@ export function localWorkspaceAccount() {
   return { account };
 }
 
-export async function createLocalTools(directory: string, dataDir: string, lifecycle: Lifecycle = {}, folders: Record<string, string> = {}) {
+export async function createLocalTools(directory: string, dataDir: string, lifecycle: Lifecycle = {}, folders: Record<string, string> = {},
+  jobs = localBackgroundJobs(posix.join(dataDir, 'workspace-jobs'))) {
   const { account, setup } = localWorkspaceAccount();
   if (setup) throw new Error(setup);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -45,7 +46,7 @@ export async function createLocalTools(directory: string, dataDir: string, lifec
     machine = /"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i.exec(stdout)?.[1];
     if (!machine) throw new Error('Could not identify this Mac for the local workspace.');
   }
-  return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { dataDir, machine });
+  return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { dataDir, machine, jobs });
 }
 
 // The runner starts both foreground commands and detached jobs. MCP credentials can
@@ -58,7 +59,8 @@ function localProjectEnvironment() {
   return Object.fromEntries(names.map(name => [name, process.env[name]]));
 }
 
-async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, local?: { dataDir: string; machine?: string }) {
+async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle,
+  local?: { dataDir: string; machine?: string; jobs: ReturnType<typeof localBackgroundJobs> }) {
   const runnerUrl = new URL('../src/development-runner.mjs', import.meta.url);
   const sources = [searchWorker, changesWorker];
   if (!local) sources.push(runnerUrl, new URL('../src/project-files.mjs', import.meta.url));
@@ -250,7 +252,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       operation: 'bash', directory, identity, ...input
     }, ctx.abortSignal, output));
     return result.code;
-  }, local ? localBackgroundJobTools(posix.join(local.dataDir, 'workspace-jobs'), binding, invoke) : []);
+  }, local ? local.jobs.tools(binding, invoke) : []);
   const fileLock = randomUUID();
   // A script can ask for many files at once. SSH refuses too many new connections, which would look like an outage.
   let turns = 0;

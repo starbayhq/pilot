@@ -53,11 +53,13 @@ import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './o
 import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
+import { BackgroundJobEnd, jobEnd, jobNotice, wakeLimit, type BackgroundJobs, type EndedJob } from './background-jobs.ts';
 import { activeJob, autoApproved, jobFrom, jobTurns, runsCheck } from './jobs.ts';
 import { undoneMessage, undoneText, type UndoneFiles } from './undone-reply.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
 export { RuntimeError } from './errors.ts';
+export { waitingChat, type BackgroundJobs, type WaitingChat } from './background-jobs.ts';
 export { ChatGPTAccountMismatch } from './credentials.ts';
 export { NoEligibleModels } from './models.ts';
 export { nextOccurrence } from './routine-schedule.ts';
@@ -133,6 +135,7 @@ export interface WorkspaceLocations {
     /** Puts the changes of a copy into the original. Returns the number of files. */
     move(name: string): Promise<{ files: number }>;
   };
+  backgroundJobs?: BackgroundJobs;
   /** Report binding changes discovered outside a settings save, such as a lost connection. */
   subscribe?(notify: () => void): () => void;
 }
@@ -309,7 +312,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   });
   const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject, async chat => await locations?.backgroundJobs?.awaited(chat) ?? false);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   const chatHistory = createChatHistory(() => harness);
   function nameInstruction() {
@@ -1536,7 +1539,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
     }
     async function place(draft: Omit<InputSubmissionDraft, 'type' | 'whenBusy'>, pin?: WorkspacePin, allowQuestions = false, job?: ReturnType<typeof jobFrom>) {
-      const resume = draft.entry?.kind === ResumeMessage.kind;
+      const ended = jobEnd(draft.entry);
+      // The end of a background job goes on with the reply that started it, if that is still the latest.
+      const resume = draft.entry?.kind === ResumeMessage.kind || ended?.reply === String(meta.reply);
       const continued = (resume || isQuestionAnswer(draft.entry)) && meta.interactive;
       const manual = !resume && !!draft.requestId && !draft.requestId.startsWith('routine:') && !pin;
       if (resume && !continued && requiresInteractiveSession(model.provider)) {
@@ -1545,7 +1550,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
       if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs, meta.steers);
-      await closeResult(tx, conv.id, !!draft.requestId && !draft.requestId.startsWith('routine:'));
+      await closeResult(tx, conv.id, !ended && !!draft.requestId && !draft.requestId.startsWith('routine:'));
       // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
       // and Resume sends only what its own run has missed.
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
@@ -1584,6 +1589,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           meta.interactive.attachment = attachmentInstruction(id, draft.entry.data);
         }
       }
+      if (ended) meta.wakes = (meta.wakes ?? 0) + 1;
+      else delete meta.wakes;
       // Reapply current grants, including revocations. Pi records no change for equal values.
       if (pin) meta.routineWorkspace = { ...pin };
       else delete meta.routineWorkspace;
@@ -1657,6 +1664,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       throw new RuntimeError(400, 'Supply a message up to 32768 characters and a request ID up to 128 characters.');
     }
     if (requestId.startsWith('routine:')) throw new RuntimeError(400, 'Request IDs that start with routine: belong to scheduled prompts.');
+    if (requestId.startsWith('background:')) throw new RuntimeError(400, 'Request IDs that start with background: belong to background jobs.');
     if (requestId.startsWith('resume:')) throw new RuntimeError(400, 'Request IDs that start with resume: belong to resumed responses.');
     if (followUp && !steerId) throw new RuntimeError(400, 'Supply steerId for a follow-up.');
     if (steerId !== undefined && attachments.length) throw new RuntimeError(400, 'Steering accepts text only.');
@@ -1803,12 +1811,40 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return { id: String(result.id), requestId };
     });
   }
+  /** Goes on with a chat whose background job has ended. Resolves to false while the chat can’t take it. */
+  function wake(job: EndedJob) {
+    return exclusive(async () => {
+      if (closed || drain.stopping) return false;
+      const requestId = 'background:' + job.id;
+      try {
+        const conv = await writable(job.chat);
+        const started = await conv.commit(async tx => {
+          if (await tx.submissionByRequest(conv.id, requestId)) return;
+          const meta = await tx.doc(Chat, conv.id), live = await tx.doc(LiveDoc, conv.id);
+          // What the owner stopped, put away or moved to another project stays as it is.
+          if (!meta.interactive || meta.archived || projectScope(meta) !== job.scope || (meta.wakes ?? 0) >= wakeLimit) return;
+          if (!live.run && live.runFailure) return;
+          if (await openQuestion(tx, conv.id)) throw new AdmissionBusy(409, 'The chat waits for an answer.');
+          const { place } = await admission(tx, conv, { job: job.reply === String(meta.reply) && !!activeJob(meta) });
+          return place({ content: [jobNotice(job)], entry: { kind: BackgroundJobEnd.kind, data: { reply: job.reply } }, requestId },
+            undefined, !!meta.interactive.questionInputs);
+        }, context);
+        if (started) await checkRunDeadline(conv.id);
+        return true;
+      } catch (error) {
+        if (!(error instanceof RuntimeError) || error.status === 503) throw error;
+        // Without its chat or its model, nothing can go on.
+        return !(error instanceof AdmissionBusy);
+      }
+    });
+  }
   function checkOpen() {
     if (closed || drain.stopping) throw new RuntimeError(503, 'Pilot is shutting down.');
   }
-  let unsubscribeLocations: (() => void) | undefined;
+  let unsubscribeLocations: (() => void) | undefined, unwatchJobs: (() => void) | undefined;
   function close() {
     if (closed) return closed;
+    unwatchJobs?.();
     clearBudgets();
     closed = Promise.all([line, searches, changingLocations, alerts.close(), ...Array.from(fileWork.keys(), work => work.catch(() => {}))]).then(() => harness.close(context))
       .finally(unsubscribeLocations).finally(() => index?.close()).finally(() => providers.close()).finally(release);
@@ -1915,6 +1951,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       await alerts.start();
       harness.resume();
     });
+    unwatchJobs = locations?.backgroundJobs?.watch(wake);
   } catch (error) {
     await close(); throw error;
   }

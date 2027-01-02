@@ -42,6 +42,7 @@ export const jobSection = section('pilot_job', async ({ read, conversationId }, 
   const job = activeJob(await read.snapshot(Chat, conversationId, ctx));
   if (job) return 'The user handed you a job and may be away. It is done when this command succeeds in the project folder after your last change:\n'
     + job.check + '\nRun it with bash exactly as written, without working_dir, and give it enough timeout. Pilot reads the result itself and sends you back to work until it succeeds. '
+    + 'If a background command has to end first, start it with wake and finish your answer. '
     + 'Fix the cause of a failure. Never weaken the command, its tests or its configuration to make it pass. '
     + 'Decide small questions yourself and name them at the end. In your final answer, say what you changed and what the user should look at.';
 });
@@ -76,16 +77,18 @@ async function progress(job: { check: string }, first: EntryId, api: HookApi, ct
 }
 
 /** Sends the model back to work, or records how the job ended. `last`: this answer ends the reply in any case. */
-export async function continueJob(harness: Harness, api: HookApi, first: EntryId, last: boolean, ctx: Context): Promise<Notice | undefined> {
+export async function continueJob(harness: Harness, api: HookApi, first: EntryId, last: boolean,
+  awaitsJob: (chat: string) => Promise<boolean>, ctx: Context): Promise<Notice | undefined> {
   const job = activeJob(await api.snapshot(Chat, api.conversationId, ctx));
   if (!job) return;
   const state = await progress(job, first, api, ctx);
-  const goOn = !last && state === 'open' && (job.notices ?? 0) < noticeLimit;
+  const waiting = state !== 'passed' && await awaitsJob(String(api.conversationId));
+  const goOn = !last && !waiting && state === 'open' && (job.notices ?? 0) < noticeLimit;
   await harness.commit(async tx => {
     const current = activeJob(await tx.doc(Chat, api.conversationId));
     if (!current) return;
     if (goOn) current.notices = (current.notices ?? 0) + 1;
-    else current.result = state === 'passed' ? 'passed' : 'open';
+    else current.result = state === 'passed' ? 'passed' : waiting ? 'waiting' : 'open';
   }, ctx);
   if (goOn) return { type: 'text', notice: reminder, text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n'
     + 'The job is not done: the check has not succeeded since your last change. Continue the work and run exactly this with bash, without working_dir:\n' + job.check

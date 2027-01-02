@@ -102,7 +102,7 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 What someone who codes with an agent all day would still miss. [Jobs](#hand-over-a-job) come first.
 
-- [ ] **Wake the chat when a background job ends.** Today nothing happens until the model or the owner asks for its status.
+- [x] **Wake the chat when a background job ends.** The model starts a long build or test, finishes its answer, and goes on when the result is there. [How it works](docs/using-pilot.md#long-builds-and-tests)
 
 - [ ] **Commit and open a pull request from Changes.** Pilot drafts the message, and the owner picks the files. Then watch the checks without asking a model, and continue the chat when one fails.
 

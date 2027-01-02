@@ -1,7 +1,7 @@
 import type { Context } from '@earendil-works/chord/context';
 import { boundOutput, sanitizeOutput } from '@earendil-works/chord/output';
 import { defineExtension, defineTool, type Extension, type ToolRegistration } from '@earendil-works/pi-durable';
-import { int, num, obj, opt, str } from '@earendil-works/pi-schema';
+import { bool, int, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { projectShellName } from './extension-names.ts';
 
 // Pi coerces integer inputs by truncation. Validate whole lines before slicing or opening a file.
@@ -69,6 +69,7 @@ export const bashBackgroundDefinition = {
   description: 'Start a long Bash command in this local project and return its job ID. Use background_jobs to check progress or read the last 16 KiB of output, and stop_background_job to stop it.',
   parameters: obj({
     ...bashArguments,
+    wake: opt(bool({ description: 'Continue this chat when the job ends. Use it when you need the result, such as from a long build or test, but not for a server. Then finish your answer instead of waiting.' })),
     timeout: opt(int({ minimum: 1, maximum: 3600, description: 'Job lifetime in seconds. Defaults to 3600.' }))
   }),
   replay: 'unsafe'

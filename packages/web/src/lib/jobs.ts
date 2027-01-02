@@ -24,6 +24,7 @@ const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric',
 export function describeJob(job: ChatJob, running: boolean, asking: boolean) {
   if (running) return 'Job · ends by ' + (new Date(job.until).toDateString() === new Date().toDateString() ? clock : day).format(job.until);
   if (job.result === 'passed') return 'Job done · check passed';
+  if (job.result === 'waiting') return 'Job waits for a background command';
   if (asking) return 'Job waits for your answer';
   return (job.result ? 'Job not done' : 'Job stopped') + ' · check not passed';
 }

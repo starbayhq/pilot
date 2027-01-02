@@ -9,6 +9,7 @@ import { developmentProjectName, sameWorkspaceSelection, workspaceKey, workspace
 import { createDevelopmentTools, createLocalTools, localWorkspaceAccount, type DevelopmentConfig } from './development-workspace.ts';
 import { projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
 import { replacePrivateFile } from './private-file.ts';
+import { localBackgroundJobs } from './local-background-jobs.ts';
 import { addProjectCopy, moveProjectCopy, removeProjectCopy } from './project-copies.ts';
 import { browseFolders, folderName, overlaps, resolveFolder, type SavedFolder } from './project-folders.ts';
 import { projectFileTools } from './project-coding.ts';
@@ -44,6 +45,7 @@ export async function loadWorkspaceLocations(config: Config) {
   const data = await realpath(config.dataDir);
   const path = join(data, 'workspace-settings.json');
   const directory = join(data, 'projects');
+  const backgroundJobs = localBackgroundJobs(join(data, 'workspace-jobs'));
   const local = { ...localWorkspaceAccount(), host: hostname(), directory };
   const ssh = config.developmentWorkspace;
   const docker = config.projectShell;
@@ -107,7 +109,7 @@ export async function loadWorkspaceLocations(config: Config) {
     };
     try {
       const local = id === 'local' ? await createLocalTools(directory, data, lifecycle,
-        Object.fromEntries((prefs.folders ?? []).filter(usable).map(folder => [folder.name, folder.directory]))) : undefined;
+        Object.fromEntries((prefs.folders ?? []).filter(usable).map(folder => [folder.name, folder.directory])), backgroundJobs) : undefined;
       const backend = local ? { ...local, openProject: openLocalProject(local) }
         : id === 'ssh' ? await createDevelopmentTools(ssh!, lifecycle)
         : await (await import('./project-shell.ts')).createProjectTools(docker!, lifecycle);
@@ -204,6 +206,7 @@ export async function loadWorkspaceLocations(config: Config) {
     }
   }
   const locations: WorkspaceLocations = {
+    backgroundJobs,
     get assistantName() { return prefs.assistantName; },
     async setAssistantName(name) {
       if (!validName(name)) throw new RuntimeError(400, 'Use one line of up to 40 characters without control or direction marks.');

@@ -117,6 +117,7 @@ The line above the message box shows how the job stands. Pilot reads the result 
 | --- | --- |
 | **Job done · check passed** | The command succeeded after the last change. |
 | **Job not done · check not passed** | The model stopped working on it. Its last message says why. |
+| **Job waits for a background command** | A [long build or test](#long-builds-and-tests) still runs. The job goes on when it ends. |
 | **Job waits for your answer** | Answer the question above the message box, and the job goes on. |
 | **Job stopped · check not passed** | You stopped it, it reached its time limit, or the provider failed. **Resume response** goes on with the job and gives it the full time again. |
 
@@ -251,6 +252,14 @@ On **This machine**, a new chat can work in a copy of an opened folder. Your fil
 The copy starts from the last commit, so it lacks your uncommitted changes. It also lacks files that Git ignores, such as `node_modules` and `.env`. The model knows this and can install packages again, but you may have to add secrets yourself. Git hooks don’t run while Pilot makes or moves a copy. An app that loads your project through a link still uses the original folder.
 
 **Settings → Workspace** lists all copies. **Delete** there asks first.
+
+### Long builds and tests
+
+On **This machine**, Pilot can run a long command in the background and finish its answer meanwhile. When the command ends, the chat goes on by itself: a line says how the command ended, and Pilot reads its output and continues the work. This also works if you closed the browser or Pilot restarted in between. To ask for it, write something like “Run the full test suite in the background and fix what fails”.
+
+The chat waits while another reply runs or a question is open. It doesn’t go on if you stopped its last reply, archived it or moved it to another project. After 20 times without a message from you, it stops going on by itself. Edits and commands need your approval as usual.
+
+Routines, Telegram chats, delegated tasks and models of OpenCode Go can’t do this. They wait for the command instead.
 
 ### Work in a project
 
