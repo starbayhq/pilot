@@ -21,26 +21,27 @@ async function ask(url, key, body, method = body ? 'POST' : 'GET') {
 const json = async response => response.ok ? response.json().catch(() => undefined) : void await response.body?.cancel();
 const positive = (...values) => values.find(value => Number.isSafeInteger(value) && value > 0);
 
-const copyOf = id => id + '-pilot';
+/** Each server has copies of its own, so that two servers or two Pilots can share one Ollama. */
+const copyOf = (id, copies) => `${id}-pilot-${copies}`, isCopy = id => /-pilot-[0-9a-f]{8}$/.test(id);
 /**
- * Ollama’s own API, if this is Ollama. It says what a model can do, which the shared API leaves out. On most
- * computers it also starts models with 4,096 tokens, and only a copy can have more without a change to Ollama’s own settings.
+ * Ollama’s own API. It says what a model can do, which the shared API leaves out. On most computers it also starts
+ * models with 4,096 tokens, and only a copy can have more without a change to Ollama’s own settings.
  */
-async function ollama(url, key) {
+function ollama(url, key) {
   const root = url.replace(/\/v1$/, '');
-  if (!Array.isArray((await ask(root + '/api/ps', key).then(json, () => undefined))?.models)) return;
   return {
+    running: async () => Array.isArray((await json(await ask(root + '/api/ps', key)))?.models),
     async describe(id) {
       const { capabilities = [], parameters = '', model_info: info = {} } = await json(await ask(root + '/api/show', key, { model: id })) ?? {};
       return { chat: capabilities.includes('completion'), tools: capabilities.includes('tools'), images: capabilities.includes('vision'), thinks: capabilities.includes('thinking'),
         own: positive(Number(/^num_ctx\s+(\d+)$/m.exec(parameters)?.[1])), most: positive(info[info['general.architecture'] + '.context_length']) };
     },
-    /** The copy shares the files of the model. */
-    async copy(id, context) {
-      const response = await ask(root + '/api/create', key, { model: copyOf(id), from: id, parameters: { num_ctx: context }, stream: false });
+    /** Makes the copy or changes its context window. It shares the files of the model. */
+    async copy(id, copies, context) {
+      const response = await ask(root + '/api/create', key, { model: copyOf(id, copies), from: id, parameters: { num_ctx: context }, stream: false });
       if (!response.ok) throw new Refused(`Ollama could not set the context window of ${id}.`);
     },
-    remove: id => ask(root + '/api/delete', key, { model: id }, 'DELETE').catch(() => {})
+    remove: (id, copies) => ask(root + '/api/delete', key, { model: copyOf(id, copies) }, 'DELETE').catch(() => {})
   };
 }
 
@@ -56,34 +57,41 @@ async function look(text, key) {
     const models = list.filter(({ id }) => typeof id === 'string' && /^[^\s\x00-\x1f\x7f]{1,120}$/.test(id)).map(({ id, context_length, context_window, max_model_len, meta, architecture }) => ({
       id, context: positive(meta?.n_ctx, context_length, context_window, max_model_len), images: !!architecture?.input_modalities?.includes?.('image'), thinks: false
     }));
-    const own = models.some(({ context }) => context) ? undefined : await ollama(url, key);
-    const described = own && await Promise.all(models.filter(({ id }) => !models.some(other => copyOf(other.id) === id)).map(async ({ id }) => ({ id, ...await own.describe(id) })));
+    const own = ollama(url, key), described = !models.some(({ context }) => context) && await own.running().catch(() => false)
+      && await Promise.all(models.filter(({ id }) => !isCopy(id)).map(async ({ id }) => ({ id, ...await own.describe(id) })));
     // Ollama refuses a request with tools for these, and Pilot always has some.
-    const without = described?.filter(({ chat, tools }) => chat && !tools).map(({ id }) => id) ?? [];
-    const found = described?.filter(({ chat, tools }) => chat && tools).map(({ id, images, thinks, own, most = usual }) => ({ id, images, thinks, context: own ?? Math.min(most, usual) })) ?? models;
+    const without = (described || []).filter(({ chat, tools }) => chat && !tools).map(({ id }) => id);
+    const found = !described ? models : described.filter(({ chat, tools }) => chat && tools)
+      .map(({ id, images, thinks, own, most = usual }) => ({ id, images, thinks, context: own ?? Math.min(most, usual) }));
     if (!found.length) throw new Refused(`The server has no models for chats yet${without.length ? ' that can use tools' : ''}. Download or load one there first.`);
-    return { url, models: found, ...own && { ollama: true, without } };
+    return { url, models: found, ...described && { ollama: true, without } };
   }
   throw new Refused('There is no list of models at this address. The server needs an API like OpenAI’s, with /v1/models.');
 }
 
-const provider = ({ id, name, url, key, models }) => ({
+const provider = ({ id, name, url, key, copies, models }) => ({
   id, name, api: 'openai-completions',
-  models: models.map(({ id, from, context, images, thinks }) => ({
-    id, name: from ?? id, contextWindow: context, maxTokens: Math.min(16_384, Math.floor(context / 4)), supportsImages: images,
+  models: models.map(({ id, context, images, thinks }) => ({
+    id, name: id, contextWindow: context, maxTokens: Math.min(16_384, Math.floor(context / 4)), supportsImages: images,
     ...thinks && { reasoning: true, thinkingLevelMap: { off: 'none', minimal: null } },
     compat: { supportsStore: false, maxTokensField: 'max_tokens' }
   })),
   request(init, send) {
     const headers = new Headers(init.headers);
     if (key) headers.set('Authorization', 'Bearer ' + key);
-    return send(url + '/chat/completions', { ...init, headers });
+    const body = JSON.parse(init.body);
+    if (copies) body.model = copyOf(body.model, copies);
+    return send(url + '/chat/completions', { ...init, body: JSON.stringify(body), headers });
   }
 });
 
+/** Changes wait for each other, also when the add-on loads again in between. */
+let last = Promise.resolve();
+const inTurn = change => last = last.then(change, change);
+
 export default async function modelServers({ dataDir, reload }) {
   const file = join(dataDir, 'servers.json');
-  const servers = JSON.parse(await readFile(file, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; return '[]'; }));
+  const read = async () => JSON.parse(await readFile(file, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; return '[]'; }));
   async function write(next) {
     const temp = file + '.' + randomUUID() + '.tmp';
     try {
@@ -92,8 +100,8 @@ export default async function modelServers({ dataDir, reload }) {
     } finally { await rm(temp, { force: true }); }
   }
   /** The page never gets a key back. */
-  const shown = list => list.map(({ key, ...server }) => ({ ...server, hasKey: !!key }));
-  async function change(next) {
+  const shown = list => list.map(({ key, copies, ...server }) => ({ ...server, hasKey: !!key }));
+  async function change(servers, next) {
     await write(next);
     try { await reload(); }
     catch (error) {
@@ -103,11 +111,12 @@ export default async function modelServers({ dataDir, reload }) {
     return shown(next);
   }
   /** What the form sends. A saved server keeps its address, so that its key can't go to another one. */
-  function details({ id, url, key }) {
+  async function details({ id, url, key }) {
+    const servers = await read();
     const saved = id === undefined ? undefined : servers.find(server => server.id === id);
     if (id !== undefined && !saved) throw new Refused('This server was removed. Close this form and look again.');
     if (key !== undefined && (typeof key !== 'string' || !/^[!-~]{0,8192}$/.test(key.trim()))) throw new Refused('Check the key. It has characters that no key has.');
-    return { saved, url: saved?.url ?? address(url), key: key?.trim() || saved?.key };
+    return { servers, saved, url: saved?.url ?? address(url), key: key?.trim() || saved?.key };
   }
   function checked(list) {
     if (!Array.isArray(list) || !list.length) throw new Refused('Choose at least one model.');
@@ -116,43 +125,42 @@ export default async function modelServers({ dataDir, reload }) {
       return { id, context, images: images === true, thinks: thinks === true };
     });
   }
-  async function prepare(url, key, models) {
-    const own = await ollama(url, key);
-    return !own ? models : Promise.all(models.map(async model => {
-      if ((await own.describe(model.id)).own === model.context) return model;
-      await own.copy(model.id, model.context);
-      return { ...model, id: copyOf(model.id), from: model.id };
-    }));
-  }
-  /** Removes the copies that nothing uses any more. Ollama can be off, and a copy takes no space. */
-  async function tidy({ url, key, models }, kept = []) {
-    const unused = models.filter(({ id, from }) => from && !kept.some(model => model.id === id));
-    if (unused.length) await ollama(url, key).then(own => Promise.all(unused.map(({ id }) => own?.remove(id))), () => {});
-  }
-  const routes = {
-    'GET /servers': () => shown(servers),
-    'POST /look': async input => { const { url, key } = details(input); return look(url, key); },
-    async 'PUT /servers'(input, confirm) {
-      confirm();
-      const { saved, url, key } = details(input), chosen = checked(input.models);
-      if (saved) {
-        const models = await prepare(url, key, chosen), next = await change(servers.map(server => server === saved ? { ...saved, key, models } : server));
-        await tidy(saved, models);
-        return next;
-      }
-      const name = String(input.name ?? '').trim().slice(0, 60) || new URL(url).host;
-      if (servers.some(server => server.name === name)) throw new Refused(`You already have a server called ${name}.`);
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 20) || 'server';
-      let id = slug;
-      for (let i = 2; servers.some(server => server.id === id); i++) id = slug + '-' + i;
-      return change([...servers, { id, name, url, key, models: await prepare(url, key, chosen) }]);
-    },
-    async 'DELETE /servers'({ id }) {
-      const next = await change(servers.filter(server => server.id !== id)), gone = servers.find(server => server.id === id);
-      if (gone) await tidy(gone);
-      return next;
-    }
+  /** Ollama can be off or slow, and a copy takes no space. So nothing waits for this. */
+  const tidy = ({ url, key, copies, models }, kept = []) => {
+    if (copies) for (const { id } of models) if (!kept.some(model => model.id === id)) void ollama(url, key).remove(id, copies);
   };
+  const routes = {
+    'GET /servers': async () => shown(await read()),
+    'POST /look': async input => { const { url, key } = await details(input); return look(url, key); },
+    'PUT /servers'(input, confirm) {
+      confirm();
+      return inTurn(async () => {
+        const { servers, saved, url, key } = await details(input), models = checked(input.models);
+        const copies = saved ? saved.copies : input.ollama === true ? randomUUID().slice(0, 8) : undefined;
+        const name = saved?.name ?? (String(input.name ?? '').trim().slice(0, 60) || new URL(url).host);
+        if (!saved && servers.some(server => server.name === name)) throw new Refused(`You already have a server called ${name}.`);
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 20) || 'server';
+        let id = saved?.id ?? slug;
+        for (let i = 2; !saved && servers.some(server => server.id === id); i++) id = slug + '-' + i;
+        const server = { id, name, url, key, copies, models };
+        try {
+          if (copies) await Promise.all(models.map(model => ollama(url, key).copy(model.id, copies, model.context)));
+          const next = await change(servers, saved ? servers.map(other => other === saved ? server : other) : [...servers, server]);
+          if (saved) tidy(saved, models);
+          return next;
+        } catch (error) {
+          tidy(server, saved?.models);
+          throw error;
+        }
+      });
+    },
+    'DELETE /servers': ({ id }) => inTurn(async () => {
+      const servers = await read(), gone = servers.find(server => server.id === id), next = await change(servers, servers.filter(server => server !== gone));
+      if (gone) tidy(gone);
+      return next;
+    })
+  };
+  const servers = await read();
   return {
     ...servers.length && { providers: servers.map(provider) },
     async fetch(request, path, { confirm }) {

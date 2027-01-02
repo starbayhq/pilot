@@ -49,7 +49,7 @@ export default ({ pi, dataDir }) => ({
 - **Pi is passed in, never imported.** Pi compares hooks, documents and signals by identity, so an add-on with its own copy of Pi would silently do nothing. Passing it in also lets the same file run in a bundled Pilot.
 - **Pilot adds the prefixes.** The model sees the tool `start` of the add-on `goal` as `goal__start`. No built-in tool has two underscores apart from MCP’s `mcp__`, and `mcp` is a reserved ID. An add-on therefore can’t replace `bash` and its approval by using the same name.
 - **`dataDir`** is a private folder for the add-on’s own files. Pilot creates it when the add-on first reads the property. Removing the add-on keeps it.
-- **Web access** works as for modules. Without `offline: true`, a chat with web access turned off goes without the add-on.
+- **Web access:** Without `offline: true`, a chat with web access turned off goes without the add-on.
 
 ### The page part
 

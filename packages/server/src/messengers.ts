@@ -77,6 +77,7 @@ export function createMessengers(chatUrl: (id: string) => string) {
         const limit = AbortSignal.any([signal, found.stop, AbortSignal.timeout(sendLimitMs)]), over = Promise.withResolvers<never>();
         limit.throwIfAborted();
         limit.addEventListener('abort', () => over.reject(limit.reason), { once: true });
+        over.promise.catch(() => {}); // Nobody waits for it after an add-on that throws at once.
         const answer = await Promise.race([send(found.messenger, message, limit), over.promise]);
         // Everything else, such as the response of a service, means that it is sent.
         return answer && Number.isFinite(answer.retryAfterMs) ? { retryAfterMs: answer.retryAfterMs } : undefined;

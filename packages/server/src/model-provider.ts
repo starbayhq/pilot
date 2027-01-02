@@ -53,7 +53,8 @@ function completions(request: CompletionRequest, thinkingBudgets?: ThinkingBudge
       status: response.status, headers: retry ? { 'Retry-After': retry } : undefined
     });
   };
-  const options = (send?: typeof fetch) => ({ fetch: transport(send), thinkingBudgets });
+  // Ollama answers with its first token, which takes minutes for a long chat on a slow computer. Node gives up after five.
+  const options = (send?: typeof fetch) => ({ fetch: transport(send), thinkingBudgets, timeoutMs: 300_000 });
   return {
     stream(model, context, opts) { return api.stream(model, context, { ...opts, ...options(opts?.fetch) }); },
     streamSimple(model, context, opts) { return api.streamSimple(model, context, { ...opts, ...options(opts?.fetch) }); }

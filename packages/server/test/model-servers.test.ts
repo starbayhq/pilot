@@ -33,30 +33,39 @@ async function open(answers: Record<string, (sent: Sent) => unknown>) {
   } };
 }
 
-it('gives a model in Ollama a larger context window in a copy, and removes that copy with the server', async () => {
+it('gives models in Ollama a larger context window in copies of its own', async () => {
   const at = 'http://127.0.0.1:11434', made = new Map<string, number>();
+  let on = true;
   const pilot = await open({
     [`GET ${at}/v1/models`]: () => ({ data: ['qwen3:4b', 'embed:latest', 'old:7b', ...made.keys()].map(id => ({ id })) }),
     [`GET ${at}/api/ps`]: () => ({ models: [] }),
     [`POST ${at}/api/show`]: ({ body: { model } }) => model === 'embed:latest' ? { capabilities: ['embedding'] } : model === 'old:7b' ? { capabilities: ['completion'] }
-      : { capabilities: ['completion', 'tools', 'thinking'], parameters: made.has(model) ? 'num_ctx                        ' + made.get(model) : 'temperature 1',
-        model_info: { 'general.architecture': 'qwen3', 'qwen3.context_length': 40960 } },
-    [`POST ${at}/api/create`]: ({ body: { model, from, parameters } }) => { expect(from).toBe('qwen3:4b'); made.set(model, parameters.num_ctx); return { status: 'success' }; },
+      : { capabilities: ['completion', 'tools', 'thinking'], parameters: 'temperature 1', model_info: { 'general.architecture': 'qwen3', 'qwen3.context_length': 40960 } },
+    [`POST ${at}/api/create`]: ({ body: { model, from, parameters } }) => { expect(from).toBe('qwen3:4b'); return on && { status: made.set(model, parameters.num_ctx) && 'success' }; },
     [`DELETE ${at}/api/delete`]: ({ body: { model } }) => ({ deleted: made.delete(model) })
   });
-  const found = { url: at + '/v1', ollama: true, without: ['old:7b'], models: [{ id: 'qwen3:4b', context: 32768, images: false, thinks: true }] };
+  const models = [{ id: 'qwen3:4b', context: 32768, images: false, thinks: true }], found = { url: at + '/v1', ollama: true, without: ['old:7b'], models };
   expect(await pilot.call('POST', '/look', { url: at + '/' })).toEqual([200, found]);
-  const [, [saved]] = await pilot.call('PUT', '/servers', { url: found.url, name: 'Ollama', models: found.models });
-  expect(made).toEqual(new Map([['qwen3:4b-pilot', 32768]]));
-  expect(saved).toEqual({ id: 'ollama', name: 'Ollama', url: found.url, hasKey: false, models: [{ id: 'qwen3:4b-pilot', from: 'qwen3:4b', context: 32768, images: false, thinks: true }] });
-  expect(pilot.providers()).toMatchObject([{ id: 'ollama', models: [{ id: 'qwen3:4b-pilot', name: 'qwen3:4b', contextWindow: 32768, reasoning: true }] }]);
-
-  // The copy is not offered as a model of its own, and a change goes to the same copy.
+  // Two saves at once both count, and each server has a copy of its own.
+  const save = (name: string, context: number) => pilot.call('PUT', '/servers', { url: found.url, ollama: true, name, models: [{ ...models[0], context }] });
+  await Promise.all([save('Ollama', 32768), save('Short', 16384)]);
+  expect((await pilot.call('GET', '/servers'))[1]).toEqual([['ollama', 'Ollama', 32768], ['short', 'Short', 16384]].map(([id, name, context]) =>
+    ({ id, name, url: found.url, hasKey: false, models: [{ ...models[0], context }] })));
+  expect([...made.values()].sort()).toEqual([16384, 32768]);
   expect(await pilot.call('POST', '/look', { id: 'ollama' })).toEqual([200, found]);
-  await pilot.call('PUT', '/servers', { id: 'ollama', models: [{ ...found.models[0], context: 16384 }] });
-  expect(made).toEqual(new Map([['qwen3:4b-pilot', 16384]]));
-  expect(await pilot.call('DELETE', '/servers', { id: 'ollama' })).toEqual([200, []]);
-  expect([made.size, pilot.providers()]).toEqual([0, []]);
+
+  // Chats know the model by its own name, whatever its window is, and only the request names the copy.
+  await pilot.call('PUT', '/servers', { id: 'ollama', models: [{ ...models[0], context: 8192 }] });
+  const [provider] = pilot.providers(), send = vi.fn();
+  expect(provider).toMatchObject({ id: 'ollama', models: [{ id: 'qwen3:4b', contextWindow: 8192, reasoning: true }] });
+  await provider.request({ method: 'POST', body: JSON.stringify({ model: 'qwen3:4b', stream: true }) }, send);
+  const { model, stream } = JSON.parse(send.mock.calls[0][1].body);
+  expect([model, stream, made.get(model)]).toEqual([expect.stringMatching(/^qwen3:4b-pilot-[0-9a-f]{8}$/), true, 8192]);
+
+  on = false;
+  expect(await pilot.call('PUT', '/servers', { id: 'ollama', models })).toEqual([400, { error: 'Ollama could not set the context window of qwen3:4b.' }]);
+  expect((await pilot.call('DELETE', '/servers', { id: 'ollama' }))[1]).toMatchObject([{ id: 'short' }]);
+  await vi.waitFor(() => expect([...made.values()]).toEqual([16384]));
 });
 
 it('takes the context window from a server that says it, and keeps the key for that server', async () => {
@@ -82,9 +91,9 @@ it('takes the context window from a server that says it, and keeps the key for t
   expect((await stat(join(dataDir, 'servers.json'))).mode & 0o777).toBe(0o600);
 
   const send = vi.fn(async () => new Response());
-  await pilot.providers()[0].request({ method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } }, send);
+  await pilot.providers()[0].request({ method: 'POST', body: '{"model":"org/large"}', headers: { 'Content-Type': 'application/json' } }, send);
   const [to, init] = send.mock.calls[0] as unknown as [string, RequestInit];
-  expect([to, new Headers(init.headers).get('authorization')]).toEqual([at + '/chat/completions', 'Bearer secret']);
+  expect([to, new Headers(init.headers).get('authorization'), init.body]).toEqual([at + '/chat/completions', 'Bearer secret', '{"model":"org/large"}']);
   // Another address can't get the saved key.
   pilot.sent.length = 0;
   await pilot.call('POST', '/look', { id: 'team-gateway', url: 'https://elsewhere.example.com' });

@@ -60,7 +60,7 @@ function settings(element, context) {
   function choose({ url, models, ollama, without }, sent, server) {
     const name = input({ required: true, maxLength: 60, value: ollama ? 'Ollama' : new URL(url).port === '1234' ? 'LM Studio' : new URL(url).hostname });
     const rows = models.map(model => {
-      const saved = server?.models.find(({ id, from = id }) => from === model.id);
+      const saved = server?.models.find(({ id }) => id === model.id);
       const box = create('input', { type: 'checkbox', checked: !!saved || models.length === 1 });
       const size = input({ type: 'number', required: true, min: leastContext, step: 1, value: (ollama ? saved?.context ?? model.context : model.context ?? saved?.context) ?? '' });
       const pictures = create('input', { type: 'checkbox', checked: saved?.images ?? model.images });
@@ -75,7 +75,7 @@ function settings(element, context) {
       const chosen = rows.filter(({ box }) => box.checked).map(({ id, size, pictures, thinks }) => ({ id, context: size.valueAsNumber, images: pictures.checked, thinks: thinks.checked }));
       void run(save, async () => {
         await context.confirm();
-        return request('PUT', '/servers', { ...sent, url, name: name.value, models: chosen });
+        return request('PUT', '/servers', { ...sent, url, ollama, name: name.value, models: chosen });
       }, servers => show(overview(servers), 'button'));
     } },
     ...url.startsWith('http:') && !local(url) ? [create('p', { className: 'error' }, 'This address is not encrypted. Use it only in a network that you trust, such as your own Tailscale network.')] : [],
@@ -89,7 +89,7 @@ function settings(element, context) {
   }
 
   const overview = servers => servers.length ? [...servers.map(server => create('div', { role: 'group', ariaLabel: server.name },
-    create('p', {}, create('strong', {}, server.name), ' at ', server.url, ' with ', server.models.map(({ id, from }) => from ?? id).join(', ')),
+    create('p', {}, create('strong', {}, server.name), ' at ', server.url, ' with ', server.models.map(({ id }) => id).join(', ')),
     button('Change', event => void run(event.currentTarget, () => request('POST', '/look', { id: server.id }),
       answer => show(choose(answer, { id: server.id }, server), 'h5')).then(() => { if (problem.textContent && !gone) show(find(server), 'input[type=password]'); }), { ariaLabel: 'Change ' + server.name }), ' ',
     button('Remove', event => {
