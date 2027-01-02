@@ -215,9 +215,9 @@ export default {
 | `alert({ title, state, url, tool }, signal)` | A chat has waited a minute for you, or a reply that you left has ended. `state` says which, such as `waiting for approval`. |
 | `reply({ id, text, plain, link }, signal)` | Optional. Answers your message `id`. `text` is Markdown, unless it is `plain`. `link` has the `url` of the answer in Pilot and, where there is more to see, a `label`. |
 | `channel` and `routine(result, signal)` | Optional. Where the results of routines go, and how. A result has the `name`, `status`, `detail` and times of its run. |
-| `listen(pilot, signal)` | Optional. Runs while the add-on is on, until `signal` ends it. Pass each of your messages on with `await pilot.receive({ id, text })`. |
+| `listen(pilot, signal)` | Optional, and only with `reply`. Runs while the add-on is on, until `signal` ends it. Pass each of your messages on with `await pilot.receive({ id, text })`. |
 
-If the service has certainly not taken a message, return `{ retryAfterMs }`, and Pilot tries again. Throw an error if you can’t know. `pilot.receive` also takes `fresh: true` for a new chat and a `file` with a `name`, a `type` and a `load()` function. Once it returns, Pilot has saved the message and ignores the same `id`. `pilot.chats()` lists what is running and what needs you. **Pass on only messages that you are sure come from the owner**, because whoever writes there can have Pilot do what a chat does without asking. [Telegram](../addons/telegram/bot.mjs) uses all of this.
+If the service has certainly not taken a message, return `{ retryAfterMs }`, and Pilot tries again. Throw an error if you can’t know, or if the service refused it. Any other result means that it is sent. Pilot waits for a minute at most. `pilot.receive` also takes `fresh: true` for a new chat and a `file` with a `name`, a `type` and a `load()` function. Once it returns, Pilot has saved the message and ignores the same `id`. `pilot.chats()` lists what is running and what needs you. **Pass on only messages that you are sure come from the owner**, because whoever writes there can have Pilot do what a chat does without asking. [Telegram](../addons/telegram/bot.mjs) uses all of this.
 
 ### The page
 

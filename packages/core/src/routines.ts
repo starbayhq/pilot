@@ -388,7 +388,7 @@ export function createRoutines(options: {
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastFailure }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastFailure?.error === error ? lastFailure.entry : undefined, !!options.notifier, async after =>
+    return addFailure(tx, id, lastFailure?.error === error ? lastFailure.entry : undefined, !!options.notifier?.destination, async after =>
       (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id);
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {

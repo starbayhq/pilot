@@ -52,7 +52,7 @@ it('restores the same Telegram chat for a new DM and ignores redeliveries across
   await settled(runtime, chat.id);
   await runtime.configure(chat.id, { archived: true });
   await runtime.close();
-  runtime = await open({ dataDir: roots[0], directMessenger });
+  runtime = await open({ dataDir: roots[0], directMessenger: { ...directMessenger, name: 'Telegram, new' } });
   await runtime.receiveDirectMessage('7', 'First question');
   expect((await runtime.get(chat.id)).archived).toBe(true);
   await runtime.receiveDirectMessage('2', 'Second question');

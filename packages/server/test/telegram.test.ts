@@ -316,6 +316,22 @@ it('answers commands without the model, and gives the chat the files', async () 
   await pilot.messengers.close();
 });
 
+it('gets past a messenger that throws, never answers or returns something else', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => { vi.restoreAllMocks(); });
+  const messengers = createMessengers(id => id), { owner } = messengers;
+  const alert: OwnerAlert = { conversationId: '7', title: 'Café', tool: 'bash' };
+  await messengers.set('broken', { name: 'Broken', get address(): string { throw new Error('Not connected.'); }, alert: async () => {} });
+  await messengers.set('silent', { name: 'Silent', address: 'me', alert: () => new Promise(() => {}) });
+  expect([owner.destination, owner.destination]).toEqual(['silent:me', 'silent:me']);
+  expect(warn).toHaveBeenCalledExactlyOnceWith('Add-on broken could not say its address. Not connected.');
+  const waiting = owner.send(alert, signal);
+  await messengers.set('silent', { name: 'Fetching', address: 'me', alert: async () => Response.json({}) as never });
+  await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(owner.send(alert, signal)).resolves.toBeUndefined();
+  await messengers.close();
+});
+
 it('reaches the owner through the first add-on that can, such as the one in the guide', async () => {
   const example = /### A messenger[^]*?```js\n([^]*?)```/.exec(await readFile(new URL('../../../docs/add-ons.md', import.meta.url), 'utf8'))![1];
   const ntfy = (await import('data:text/javascript,' + encodeURIComponent(example))).default.messenger;

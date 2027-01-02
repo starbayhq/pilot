@@ -29,7 +29,9 @@ export type MessengerHost = {
   /** The chats that the sidebar marks, in its order. */
   chats(): Promise<ChatLine[]>;
 };
-type Joined = { messenger: Messenger; stop: AbortController; listening?: Promise<void> };
+type Joined = { messenger: Messenger; stop: AbortController; listening?: Promise<void>; faulty?: boolean };
+/** A messenger that never answers must not keep the others waiting. */
+const sendLimitMs = 60_000;
 type Runtime = Pick<PilotRuntime, 'receiveDirectMessage' | 'activity'>;
 type Uploads = Pick<ReturnType<typeof createUploads>, 'save' | 'prepare'>;
 
@@ -53,9 +55,16 @@ export function createMessengers(chatUrl: (id: string) => string) {
   const linkTo = (id: string, entry?: number) => chatUrl(id) + (entry ? '#end-' + entry : '');
 
   function find(part: 'address' | 'channel', method: 'alert' | 'reply' | 'routine') {
-    for (const [id, { messenger, stop }] of joined) {
-      const place = messenger[method] && messenger[part];
-      if (place) return { id, messenger, stop: stop.signal, destination: id + ':' + place };
+    for (const [id, entry] of joined) {
+      const { messenger, stop } = entry;
+      try {
+        const place = messenger[method] && messenger[part];
+        if (place) return { messenger, stop: stop.signal, destination: id + ':' + place };
+      } catch (error) {
+        // Pilot reads this every few seconds.
+        if (!entry.faulty) console.warn(`Add-on ${id} could not say its ${part}. ${error instanceof Error ? error.message : error}`);
+        entry.faulty = true;
+      }
     }
   }
   function target<Message>(part: 'address' | 'channel', method: 'alert' | 'reply' | 'routine', send: (messenger: Messenger, message: Message, signal: AbortSignal) => Sent) {
@@ -65,7 +74,12 @@ export function createMessengers(chatUrl: (id: string) => string) {
       async send(message: Message, signal: AbortSignal) {
         const found = find(part, method);
         if (!found) throw Object.assign(new Error('No messenger is connected.'), { code: 'messenger_disconnected' });
-        return send(found.messenger, message, AbortSignal.any([signal, found.stop]));
+        const limit = AbortSignal.any([signal, found.stop, AbortSignal.timeout(sendLimitMs)]), over = Promise.withResolvers<never>();
+        limit.throwIfAborted();
+        limit.addEventListener('abort', () => over.reject(limit.reason), { once: true });
+        const answer = await Promise.race([send(found.messenger, message, limit), over.promise]);
+        // Everything else, such as the response of a service, means that it is sent.
+        return answer && Number.isFinite(answer.retryAfterMs) ? { retryAfterMs: answer.retryAfterMs } : undefined;
       }
     };
   }

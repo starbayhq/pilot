@@ -39,7 +39,16 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
   admission(tx: Tx, conv: Conversation): Promise<{ agent: AgentState; place(draft: Pick<InputSubmissionDraft, 'content' | 'entry'>): Promise<SubmissionId> }>;
   checkRunDeadline(id: ConversationId): Promise<unknown>;
 }) {
-  const directTitle = () => sender?.name ?? 'Messages';
+  const untitled = 'Messages';
+  const directTitle = () => sender?.name ?? untitled;
+  /** Its request for a chat has to stay the same when a new version of the messenger has another name. */
+  async function named(conv: Conversation) {
+    await runtime.harness.commit(async tx => {
+      const meta = await tx.doc(Chat, conv.id);
+      if (meta.title === untitled) meta.title = directTitle();
+    }, context);
+    return conv;
+  }
   const Reply = deliveryTask('pilot.direct-message-reply', sender,
     ({ answer }: ReplyInput) => 'submission' in answer ? answer.submission : undefined,
     async (tx, { messageId, answer }, receipt) => {
@@ -92,9 +101,9 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
     }
     // Keep one handle per bot and owner, even when its first messages arrive together.
     // Without the default workspace, start a standalone chat. The owner still gets a reply, and can pick a workspace later.
-    const start = (standalone?: boolean) => runtime.createConversation({ title: directTitle() }, destination, standalone);
+    const start = (standalone?: boolean) => runtime.createConversation({ title: untitled }, destination, standalone);
     if (dmChat?.destination !== destination) {
-      const opening = { destination, conv: start().catch(() => start(true)).catch(error => {
+      const opening = { destination, conv: start().catch(() => start(true)).then(named).catch(error => {
         if (dmChat === opening) dmChat = undefined;
         throw error;
       }) };

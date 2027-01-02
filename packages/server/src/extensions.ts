@@ -50,7 +50,7 @@ const extension = compile(obj({
   // Only for add-ons: what it does with the tools of an MCP server.
   mcp: opt(unknown()),
   // Only for add-ons: how Pilot reaches its owner.
-  messenger: opt(obj({ name: str({ minLength: 1 }), alert: unknown() }, { open: true })),
+  messenger: opt(obj({ name: str({ minLength: 1 }), alert: unknown(), reply: opt(unknown()), listen: opt(unknown()) }, { open: true })),
   providers: opt(arr(unknown(), { minItems: 1 })),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
@@ -74,6 +74,7 @@ export function checkModule(exported: unknown): HostModule {
     const given = (exported.messenger as Record<string, unknown>)[part];
     if (given !== undefined && typeof given !== 'function') throw new Error(`Expected messenger.${part} to be a function.`);
   }
+  if (exported.messenger?.listen && !exported.messenger.reply) throw new Error('A messenger with listen also needs reply, to answer what it passes on.');
   for (const { key, render } of exported.sections ?? []) {
     if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
   }

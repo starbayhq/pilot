@@ -242,6 +242,25 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   expect(alerts(ownerNotifier)).toEqual([{ ...finished, entry: parseInt(replies![0], 10) }]);
 });
 
+it.each([undefined, 'telegram:channel'])('tells the owner that a routine could not start, unless the routine channel %s does', async destination => {
+  const machine = { online: true }, ownerNotifier = notifier();
+  const routineNotifier = { destination, send: vi.fn<RoutineNotifier['send']>().mockResolvedValue(undefined) };
+  const runtime = await open({ ...options, routinesEnabled: true, ownerNotifier, routineNotifier, workspaceApproval: { ...options.workspaceApproval, locations: {
+    settings: () => ({ revision: 1, enabled: ['local'], defaultLocation: 'local', defaultYolo: false, locations: [{ id: 'local' }] }),
+    binding: id => id === 'local' && machine.online ? { scope: 'a' } : undefined,
+    save: async () => { throw new Error('Unexpected settings write.'); }
+  } } });
+  const { id } = await runtime.create({ title: 'Trains', location: 'local' });
+  await runtime.routines.create(id, { ...daily, schedule: { kind: 'once', localTime: '2027-01-01T00:00:30', timezone: 'UTC' } });
+  machine.online = false;
+  await look(30_000);
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed' } }]));
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual(destination ? [] : [expect.objectContaining({ title: 'Trains', ended: 'failed' })]);
+  expect(routineNotifier.send).toHaveBeenCalledTimes(destination ? 1 : 0);
+});
+
 it('keeps trying until a message is through, also after a crash or with a new token, and lets others pass a refused one', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   let ownerNotifier = notifier();
