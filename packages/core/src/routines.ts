@@ -25,12 +25,12 @@ import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 type StoredRun = { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId };
 type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
   workspace?: WorkspacePin;
-  /** Only this revision and pending time can use the activation date to recover a changed timezone. */
-  activeSince?: { from: number; next: number; revision: number };
-  /** Keep the next cron match across clock changes. Older hosts may edit the schedule without clearing it. */
-  pausedRun?: { at: number; revision: number };
-  /** Only scheduled runs and checks advance this. Null before the first slot, absent in old stores. */
-  lastSlot?: { at: number; wall: number; revision: number } | null;
+  /** From when to look for the pending time again if the rules of its timezone change. Only for a recurring schedule. */
+  activeSince?: { from: number };
+  /** Keep the next cron match across clock changes. */
+  pausedRun?: { at: number };
+  /** Only scheduled runs and checks advance this. Null before the first slot. */
+  lastSlot: { at: number; wall: number } | null;
   serviceState?: Exclude<RoutineCheck['status'], 'unavailable'>;
   /** `entry` shows the error in the chat. */
   lastRun: StoredRun | null;
@@ -117,53 +117,27 @@ function find(state: RoutineState, id: string, revision?: number) {
   }
   return item;
 }
-/** A change of a routine's definition or state, which an editor that loaded an earlier revision must not overwrite. */
-function revise(item: StoredRoutine) {
-  if (item.activeSince?.revision === item.revision) item.activeSince.revision++;
-  if (item.pausedRun?.revision === item.revision) item.pausedRun.revision++;
-  if (item.lastSlot?.revision === item.revision) item.lastSlot.revision++;
-  item.revision++;
-}
 function advance(item: StoredRoutine, occurrence?: ReturnType<typeof dueOccurrence>) {
   item.nextRunAt = occurrence?.nextRunAt ?? null;
   if (occurrence && item.nextRunAt !== null) {
     const at = occurrence.scheduledAt;
     const offset = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(item.schedule.timezone).offsetNanoseconds;
-    item.activeSince = { from: at, next: item.nextRunAt, revision: item.revision };
-    item.lastSlot = { at, wall: at + offset / 1e6, revision: item.revision };
+    item.activeSince = { from: at };
+    item.lastSlot = { at, wall: at + offset / 1e6 };
   }
 }
 function pause(item: StoredRoutine) {
   if (item.state !== 'active') return;
-  discardStaleTiming(item);
   item.state = 'paused';
-  revise(item);
-  if (item.schedule.kind === 'cron' && item.nextRunAt !== null) {
-    item.pausedRun = { at: item.nextRunAt, revision: item.revision };
-  }
+  item.revision++;
+  if (item.schedule.kind === 'cron' && item.nextRunAt !== null) item.pausedRun = { at: item.nextRunAt };
   item.nextRunAt = null;
 }
-// An older host can advance the alarm without editing the routine, or resume it at the same time.
-function discardStaleTiming(item: StoredRoutine) {
-  const saved = item.activeSince;
-  // An edit while paused records only the pending time. An older host may have since run it.
-  const timing = saved ?? item.pausedRun;
-  if ((timing && timing.revision !== item.revision) || (saved && saved.next !== (item.nextRunAt ?? item.pausedRun?.at))) {
-    delete item.activeSince;
-    delete item.lastSlot;
-  }
-}
-function nextAfterPause({ schedule, pausedRun, revision, activeSince, lastSlot, lastRun, previous, lastCheck }: StoredRoutine, now: number) {
-  if (schedule.kind !== 'cron' || pausedRun?.revision !== revision) return nextOccurrence(schedule, now);
+function nextAfterPause({ schedule, pausedRun, lastSlot }: StoredRoutine, now: number) {
+  if (schedule.kind !== 'cron' || !pausedRun) return nextOccurrence(schedule, now);
   const local = (at: number) => Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(schedule.timezone);
-  const used = lastSlot === null || lastSlot?.revision === revision ? lastSlot : undefined;
-  if (used) now = Math.max(now, used.at);
-  else if (used === undefined && activeSince === undefined) {
-    // After a dated resume, a scheduled run would have set lastSlot. Run now leaves the pending slot intact.
-    const seen = Math.max(lastCheck?.checkedAt ?? now, lastRun?.scheduledAt ?? now, ...(previous ?? []).map(run => run.scheduledAt));
-    now = Math.max(now, Math.min(seen, pausedRun.at - 1));
-  }
-  const future = (from: number) => dueOccurrence(schedule, from, now, used?.wall).nextRunAt;
+  if (lastSlot) now = Math.max(now, lastSlot.at);
+  const future = (from: number) => dueOccurrence(schedule, from, now, lastSlot?.wall).nextRunAt;
   const next = future(now);
   if (next === pausedRun.at) return next;
   const change = local(now + 1).getTimeZoneTransition('previous');
@@ -171,23 +145,10 @@ function nextAfterPause({ schedule, pausedRun, revision, activeSince, lastSlot, 
   const before = change.epochMilliseconds - 1;
   const repeat = (local(before).offsetNanoseconds - change.offsetNanoseconds) / 1e6;
   if (now > before + Math.abs(repeat)) return next;
-  if (repeat > 0) {
-    // A pause can span any number of missed runs. Only a slot in the first copy matters here.
-    const usedFirst = used === undefined ? pausedRun.at > nextOccurrence(schedule, before - repeat) : used && used.at > before - repeat;
-    if (!usedFirst) return next;
-  }
+  // A pause can span any number of missed runs. Only a slot in the first copy matters here.
+  if (repeat > 0 && !(lastSlot && lastSlot.at > before - repeat)) return next;
   // Search under the current rules, keeping the transition but discarding all elapsed matches.
   return future(before);
-}
-async function skipRepeatedRun(item: StoredRoutine, next: number, receipt: (key: string) => Promise<unknown>) {
-  if (item.schedule.kind !== 'cron' || item.lastSlot !== undefined || !item.lastRun) return next;
-  // Older pauses discarded the pending time. A scheduled receipt for the first copy
-  // survives Run now, even after it leaves the short run history.
-  const local = Temporal.Instant.fromEpochMilliseconds(next).toZonedDateTimeISO(item.schedule.timezone);
-  const first = local.toPlainDateTime().toZonedDateTime(local.timeZoneId, { disambiguation: 'earlier' }).epochMilliseconds;
-  if (first === next || !await receipt(`routine:${item.id}:${first}`)) return next;
-  // Let the calendar keep the second copy for schedules that cover every hour.
-  return dueOccurrence(item.schedule, first, next - 1).nextRunAt!;
 }
 function validate(input: RoutineInput): RoutineInput {
   const name = input.name.trim();
@@ -286,13 +247,7 @@ export function routineReader(harness: Harness) {
       // The stored occurrence stays due until dispatch, even when the chat or host is busy.
       if (item.nextRunAt !== null) return { serverNow, nextRunAt: item.nextRunAt, stored: true };
       // Only a dispatched one-off can have no next occurrence. Resuming a past one-off throws.
-      if (item.state === 'paused') {
-        const paused = { ...item };
-        discardStaleTiming(paused);
-        const nextRunAt = await skipRepeatedRun(paused, nextAfterPause(paused, serverNow)!,
-          key => harness.commit(tx => tx.submissionByRequest(id, key), context));
-        return { serverNow, nextRunAt };
-      }
+      if (item.state === 'paused') return { serverNow, nextRunAt: nextAfterPause(item, serverNow)! };
     }
     return { serverNow, nextRunAt: nextOccurrence(schedule, serverNow) };
   }
@@ -386,7 +341,7 @@ export function createRoutines(options: {
                 const observed = item.lastCheck?.status;
                 if (item.condition && observed && observed !== 'unavailable') item.serviceState = observed;
                 advance(item, occurrence);
-                if (item.nextRunAt === null) { item.state = 'finished'; revise(item); }
+                if (item.nextRunAt === null) { item.state = 'finished'; item.revision++; }
               } else if (matchesOccurrence(item, attempted)) {
                 // Recover from the saved due time too. Starting fresh at 'now' can repeat a run when clocks go back.
                 let occurrence;
@@ -394,7 +349,7 @@ export function createRoutines(options: {
                 lastRun = { scheduledAt: occurrence?.scheduledAt ?? due,
                   error: failure instanceof RuntimeError ? failure.message : 'Pilot could not send this prompt.' };
                 advance(item, occurrence);
-                if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
+                if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; item.revision++; }
               }
               if (lastRun) {
                 const { error } = lastRun;
@@ -471,8 +426,7 @@ export function createRoutines(options: {
     if (item && before?.revision !== item.revision) {
       checkOffline(chat, expected.offline);
       if (item.nextRunAt !== null && item.schedule.kind === 'cron' && (before?.state !== 'active' || !sameSchedule(before.schedule, item.schedule))) {
-        if (before?.state === 'paused') item.nextRunAt = await skipRepeatedRun(item, item.nextRunAt, key => tx.submissionByRequest(id, key));
-        find(state, item.id).activeSince = { from: Math.min(Date.now(), item.nextRunAt - 1), next: item.nextRunAt, revision: item.revision };
+        find(state, item.id).activeSince = { from: Math.min(Date.now(), item.nextRunAt - 1) };
       }
       if (item.state === 'active' && expected.expectedNextRunAt !== undefined && item.nextRunAt !== expected.expectedNextRunAt) {
         throw new RuntimeError(409, 'The next time changed. Check it before saving again.', 'routine_schedule_conflict');
@@ -538,7 +492,7 @@ export function createRoutines(options: {
       const definition = validate(update(item));
       if (!sameSchedule(item.schedule, definition.schedule)) {
         const at = nextOccurrence(definition.schedule, Date.now());
-        if (item.state === 'paused' && definition.schedule.kind === 'cron') item.pausedRun = { at, revision: item.revision };
+        if (item.state === 'paused' && definition.schedule.kind === 'cron') item.pausedRun = { at };
         else delete item.pausedRun;
         delete item.activeSince;
         item.lastSlot = null;
@@ -553,7 +507,7 @@ export function createRoutines(options: {
       Object.assign(item, definition);
       // The last run of a finished one-off used the text from before this edit, which the chat does not show.
       if (item.state === 'finished') { item.lastRun = null; delete item.previous; }
-      revise(item);
+      item.revision++;
       return item;
     };
   }
@@ -564,12 +518,11 @@ export function createRoutines(options: {
       else if (item.state === 'paused') {
         checkActive(archived);
         // A saved one-off names a valid time, so only its passing can stop it from resuming.
-        discardStaleTiming(item);
         try { item.nextRunAt = nextAfterPause(item, Date.now()); }
         catch (error) { throw item.schedule.kind === 'once' ? new RuntimeError(409, 'This one-off time has passed. Edit its time to schedule it again.') : error; }
         delete item.pausedRun;
         item.state = 'active';
-        revise(item);
+        item.revision++;
       }
       return item;
     };
@@ -706,37 +659,12 @@ export function createRoutines(options: {
           const state = await tx.doc(Routines, record.conversationId);
           const { alarm } = state;
           if (alarm?.id !== record.id) return;
-          const shared = state.items.filter(item => item.nextRunAt === alarm.at).length > 1;
           // Node's timezone rules may have changed since the alarm was armed. Keep overdue slots for catch-up.
           for (const item of state.items) {
             const at = item.nextRunAt;
-            if (at === null || item.schedule.kind !== 'cron') continue;
+            if (at === null || !item.activeSince) continue;
             try {
-              discardStaleTiming(item);
-              const saved = { ...item, pausedRun: { at, revision: item.revision } };
-              let since = item.activeSince?.from;
-              if (since === undefined) {
-                const following = nextAfterPause(saved, at - 1)!;
-                if (following === at) continue;
-                // Older stores date the shared alarm, which can be replaced independently of this routine.
-                // Keep the nearer match to the pending slot, looking back at most a day for an offset change.
-                const from = at - Math.min(following - at, 86_400_000);
-                const { scheduledAt } = dueOccurrence(item.schedule, from, at);
-                // A sole alarm can postdate the earlier match even for a new routine. Without
-                // its own alarm, only distrust that match after an old edit or resume.
-                const armed = !shared && at === alarm.at ? record.startedAt : undefined;
-                const uncertain = item.lastSlot === undefined && (armed !== undefined
-                  ? scheduledAt <= armed
-                  : item.revision > 1 && scheduledAt <= Date.now());
-                since = Math.max(chat?.createdAt ?? -Infinity, (scheduledAt > from && !uncertain ? scheduledAt : at) - 1);
-                // A manual run after the revised time did not consume the pending slot.
-                saved.lastSlot ??= null;
-              }
-              const next = nextAfterPause(saved, since)!;
-              if (next !== at) {
-                item.nextRunAt = next;
-                if (item.activeSince) item.activeSince.next = next;
-              }
+              item.nextRunAt = nextAfterPause({ ...item, pausedRun: { at } }, item.activeSince.from);
             } catch { /* Dispatch handles broken calendars. */ }
           }
           if (earliest(state)?.nextRunAt !== alarm.at) await rearm(tx, record.conversationId, state);

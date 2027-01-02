@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -46,16 +46,6 @@ it('keeps notes across clients in one private SQLite file created on first use',
   expect((await other('GET', '/' + saved.id)).data).toEqual(saved);
   expect((await stat(join(dataDir, 'notes.sqlite'))).mode & 0o777).toBe(0o600);
   expect((await readdir(dataDir)).every(file => file.startsWith('notes.sqlite'))).toBe(true);
-});
-
-it('keeps using the notes from before it was an add-on', async () => {
-  const { data: { id } } = await call('POST', '', { body: 'From 0.9.1' });
-  await rename(dataDir, join(root, 'extensions/eclipse'));
-  await mkdir(dataDir);
-  const later = await connect();
-  expect((await later('GET')).data.notes).toMatchObject([{ id }]);
-  await later('POST', '', { body: 'From 0.9.2' });
-  expect(await readdir(dataDir)).toEqual([]);
 });
 
 it('requires every literal term, ranks title matches and returns summaries', async () => {

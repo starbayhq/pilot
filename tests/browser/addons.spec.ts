@@ -167,12 +167,11 @@ test('turns on an add-on that comes with Pilot in Settings, without a reload', a
   });
 });
 
-test('keeps a theme and an open panel that moved into add-ons, and has the theme before these load', async ({ page }) => {
+test('has the theme of an add-on before the add-ons load, and opens the panel that was open', async ({ page }) => {
   await withBrowserHost({ withAddons: true }, async host => {
-    // As version 0.9.1 left them.
     await page.addInitScript(base => {
-      localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'dark', darkTheme: 'eclipse-nord' }));
-      localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: true, view: 'eclipse' }));
+      localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'dark', darkTheme: 'palettes.nord' }));
+      localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: true, view: 'addon.notes' }));
     }, new URL(host.url).pathname);
     const nord = async () => {
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'palettes.nord');

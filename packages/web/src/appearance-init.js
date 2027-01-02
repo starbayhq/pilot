@@ -53,9 +53,7 @@
     const settings = {};
     for (const [name, list] of Object.entries(choices)) {
       const values = list(), wanted = input?.[name];
-      // Up to version 0.9.1, these palettes were part of Eclipse.
-      const moved = typeof wanted === 'string' && name.endsWith('Theme') && wanted.replace(/^eclipse-/, 'palettes.');
-      settings[name] = [wanted, moved].find(value => values.includes(value)) ?? (name === 'mode' ? defaultMode : values[0]);
+      settings[name] = values.includes(wanted) ? wanted : name === 'mode' ? defaultMode : values[0];
     }
     Object.assign(root.dataset, settings);
     setPalette();

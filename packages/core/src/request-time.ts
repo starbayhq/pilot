@@ -1,7 +1,7 @@
 import type { UserMessage } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 
-/** Routine prompts from older versions are plain strings with no occurrence information. */
+/** When the schedule asked for this prompt, if a routine sent it. */
 export function routineTime({ content }: UserMessage) {
   const first = Array.isArray(content) && content.length === 1 && content[0];
   return first && first.type === 'text' && 'routineTime' in first && typeof first.routineTime === 'string' ? ' ' + first.routineTime : '';

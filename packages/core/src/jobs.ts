@@ -101,7 +101,6 @@ export async function continueJob(harness: Harness, api: HookApi, first: EntryId
     else {
       current.result = state === 'passed' ? 'passed' : waiting ? 'waiting' : 'open';
       if (waiting) current.left = meta.deadline - now();
-      if (!current.started) return; // From an older version
       current.cost = await chatCost(tx, api.conversationId) - current.started.cost;
       current.ms = now() - current.started.at;
     }

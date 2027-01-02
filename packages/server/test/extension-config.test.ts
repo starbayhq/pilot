@@ -38,7 +38,7 @@ const defaults = [
 
 it('makes the same default extensions available locally and remotely', async () => {
   expect(await load()).toMatchObject({
-    enabledExtensions: defaults, extensionModules: [], notesOff: false,
+    enabledExtensions: defaults, extensionModules: [],
     delegationEnabled: true, routinesEnabled: true, questionsEnabled: true, hostedSearchEnabled: true
   });
   expect((await load('[server]\norigin="https://pilot.example.test"')).enabledExtensions).toEqual(defaults);
@@ -48,7 +48,7 @@ it('makes the same default extensions available locally and remotely', async () 
 });
 
 it('keeps the two opt-in readers and Code Mode reserved even when disabled', async () => {
-  for (const name of ['pilot.workspace', 'pilot.project-read', 'codemode', 'eclipse']) {
+  for (const name of ['pilot.workspace', 'pilot.project-read', 'codemode']) {
     await expect(load(`[extensions.modules]\n"${name}"="./override.mjs"`)).rejects.toThrow(`Cannot replace built-in extension ${name}.`);
   }
 });
@@ -62,10 +62,10 @@ it('adds a local module and Code Mode without losing any default capabilities', 
 });
 
 it('removes explicitly disabled defaults while retaining the remaining defaults', async () => {
-  const disabled = ['pilot.web-search', 'pilot.public-web', 'pilot.delegate', 'pilot.routines', 'pilot.questions', 'eclipse'];
+  const disabled = ['pilot.web-search', 'pilot.public-web', 'pilot.delegate', 'pilot.routines', 'pilot.questions'];
   const config = await load('[extensions]\ndisabled=' + JSON.stringify(disabled));
   expect(config.enabledExtensions).toEqual(defaults.filter(name => !disabled.includes(name)));
-  expect(config).toMatchObject({ hostedSearchEnabled: false, delegationEnabled: false, routinesEnabled: false, questionsEnabled: false, notesOff: true });
+  expect(config).toMatchObject({ hostedSearchEnabled: false, delegationEnabled: false, routinesEnabled: false, questionsEnabled: false });
   expect(console.warn).not.toHaveBeenCalled();
 });
 

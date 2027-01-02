@@ -116,7 +116,7 @@ export type Metadata = WorkspacePin & {
     /** It had passed when its reply went on with something else. */
     over?: true;
     /** When it started, and what the chat had cost by then. */
-    started?: { at: number; cost: number };
+    started: { at: number; cost: number };
     /** What the job may cost, and what the chat has cost once it has used that up. */
     budget?: { dollars: number; until: number; spent?: true };
     cost?: number; ms?: number };

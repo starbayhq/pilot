@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { Harness, defineDoc, type ConversationId } from '@earendil-works/pi-durable';
+import { Harness } from '@earendil-works/pi-durable';
 import { lastMessage, waitForAbort } from '../../../tests/faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
@@ -434,80 +434,6 @@ it.each([
   runtime = await open({ dataDir: roots[0] });
   await runtime.routines.edit(id, routine.id, { ...paused, name: 'Morning news' });
   expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse(next));
-});
-
-type StoredTiming = {
-  activeSince?: { from: number; next: number; revision: number };
-  lastSlot?: null;
-  pausedRun?: { at: number; revision: number };
-};
-const storedRoutines = defineDoc<{ items: StoredTiming[] }>({
-  kind: 'pilot.routines', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
-  initial: () => ({ items: [] }), checkpointWhen: () => true
-});
-
-async function storeLegacyRoutines(harness: Harness, id: string) {
-  await harness.commit(async tx => {
-    const { items } = await tx.doc(storedRoutines, Number(id) as ConversationId);
-    for (const item of items) { delete item.activeSince; delete item.lastSlot; delete item.pausedRun; }
-  }, BACKGROUND_CONTEXT);
-}
-
-it('does not run a routine saved by an older version twice in the repeated hour', async () => {
-  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-07T05:29Z'));
-  using opened = vi.spyOn(Harness, 'open');
-  let runtime = await open();
-  const { id } = await runtime.create();
-  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression: '30 1 * * *' };
-  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
-  await runtime.close();
-  clock.mockReturnValue(Date.parse('2027-11-07T05:30Z'));
-  runtime = await open({ dataDir: roots[0] });
-  expect((await afterRoutineRuns(runtime, id))[0].lastRun?.status).toBe('completed');
-  await runtime.routines.setPaused(id, routine.id, true);
-  // The latest run is a manual one, at the exact time of the first copy.
-  await runtime.routines.run(id, routine.id);
-  await settled(runtime, id);
-  await storeLegacyRoutines(await opened.mock.results[1].value, id);
-  await runtime.close();
-  clock.mockReturnValue(Date.parse('2027-11-07T06:10Z'));
-  runtime = await open({ dataDir: roots[0] });
-  expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse('2027-11-08T06:30Z'));
-});
-
-it('recovers both weekly schedules of an older version under revised timezone rules', async () => {
-  const due = Date.parse('2027-03-14T13:00Z'), hour = 3_600_000, week = 7 * 24 * hour;
-  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-08T13:00Z'));
-  const timezone = 'America/New_York', convert = Temporal.Instant.prototype.toZonedDateTimeISO;
-  using zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
-    return convert.call(this, tz === timezone ? 'Etc/GMT+5' : tz);
-  });
-  using opened = vi.spyOn(Harness, 'open');
-  let runtime = await open();
-  const { id } = await runtime.create();
-  const weekly = (expression: string) => runtime.routines.create(id, {
-    name: expression, prompt: 'Report', schedule: { kind: 'cron', timezone, expression }
-  });
-  await weekly('30 8 * * 7');
-  const second = await weekly('0 9 * * 7');
-  // As in 0.6.0, only the first schedule has a dated alarm.
-  const harness: Harness = await opened.mock.results[0].value;
-  await storeLegacyRoutines(harness, id);
-  // Run now never consumes a slot.
-  clock.mockReturnValue(due + hour / 4);
-  await runtime.routines.run(id, second.id);
-  await settled(runtime, id);
-  await runtime.close();
-
-  zone.mockRestore();
-  const first = due - hour / 2;
-  clock.mockReturnValue(due + hour);
-  runtime = await open({ dataDir: roots[0] });
-  expect(await afterRoutineRuns(runtime, id, 3)).toMatchObject([
-    { nextRunAt: first + week, lastRun: { status: 'completed', scheduledAt: first } },
-    { nextRunAt: due + week, lastRun: { status: 'completed', scheduledAt: due } }
-  ]);
-  expect((await runtime.get(id)).messages.filter(message => message.routineName)).toHaveLength(3);
 });
 
 it('sends a rate-limited notification later, also after its routine was deleted', async () => {

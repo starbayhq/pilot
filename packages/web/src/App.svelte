@@ -104,9 +104,8 @@
     const prefs = JSON.parse(localStorage.getItem(panelKey) ?? '{}');
     saved.open = prefs.open === true;
     saved.listHidden = prefs.listHidden === true;
-    // Up to version 0.9.1, Notes was part of Eclipse.
-    if (typeof prefs.view === 'string') saved.view = prefs.view === 'eclipse' ? 'addon.notes' : prefs.view;
-    saved.width = Number(prefs.width ?? localStorage.getItem('pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.width')) || 420;
+    if (typeof prefs.view === 'string') saved.view = prefs.view;
+    saved.width = Number(prefs.width) || 420;
   } catch { /* Preferences are optional. */ }
   let shownPanel = $state<string | null>(null);
   // An empty view stays open if the owner asked for it, or if it had something in it before. Another chat starts afresh.

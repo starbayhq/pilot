@@ -125,14 +125,6 @@ it.each([
     } finally {
       await runtime.close();
     }
-    // Before 0.5.0 an existing chat can have a call to resume but no saved tool list.
-    const upgraded = await loadMcpExtensions(config.dataDir, config.mcpServers);
-    try {
-      expect(upgraded.extensions()[0].tools?.[0].name).toBe(modelTool);
-      const requests = server.requests.length;
-      await upgraded.start();
-      expect(server.requests).toHaveLength(requests);
-    } finally { await upgraded.close(); }
   } finally {
     await server.close();
   }

@@ -156,7 +156,6 @@ export async function loadConfig(file?: string | ConfigFile) {
     if (catalog.has(name) || enabledMcp.has(name)) return [];
     throw new Error(`Unknown extension ${name}. Set its path in extensions.modules.`);
   });
-  const notesOff = !enabled.delete('eclipse');
   const workspaceEnabled = enabled.has('pilot.workspace');
   const workspace = selection?.workspace_root?.trim();
   if (workspaceEnabled && !workspace) throw new Error('Set extensions.workspace_root when enabling pilot.workspace.');
@@ -178,7 +177,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: parsed.agent?.instructions ? resolve(root, parsed.agent.instructions.trim()) : defaultInstructions(root),
     agentModel: parsed.agent?.model,
-    enabledExtensions: [...enabled], notesOff, extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
+    enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',
       ssh_config: dev.ssh_config && resolve(root, dev.ssh_config) } : undefined,

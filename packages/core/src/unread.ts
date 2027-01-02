@@ -28,9 +28,7 @@ export type Ended = 'finished' | 'failed';
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
 // restarted before the run ended.
 const UnreadResults = defineDoc<{ chats: Result[] }>({
-  kind: 'pilot.unread-results', scope: 'session', version: 3, initial: () => ({ chats: [] }), checkpointWhen: () => true,
-  // No release had an earlier version.
-  migrate: () => ({ chats: [] })
+  kind: 'pilot.unread-results', scope: 'session', version: 3, initial: () => ({ chats: [] }), checkpointWhen: () => true
 });
 // Every browser polls the list. The oldest results leave it first, and replies before failures.
 const unreadLimit = 100;
@@ -51,15 +49,7 @@ function add(item: Result, found: Outcome[]) {
  * Record how each prompt went that has ended, which its receipt tells. One that the owner stopped, one that ended in the
  * archive and steering that was withdrawn add nothing.
  */
-async function settle(tx: Tx, item: Result & { reply?: Outcome; lost?: Outcome }) {
-  item.ended ??= [];
-  const { reply, lost } = item;
-  // Earlier versions kept only the newest reply and the newest failure.
-  if (reply || lost) {
-    add(item, [...(lost ? [{ ...lost, failed: true as const }] : []), ...(reply ? [reply] : [])]);
-    delete item.reply;
-    delete item.lost;
-  }
+async function settle(tx: Tx, item: Result) {
   if (!item.run.length) return;
   const live = await tx.doc(LiveDoc, item.id), { run } = live;
   // The answer is saved, but the chat is still working. So is a job that waits for its provider.

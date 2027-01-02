@@ -160,7 +160,7 @@ export function approvalDetails(details: unknown): ApprovalDetails | undefined {
 /** A task's signal keys are single-use, even when the workspace changes back. */
 export const approvalKey = (workspaceScope: string, park: number) => `${workspaceScope}#${park}`;
 
-/** `file` is absent for a request that an earlier version of Pilot made. */
+/** `file`: the state of the file that a write replaces, from when the owner was asked. */
 export type ApprovalPark = { workspaceScope: string; parks: number; file?: JsonValue };
 
 /** A decision can wake only the park that asked for it. */

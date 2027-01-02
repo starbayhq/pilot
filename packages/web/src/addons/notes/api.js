@@ -31,8 +31,7 @@ export async function request(path = '', { method = 'GET', payload, signal, keep
   return data;
 }
 
-// These names are from before Notes was an add-on. Keep what people have saved under them.
-const prefix = 'pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.';
+const prefix = 'pilot.notes:' + import.meta.env.BASE_URL + ':';
 export function read(key, fallback = '') {
   try { return localStorage.getItem(prefix + key) ?? fallback; } catch { return fallback; }
 }

@@ -23,9 +23,8 @@ const sameAccountMs = 24 * 3_600_000;
 
 /**
  * Whom Pilot wrote to last, and the open requests and questions it has told them about. A result keeps that itself.
- * `noting` is set once Pilot notes when results end.
  */
-const OwnerAlerts = defineDoc<{ destination?: string; told: string[]; noting?: true }>({
+const OwnerAlerts = defineDoc<{ destination?: string; told: string[] }>({
   kind: 'pilot.owner-alerts', scope: 'session', version: 1, initial: () => ({ told: [] }), checkpointWhen: () => true
 });
 const questionKey = ({ id }: EntryRecord) => 'question:' + id;
@@ -140,9 +139,6 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questions
       if (!notifier) return;
       await commit(async tx => {
         const state = await tx.doc(OwnerAlerts);
-        // Nobody knows how old the results of an earlier version are.
-        if (!state.noting) await resetNews(tx, Infinity, true);
-        state.noting = true;
         if (notifier.destination && state.destination !== notifier.destination) await connect(tx, notifier.destination);
       });
       cancelTimer = clock.setTimer(run, checkMs);

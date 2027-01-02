@@ -34,8 +34,6 @@ export const builtins: readonly Builtin[] = [
   } },
   { name: projectCodingName },
   { name: projectShellName },
-  // The add-on Notes. Configurations from before it was one can leave it out or select it by this name.
-  { name: 'eclipse' },
   { name: 'pilot.workspace', optIn: true, afterLocations: true, async open({ workspaceRoot, dataDir }) {
     return { extension: await (await import('@starbayhq/pilot-core/workspace')).createWorkspaceExtension(workspaceRoot!, dataDir) };
   } },
