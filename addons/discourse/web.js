@@ -18,6 +18,8 @@ function accessOf(scope = '') {
 function forumAddress(input) {
   const text = input.trim(), url = URL.parse(/^https?:\/\//i.test(text) ? text : 'https://' + text);
   if (!url || url.username || url.password || !url.hostname.includes('.') && url.hostname !== 'localhost') return;
+  // A sign-in needs HTTPS, and an old link can lack it.
+  if (!/^(?:localhost|127\.0\.0\.1)$/.test(url.hostname)) url.protocol = 'https:';
   const pages = /\/(?:p\/[1-9]\d*|(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|about|login|mcp)(?:\/.*)?)$/;
   return url.origin + url.pathname.replace(/\/+$/, '').replace(pages, '');
 }
@@ -44,8 +46,14 @@ function settings(element, context) {
     return { box, parts: [create('label', {}, box, label), text] };
   }
 
+  /** The servers that this add-on can have connected. One that was added by hand has no `scope`. */
+  async function connections() {
+    const servers = (await context.servers()).filter(({ url }) => /^https?:/.test(url)).map(server => ({ ...server, site: server.url.replace(/\/mcp$/, '') }));
+    return { servers, forums: servers.filter(server => server.scope) };
+  }
+
   /** `forum`: the connection to change. */
-  function form(forums, forum) {
+  function form({ servers }, forum) {
     const access = accessOf(forum?.scope);
     const address = create('input', { value: forum?.site ?? '', required: true, inputMode: 'url', placeholder: 'https://forum.example.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
     const hint = create('p', { id: 'discourse-address' }), problem = create('p', { className: 'error', role: 'alert' });
@@ -70,20 +78,25 @@ function settings(element, context) {
         problem.textContent = '';
         button.disabled = true;
         // Connecting a forum again changes what Pilot may do there.
-        let name = forums.find(other => other.site === site)?.name ?? 'discourse';
-        for (let i = 2; forums.some(other => other.name === name && other.site !== site); i++) name = 'discourse-' + i;
+        let name = (servers.find(other => other.site === site) ?? forum)?.name ?? 'discourse';
+        for (let i = 2; servers.some(other => other.name === name && other.site !== site && other !== forum); i++) name = 'discourse-' + i;
+        const scope = scopeOf({ write: posts.box.checked, admin: manage.box.checked, personal: mail.box.checked });
         try {
-          await context.connect({ name, url: site + '/mcp', protocol: '2026-07-28',
-            scope: scopeOf({ write: posts.box.checked, admin: manage.box.checked, personal: mail.box.checked }) });
+          await context.connect({ name, url: site + '/mcp', protocol: '2026-07-28', scope });
           await show(true);
-        } catch (error) { problem.textContent = error.message; }
+        } catch (error) {
+          // The change is in place even if the forum did not confirm that the earlier access has ended.
+          const now = await connections().catch(() => undefined);
+          if (now?.forums.some(other => other.name === name && other.site === site && other.scope === scope && other.scope !== forum?.scope)) await show(true, error.message);
+          else problem.textContent = error.message;
+        }
         finally { button.disabled = false; }
       }
     }, create('label', {}, 'Forum address', address), hint, create('p', {}, 'You sign in on the forum. Pilot asks there for the right to read topics, posts, profiles, groups and calendars.'),
     ...mail.parts, ...posts.parts, ...manage.parts, button, problem);
   }
 
-  function status(forum, forums) {
+  function status(forum, known) {
     const { name, site, state, message } = forum, access = accessOf(forum.scope), problem = create('p', { className: 'error', role: 'alert' });
     const button = (text, label, properties) => create('button', { type: 'button', ariaLabel: label, ...properties }, text);
     const rights = (access.admin ? 'It can read, write and manage the forum' : access.write ? 'It can read and write posts' : 'It can read') + (access.personal ? ', also private messages.' : '.');
@@ -100,19 +113,19 @@ function settings(element, context) {
         catch (error) { problem.textContent = error.message; }
         finally { pressed.disabled = false; }
       } }), ' '] : [],
-      button('Change access', 'Change access to ' + site, { onclick() { change(form(forums, forum)); element.querySelector('input').focus(); } }), problem,
+      button('Change access', 'Change access to ' + site, { onclick() { change(form(known, forum)); element.querySelector('input').focus(); } }), problem,
       ...state === 'signin' ? [create('p', {}, 'If the forum says “That page is private”, ask an admin to allow your group at ', link(site + '/admin/config/mcp/access'), '.')]
         : state === 'failed' ? [create('p', {}, 'An admin can turn on the forum’s MCP server at ', link(site + '/admin/config/mcp/settings'), '.')] : []);
   }
 
-  async function show(focus = false) {
+  async function show(focus = false, trouble = '') {
     clearTimeout(timer);
     const asked = ++shown;
     let content, again;
     try {
-      const forums = (await context.servers()).map(server => ({ ...server, site: server.url.replace(/\/mcp$/, '') }));
-      content = !forums.length ? [form(forums)] : [...forums.map(forum => status(forum, forums)),
-        create('button', { type: 'button', onclick() { change(form(forums)); element.querySelector('input').focus(); } }, 'Connect another forum'),
+      const known = await connections(), { forums } = known;
+      content = !forums.length ? [form(known)] : [...trouble && [create('p', { className: 'error', role: 'alert' }, trouble)], ...forums.map(forum => status(forum, known)),
+        create('button', { type: 'button', onclick() { change(form(known)); element.querySelector('input').focus(); } }, 'Connect another forum'),
         create('p', {}, 'To disconnect a forum, remove it in Settings → MCP.')];
       again = forums.some(({ state }) => state === 'starting') && 1000;
     } catch (error) {
@@ -124,7 +137,7 @@ function settings(element, context) {
     change(...content);
     // The button that had the focus is gone.
     if (focus || active) element.querySelector('button')?.focus();
-    if (again) timer = setTimeout(show, again);
+    if (again) timer = setTimeout(() => void show(false, trouble), again);
   }
   void show();
   return { update(next) { context = next; }, destroy() { change(); } };

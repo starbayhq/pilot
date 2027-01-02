@@ -220,6 +220,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
         const { connect, entry = connect ?? old?.entry, ...changes } = patch;
         // At the same address, what the owner chose for the server stays.
         const { headers, scope, protocol, enabled, ...chosen } = connect && old?.entry?.url === connect.url ? old!.entry! : {};
+        // Never asking was a choice about the rights of that moment.
+        if (scope !== entry?.scope) delete chosen.approval;
         const raw: Entry = { ...chosen, ...entry, ...changes };
         if (raw.approval === null) delete raw.approval;
         try { next = prepare((patch.entry ?? connect ? parseMcpServer : parseSavedServer)(name, raw), raw); }

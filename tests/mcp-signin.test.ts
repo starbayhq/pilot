@@ -194,7 +194,7 @@ it('revokes both credentials only at the sign-in host and reports unconfirmed re
     } else {
       const result = await host.remove('docs');
       expect(result.status).toBe(mode === 'accepted' ? 200 : 502);
-      if (mode !== 'accepted') expect(await result.text()).toContain('did not confirm revocation');
+      if (mode !== 'accepted') expect(await result.text()).toContain('did not confirm that the earlier access has ended');
     }
     expect(host.mcp.list()).toEqual([]);
     expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).toBe('{}');
@@ -434,7 +434,7 @@ it('asks only for the rights in scope across registration, refusal, restart, ren
   expect(state()).toMatchObject({ state: 'signin', message: expect.stringContaining('other rights') });
   expect(server.revoked.splice(0).sort()).toEqual(['private-access-1', 'private-refresh-1']);
 
-  // A sign-in that ends while the owner chooses other rights belongs to nobody, and what the owner set for the server stays.
+  // A sign-in that ends while the owner chooses other rights belongs to nobody. Pilot asks before changes again.
   const late = await signIn([...reads, ...writes]), release = Promise.withResolvers<void>();
   server.holdGrant = release.promise;
   server.granted = 'mcp:profile:read';
@@ -444,7 +444,8 @@ it('asks only for the rights in scope across registration, refusal, restart, ren
   release.resolve();
   expect((await callback).status).toBe(400);
   expect(server.revoked.splice(0).sort()).toEqual(['private-access-2', 'private-refresh-2']);
-  expect(state()).toMatchObject({ scope: reads.join(' '), approval: 'never', offline: true });
+  expect(state()).toMatchObject({ scope: reads.join(' '), offline: true });
+  expect(state().approval).toBeUndefined();
   await vi.waitFor(() => expect(state().state).toBe('signin'));
   const read = await signIn(reads);
   await host.mcp.close();

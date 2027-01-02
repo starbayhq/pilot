@@ -18,6 +18,7 @@ async function serveForum() {
     if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return reply({ resource: site + '/mcp', authorization_servers: [site], scopes_supported });
     if (url.pathname === '/.well-known/oauth-authorization-server') return reply({ issuer: site, authorization_endpoint: site + '/authorize', token_endpoint: site + '/token',
       registration_endpoint: site + '/register', response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], scopes_supported });
+    if (url.pathname === '/moved/mcp') return response.writeHead(301, { location: 'http://localhost:' + port + '/mcp' }).end();
     if (url.pathname === '/register') return reply({ ...await json(request) as object, client_id: 'pilot' }, 201);
     if (url.pathname === '/authorize') {
       const scope = url.searchParams.get('scope')!, back = new URL(url.searchParams.get('redirect_uri')!);
@@ -63,7 +64,7 @@ test('connects forums from the add-on, asks for the chosen rights and links topi
     await settings.getByRole('checkbox', { name: 'Discourse' }).check();
     const address = settings.getByLabel('Forum address'), connect = settings.getByRole('button', { name: 'Connect', exact: true });
     const write = settings.getByLabel('Let Pilot write posts'), manage = settings.getByLabel('Let Pilot manage the forum');
-    for (const [typed, site] of [['meta.discourse.org', 'https://meta.discourse.org'], ['https://example.com/community/p/42/?u=sam#post', 'https://example.com/community'],
+    for (const [typed, site] of [['http://meta.discourse.org/latest', 'https://meta.discourse.org'], ['https://example.com/community/p/42/?u=sam#post', 'https://example.com/community'],
       [forum.url + '/t/welcome/12/3?u=sam', forum.url]]) {
       await address.fill(typed);
       await expect(address).toHaveAccessibleDescription('Pilot connects to ' + site);
@@ -109,6 +110,13 @@ test('connects forums from the add-on, asks for the chosen rights and links topi
     await settings.getByRole('tab', { name: 'Add-ons' }).click();
     await first.getByRole('button', { name: 'Sign in to' }).click();
     await expect(settings.locator('details[open] summary')).toHaveText(/discourse\s*Ready/);
+    // Another address takes the place of the one before.
+    await settings.getByRole('tab', { name: 'Add-ons' }).click();
+    await settings.getByRole('group', { name: forum.other }).getByRole('button', { name: 'Change access' }).click();
+    await address.fill(forum.other + '/moved');
+    await connect.click();
+    await expect(settings.getByRole('group', { name: forum.other + '/moved' })).toContainText('the address leads to ' + forum.url);
+    await expect(settings.getByRole('group', { name: forum.other, exact: true })).toBeHidden();
     expect(forum.asked.slice(1)).toEqual(['mcp:profile:read mcp:content:read', 'mcp:profile:read mcp:content:read mcp:private-messages:read']);
   });
 });

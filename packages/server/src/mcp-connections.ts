@@ -273,7 +273,12 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         fetch: async (input, init) => {
           if (init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged && !client.serverCapabilities?.resources?.listChanged &&
             !new Headers(init.headers).has('last-event-id')) return new Response(null, { status: 405 });
-          const res = await fetch(input, { ...init, redirect: 'error' });
+          const res = await fetch(input, { ...init, redirect: 'manual' });
+          // A key or a sign-in belongs to one address, so it must not follow.
+          if (res.status >= 300 && res.status < 400) {
+            await res.body?.cancel();
+            throw c.badOutput = new CatalogError(`the address leads to ${URL.parse(res.headers.get('location') ?? '', server.url)?.origin ?? 'another one'}. Enter the address that you arrive at`);
+          }
           // Pi translates stateless 4xx JSON replies to RPC errors, dropping Retry-After.
           if (res.status !== 429) return res;
           await res.body?.cancel();

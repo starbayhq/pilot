@@ -40,7 +40,7 @@ async function revoke({ state, settings }: Grant, keep?: Grant) {
   const metadata = state.discovery?.authorizationServerMetadata;
   const endpoint = metadata?.revocation_endpoint;
   if (!endpoint || !state.tokens) return;
-  const failed = () => new RuntimeError(502, 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.');
+  const failed = () => new RuntimeError(502, 'Pilot saved the change, but the service did not confirm that the earlier access has ended. End it in your account settings there.');
   const issuer = signInUrl(settings.authorizationServer ?? state.serverUrl).origin;
   if (typeof endpoint !== 'string') throw failed();
   const client = state.clientInformation;
