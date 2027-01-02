@@ -36,6 +36,27 @@ test('signs in with the link from the terminal, once', async ({ page, harness, m
   await expect(tab.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 });
 
+test('opens Settings again at once after closing it', async ({ page, harness, message }) => {
+  await openWorkspace(page, harness);
+  await message.fill('/settings');
+  await message.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Account' })).toBeVisible();
+  // Without leaving this task, so that the browser has no frame in between.
+  await page.evaluate(async () => {
+    const settings = document.querySelector<HTMLDialogElement>('dialog.settings')!, box = document.querySelector('textarea')!;
+    settings.close();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    box.value = '/settings';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(message).toHaveValue('');
+  await expect(page.getByRole('tab', { name: 'Account' })).toBeVisible();
+});
+
 test('loads sign-in options once and retries a failed lookup', async ({page,harness}) => {
   let lookups = 0;
   await page.route('**/api/v1/access', route => {

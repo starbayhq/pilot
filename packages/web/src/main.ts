@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { reportClosedDialogs } from './lib/lazy-dialog';
 
 // Safari 17.4–17.6 and Firefox 125 support the workspace but lack URL.parse.
 URL.parse ??= (input, base) => {
@@ -10,6 +11,7 @@ const target = document.getElementById('app')!;
 // Without the workspace stylesheet, an off-screen reply can be marked as read.
 if (getComputedStyle(target).getPropertyValue('--workspace-ready')) {
   target.replaceChildren();
+  reportClosedDialogs();
   mount(App, { target });
 }
 
