@@ -42,11 +42,12 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     } finally { if (!signal.aborted) { request = undefined; checked = true; } }
   }
   // The workspace doesn't wait for add-ons.
-  let changes = 0, hasAddons = false, addonsLoaded = $state(false);
+  let changes = 0, hasAddons = false, failed = false, addonsLoaded = $state(false);
   async function loadAddons() {
     const change = ++changes;
     try {
       const all = await api<Addon[]>('addons');
+      failed = false;
       if (change === changes) setThemes(all.flatMap(addon => addon.themes ?? []));
       const { pageModules } = await import('./addon-page');
       const pages = pageModules(all), some = Object.keys(pages).length > 0;
@@ -55,7 +56,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
       if (change !== changes) return;
       hasAddons = some;
       registry = added;
-    } catch (error) { if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
+    } catch (error) { failed = true; if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
     finally { if (change === changes) addonsLoaded = true; }
   }
   $effect(() => { if (ready()) untrack(() => void loadAddons()); });
@@ -87,7 +88,11 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     get needsReload() { return startup.some(id => savedDisabled.has(id) !== disabled.has(id)); },
     toggle(id: string, enabled: boolean) { setExtensionEnabled(id, enabled, optIn); readPreferences(); },
     async load() { registry = await loading; },
-    ensureHost() { if (!host && !request) void refresh(); },
+    /** Try again what could not load. */
+    ensureHost() {
+      if (!host && !request) void refresh();
+      if (failed) void loadAddons();
+    },
     get registry() { return registry; },
     /** A panel can still turn up. */
     get loading() { return !checked || !addonsLoaded; },

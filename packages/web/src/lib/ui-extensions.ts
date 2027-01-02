@@ -30,11 +30,12 @@ export interface UiCommand {
   run(context: UiContext): void | Promise<void>;
 }
 
-export function isUiCommandAvailable(command: UiCommand, context: UiContext) {
+/** Also for the buttons beside Quote. */
+export function isUiCommandAvailable(command: Pick<UiCommand, 'label' | 'available'>, context: UiContext) {
   try {
     return command.available?.(context) ?? true;
   } catch (error) {
-    console.error(`Error checking availability of ${command.command}.`, error);
+    console.error(`Error checking availability of ${command.label}.`, error);
     return false;
   }
 }

@@ -101,7 +101,8 @@ export async function loadUiExtensions(
         names.add(entry.command);
       }
       const selectionActions = extension.selectionActions ?? [];
-      if (!Array.isArray(selectionActions) || selectionActions.some(action => typeof action?.label !== 'string' || !action.label.trim() || typeof action.run !== 'function')) {
+      if (!Array.isArray(selectionActions) || selectionActions.some(action => typeof action?.label !== 'string' || !action.label.trim() || typeof action.run !== 'function'
+          || (action.available !== undefined && typeof action.available !== 'function'))) {
         throw new Error('Each action for selected text needs a label and a run function.');
       }
       // Commit the whole contribution after validation, so a broken extension claims no names.

@@ -170,9 +170,9 @@
   {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
 </section>
 
-{#snippet option(id: string, name: string, description: string, on: boolean, turn: (input: HTMLInputElement) => void, error?: string)}
+{#snippet option(id: string, name: string, description: string, on: boolean, turn: (input: HTMLInputElement) => void, error?: string, locked = false)}
   <label class="option">
-    <input {id} type="checkbox" checked={on} disabled={busy} aria-labelledby={id + '-name'} aria-describedby={id + '-description'} onchange={event => turn(event.currentTarget)}>
+    <input {id} type="checkbox" checked={on} disabled={busy || locked} aria-labelledby={id + '-name'} aria-describedby={id + '-description'} onchange={event => turn(event.currentTarget)}>
     <span>
       <strong id={id + '-name'}>{name}</strong>
       <span id={id + '-description'}>{description}</span>
@@ -183,7 +183,7 @@
 <section aria-labelledby="included-title">
   <h3 id="included-title">Included with Pilot</h3>
   {#each addons?.filter(isOwn) as addon (addon.id)}
-    {@render option('own-' + addon.id, addon.name, addon.description, addon.on, input => turnOwn(addon, input), addon.error)}
+    {@render option('own-' + addon.id, addon.name, addon.description, addon.on, input => turnOwn(addon, input), addon.error, !canChange)}
   {/each}
   <p>The next ones are for this browser only. Some need a reload.</p>
   {#if pinned}<p><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings.</p>{/if}

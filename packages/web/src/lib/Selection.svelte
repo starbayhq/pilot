@@ -1,10 +1,11 @@
 <script>
   import { onMount } from 'svelte';
+  import { isUiCommandAvailable } from './ui-extensions';
 
   /** Quote and the actions of add-ons for the text selected in a chat. A link that an action returns takes its place. */
   let { context, actions } = $props();
-  const offered = $derived(actions.filter(action => action.available?.(context) ?? true));
-  let clip = $state.raw(null), clipBusy = $state('');
+  const offered = $derived(actions.filter(action => isUiCommandAvailable(action, context)));
+  let clip = $state.raw(null), clipBusy = $state.raw();
   let clipTimer, tracking = false, disposed = false;
 
   const transcript = () => document.querySelector('[data-pilot-region="transcript"]');
@@ -45,16 +46,16 @@
     clip = null;
   }
 
-  async function act({ label, run }) {
+  async function act(action) {
     if (!clip || clipBusy || clip.conversationId !== context.conversationId) return;
-    clipBusy = label;
+    clipBusy = action;
     const captured = clip;
     captured.id ??= crypto.randomUUID();
     try {
-      const link = await run({ id:captured.id, body:captured.body, source:captured.source }, context);
+      const link = await action.run({ id:captured.id, body:captured.body, source:captured.source }, context);
       if (disposed || clip !== captured || captured.conversationId !== context.conversationId) return;
       if (link) {
-        clip = { ...captured, error:'', links:{ ...captured.links, [label]:link } };
+        clip = { ...captured, error:'', links:new Map(captured.links).set(action, link) };
         return;
       }
       document.getSelection()?.removeAllRanges();
@@ -62,7 +63,7 @@
     } catch (cause) {
       if (clip === captured) clip = { ...captured, error:cause.message };
     } finally {
-      clipBusy = '';
+      clipBusy = undefined;
       if (!disposed) reposition();
     }
   }
@@ -87,12 +88,12 @@
     {#if context.canEditDraft}
       <button type="button" disabled={!!clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
     {/if}
-    {#each offered as action (action.label)}
-      {const link = $derived(clip.links?.[action.label])}
+    {#each offered as action (action)}
+      {const link = $derived(clip.links?.get(action))}
       {#if link}
         <a href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
       {:else}
-        <button type="button" disabled={!!clipBusy} onmousedown={e => e.preventDefault()} onclick={() => act(action)}>{clipBusy === action.label ? 'Saving…' : action.label}</button>
+        <button type="button" disabled={!!clipBusy} onmousedown={e => e.preventDefault()} onclick={() => act(action)}>{clipBusy === action ? 'Saving…' : action.label}</button>
       {/if}
     {/each}
     {#if clip.error}<span role="alert">{clip.error}</span>{/if}

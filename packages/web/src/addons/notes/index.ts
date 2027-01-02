@@ -14,7 +14,10 @@ export default {
     { command: '/notes', label: 'Open notes', run: context => openNote(context, { view: 'resume' }) },
     { command: '/new-note', label: 'New note', run: context => openNote(context, { view: 'new' }) }
   ],
-  selectionActions: [{ label: 'Save note', async run(passage, context) { openNote(context, { view: 'note', record: await saveNote(passage) }); } }],
+  selectionActions: [{ label: 'Save note', async run(passage, context) {
+    const { conversationId } = context, record = await saveNote(passage);
+    if (context.conversationId === conversationId) openNote(context, { view: 'note', record });
+  } }],
   async search(query, context) {
     const term = query.trim().toLocaleLowerCase();
     if (!term || term.startsWith('/')) return [];

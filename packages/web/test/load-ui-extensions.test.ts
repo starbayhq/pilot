@@ -68,12 +68,13 @@ describe('workspace extensions', () => {
       b: async () => ({ id: 'b', commands: [{ command: '/bad' }] }) as unknown as UiExtension,
       c: async () => ({ id: 'c', newConversation: vi.fn(), composerActions: 'broken' }) as unknown as UiExtension,
       d: async () => ({ id: 'd', commands: [command('/hello')] }),
-      e: async () => ({ id: 'e', selectionActions: [{ label: 'Save' }] }) as unknown as UiExtension
+      e: async () => ({ id: 'e', selectionActions: [{ label: 'Save' }] }) as unknown as UiExtension,
+      f: async () => ({ id: 'f', selectionActions: [{ label: 'Save', run() {}, available: true }] }) as unknown as UiExtension
     });
-    expect(registry.errors).toHaveLength(4);
+    expect(registry.errors).toHaveLength(5);
     expect(registry.newConversation).toEqual([]);
     expect(registry.errors[2]).toContain('composerActions');
-    expect(registry.errors[3]).toContain('selected text');
+    for (const error of registry.errors.slice(3)) expect(error).toContain('selected text');
     expect(registry.commands.map(item => item.command)).toEqual(['/hello']);
   });
 
