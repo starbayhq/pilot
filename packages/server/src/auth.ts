@@ -1,7 +1,7 @@
 import { createHmac, hash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readPrivateFile } from './private-file.ts';
+import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 export async function loadAccessToken(dataDir: string) {
   const path = join(dataDir, 'access-token');
@@ -27,7 +27,20 @@ export const sessionSeconds = 12 * 60 * 60;
 export const cookieName = 'pilot_session';
 export const tokenDigest = (value: string) => hash('sha256', value, 'buffer');
 
-export function sessions(accessToken?: string) {
+export type KeptSession = { id: string; expires: number; credential?: string };
+const keptPath = (dataDir: string) => join(dataDir, 'session-after-update');
+/** An update from Settings restarts Pilot. Whoever started it stays signed in, if Pilot is back within five minutes. */
+export const keepSession = (dataDir: string, session: KeptSession) =>
+  replacePrivateFile(keptPath(dataDir), JSON.stringify({ ...session, until: Date.now() + 5 * 60 * 1000 }));
+export async function takeKeptSession(dataDir: string): Promise<KeptSession | undefined> {
+  const text = await readPrivateFile(keptPath(dataDir), 1024).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (!text) return;
+  await rm(keptPath(dataDir));
+  const { until, ...session } = JSON.parse(text);
+  if (Date.now() < until) return session;
+}
+
+export function sessions(accessToken?: string, kept?: KeptSession) {
   const valid = new Map<string, {
     controller: AbortController; expires: number; timer: NodeJS.Timeout; credential?: string
   }>();
@@ -51,12 +64,16 @@ export function sessions(accessToken?: string) {
     end(id);
   }
 
+  function add({ id, expires, credential }: KeptSession) {
+    valid.set(id, { controller: new AbortController(), expires, timer: setTimeout(() => end(id), expires - Date.now()).unref(), credential });
+  }
+  if (kept) add(kept);
+
   function issue(credential?: string) {
     // A single-user host retains at most 32 browser sessions.
     if (valid.size >= 32) end(valid.keys().next().value);
     const id = randomBytes(32).toString('base64url');
-    const timer = setTimeout(() => end(id), sessionSeconds * 1000).unref();
-    valid.set(id, { controller: new AbortController(), expires: Date.now() + sessionSeconds * 1000, timer, credential });
+    add({ id, expires: Date.now() + sessionSeconds * 1000, credential });
     return id;
   }
 
@@ -77,6 +94,11 @@ export function sessions(accessToken?: string) {
       for (const [id, value] of valid) {
         if (credential === undefined || credential === value.credential) end(id);
       }
+    },
+    /** What another start needs to take this session over. */
+    keep(id: string): KeptSession | undefined {
+      const value = valid.get(id);
+      return value && { id, expires: value.expires, credential: value.credential };
     },
     issue, signal, end
   };

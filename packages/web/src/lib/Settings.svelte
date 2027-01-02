@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
   import Passkeys from './Passkeys.svelte';
+  import Updates from './Updates.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
 
   const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Extensions'] as const;
@@ -57,7 +58,8 @@
   let applying = false;
   let signingOut = $state(false);
   let removing = $state(false);
-  let locked = $derived(signingOut || removing || savingProvider);
+  let updating = $state(false);
+  let locked = $derived(signingOut || removing || savingProvider || updating);
   let signOutError = $state('');
   let extensionError = $state('');
   let { savedDisabled, needsReload } = $derived(extensions);
@@ -199,6 +201,7 @@
                 <a href="https://github.com/starbayhq/pilot" target="_blank" rel="noopener noreferrer" aria-describedby="settings-new-tab">Source code</a>
               </div>
             </div>
+            <Updates current={build?.version ?? version} bind:updating {reload}/>
             <p hidden id="settings-new-tab">Opens in a new tab</p>
           </section>
         {:else if section === 'Providers' && active === section}

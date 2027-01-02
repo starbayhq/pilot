@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { commandName } from './build.ts';
+import { commandName, installedHome } from './build.ts';
 import type { ConfigFile } from './config-file.ts';
 import type { loadConfig } from './config.ts';
 import { readWebBuild, runSignInCommand } from './sign-in.ts';
@@ -35,7 +35,7 @@ Description=Starbay Pilot
 ExecStart=${args.map(arg => quote(arg).replaceAll('$', '$$$$')).join(' ')}
 WorkingDirectory=${cwd.replaceAll('%', '%%')}
 ${Object.entries(env).map(([name, value]) => `Environment=${quote(`${name}=${value}`)}\n`).join('')}Restart=on-failure
-RestartSec=5s
+RestartSec=2s
 TimeoutStopSec=30s
 UMask=0077
 
@@ -132,12 +132,12 @@ export async function runServiceCommand(args: readonly string[], file: ConfigFil
   const [command, ...rest] = args;
   if (rest.length || command !== undefined && !['on', 'off', 'restart'].includes(command)) throw new Error(usage);
   const manager = createManager(run, platform, home);
-  // The installer's launcher starts the newest version. It is beside the folder that holds this one.
+  // The installer's launcher starts the newest version.
   const program: Program = {
-    args: commandName === 'pilot' ? [fileURLToPath(new URL('../../../../../pilot', import.meta.url))] : [process.execPath, fileURLToPath(new URL('../dist/server.mjs', import.meta.url))],
+    args: installedHome ? [join(installedHome, 'pilot')] : [process.execPath, fileURLToPath(new URL('../dist/server.mjs', import.meta.url))],
     cwd: process.cwd(),
     // Tools and MCP servers find programs where this terminal does. pnpm adds folders of its own.
-    env: { PATH: process.env.PATH!.split(':').filter(path => !path.includes('/node_modules/')).join(':'), ...process.env.PILOT_CONFIG !== undefined && { PILOT_CONFIG: file.path } }
+    env: { PATH: process.env.PATH!.split(':').filter(path => !path.includes('/node_modules/')).join(':'), ...process.env.PILOT_CONFIG !== undefined && { PILOT_CONFIG: file.path }, PILOT_SERVICE: '1' }
   };
   const text = manager.text(program);
   const current = await readFile(manager.file, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
@@ -166,7 +166,7 @@ export async function runServiceCommand(args: readonly string[], file: ConfigFil
   if (problem || !await answers(config.localOrigin + base + 'healthz', AbortSignal.timeout(wait))) {
     if (command === 'on') await manager.remove().catch(() => rm(manager.file, { force: true }));
     throw new Error(`Pilot did not start in the background${command === 'on' ? ', so this is off again' : ''}. ${problem ? 'The system says:' + problem
-      : `Start it with ${commandName === 'pilot' ? 'pilot' : 'pnpm start'} to see why, or run: ${manager.logs}`}`);
+      : `Start it with ${installedHome ? 'pilot' : 'pnpm start'} to see why, or run: ${manager.logs}`}`);
   }
   if (command === 'restart') return 'Restarted Pilot.';
   const missing = keys.filter(key => process.env[key]);

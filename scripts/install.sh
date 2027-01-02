@@ -135,8 +135,8 @@ main() {
       fi ;;
   esac
 
-  # Works only if Pilot runs in the background.
-  if [ -n "$old_version" ] && "$home/pilot" service restart >/dev/null 2>&1; then
+  # Works only if Pilot runs in the background. An update from Settings restarts Pilot by itself.
+  if [ -n "$old_version" ] && [ -z "${PILOT_UPDATING:-}" ] && "$home/pilot" service restart >/dev/null 2>&1; then
     printf '\nPilot %s is ready and running.\n' "$version"
   elif [ -n "$old_version" ]; then
     printf '\nPilot %s is ready. If Pilot is running, stop it and start it again: %s\n' "$version" "$command"

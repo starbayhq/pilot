@@ -9,8 +9,8 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
 import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
-import { loadAccessToken } from './auth.ts';
-import { commandName, sourceBuild } from './build.ts';
+import { keepSession, loadAccessToken, takeKeptSession, type KeptSession } from './auth.ts';
+import { commandName, installedHome, sourceBuild } from './build.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
@@ -20,6 +20,7 @@ import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './ext
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { readWebBuild, signInLink } from './sign-in.ts';
+import { removeOldVersions } from './updates.ts';
 import { createTelegram } from './telegram-connection.ts';
 import { telegramRoutineNotifier } from './telegram.ts';
 
@@ -98,13 +99,22 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
     addOns?.start(runtime.installExtension);
     void mcp?.start(runtime.installExtension);
-    const options = { ...config, build, extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    let stop = () => {};
+    // The service manager starts Pilot again after an error, and then runs the newest version.
+    const restart = async (session?: KeptSession) => {
+      if (session) await keepSession(data, session);
+      process.exitCode = 75;
+      setImmediate(stop);
+    };
+    const updates = { version: build.version, home: installedHome, restart: process.env.PILOT_SERVICE ? restart : undefined };
+    const options = { ...config, build, updates, keptSession: await takeKeptSession(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');
     server.listen(config.port, config.host);
     await listening;
     telegram.listen(runtime, app.uploads);
+    if (installedHome) void removeOldVersions(installedHome, build.version).catch(error => console.error(JSON.stringify({ event: 'old_versions_kept', reason: error.code })));
     if (config.openaiModel || runtime.chatgpt.status().connected || runtime.grok.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }
@@ -119,7 +129,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       if (accessTokenFile) console.info(`The link signs you in once, in the next ten minutes. Later, get a new one with ${commandName} sign-in, or open ${url} and choose the token file: ${JSON.stringify(accessTokenFile)}`);
     } else console.info(JSON.stringify({ event: 'ready', version: build.version, origin: config.origin, url, accessTokenFile, passkeyCodeFile }));
     const closed = once(server, 'close');
-    const stop = () => {
+    stop = () => {
       if (shutdown.signal.aborted) return;
       shutdown.abort();
       server.close();

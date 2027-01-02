@@ -9,11 +9,12 @@ import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@ear
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
-import { cookieName, sessions, sessionSeconds } from './auth.ts';
+import { cookieName, sessions, sessionSeconds, type KeptSession } from './auth.ts';
 import { commandName } from './build.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import { mountAddons } from './addon-routes.ts';
+import { mountUpdates, type Updates } from './updates.ts';
 import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
@@ -121,6 +122,8 @@ export function createApp(options: {
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
   addons?: Addons;
+  updates?: Updates;
+  keptSession?: KeptSession;
   mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
@@ -128,7 +131,7 @@ export function createApp(options: {
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
-  const auth = sessions(passkeys ? undefined : options.token);
+  const auth = sessions(passkeys ? undefined : options.token, options.keptSession);
   const login = providerLogin(runtime.chatgpt, shutdown);
   const grok = grokLogin(runtime.grok, shutdown);
   function session(c: Context) {
@@ -309,6 +312,7 @@ export function createApp(options: {
   api.get('/models', compress(), c => jsonBody(c, runtime.models));
   const agentInfo = () => ({ ...runtime.agent, build: options.build });
   api.get('/agent', c => c.json(agentInfo()));
+  if (options.updates) mountUpdates(api, options.updates, session, c => auth.keep(getCookie(c, cookieName)!));
   api.get('/settings/workspace', c => {
     const settings = runtime.workspaceSettings;
     if (!settings) throw new RuntimeError(404, 'Project workspace settings are unavailable.');

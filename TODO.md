@@ -28,7 +28,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Keep running after the terminal closes.** `pilot service on` sets up the background service on Linux and macOS, and `pilot service off` removes it. [Guide](docs/server.md#keep-pilot-running)
 
-- [ ] **Update from Settings, and delete old versions.** A new version is noticed today only by running the install line again. Each old one takes about 18 MB.
+- [x] **Update from Settings, and delete old versions.** Pilot restarts by itself if it runs in the background. [Guide](docs/server.md#the-folder-of-a-one-line-install)
 
 ## Reliable tests
 

@@ -21,7 +21,7 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 | `data/` | Your chats, files and settings. [Back it up](backup.md) |
 | `config.toml` | Your [configuration](#configuration), if you make one. Start from [the example](../config.example.toml). |
 
-- **Update:** run the same line again. It restarts Pilot if Pilot runs in the background. Otherwise restart it yourself. Your chats and settings stay. The version before stays in `app/` too, because a running Pilot still uses it. You can delete it after the restart.
+- **Update:** in **Settings → Account**, choose **Check for updates** and then **Update**. Pilot asks GitHub only when you do that. If Pilot [runs in the background](#keep-pilot-running), it restarts by itself. You stay signed in, and a running reply continues. Otherwise restart it yourself. Running the install line again updates Pilot too. Your chats and settings stay. The new version deletes the one before it once it runs.
 - **Choose another folder:** put `PILOT_HOME="$HOME/another-folder"` before `sh`, now and with every update.
 - **Go back:** run the `install.sh` of the [earlier release](https://github.com/starbayhq/pilot/releases). Restore the matching [backup](backup.md) too, since a newer version can change the format of the store.
 - **Remove:** run `pilot service off` if Pilot runs in the background, or stop it, and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
@@ -760,6 +760,8 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages`, `thinkingLevels` and an optional `defaultThinkingLevel`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
+| GET | `/updates` | Ask GitHub for the newest version. Returns `{version,newer,installable,restarts}`. `installable` is false for a copy that was built from its source, and `restarts` is true if Pilot runs in the background. |
+| POST | `/updates` | Install `{version}`, which has to be newer. Returns `{restarting}` after the download. HTTP 502 gives the installer’s reason if it failed. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
 | GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,error?}`. One that comes with Pilot and isn’t added has `available`. The next four need `pilot.add-ons`. |
 | POST | `/addons/find` | Read an add-on without running it. Send `{source}` with an `https://` Git address or the ID of one that comes with Pilot, or `{update}` with the ID of one you have. Returns `{id,name,description,version,source,commit?,parts,files,replaces?,same?}`. |
