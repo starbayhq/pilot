@@ -91,7 +91,7 @@ it('adds, updates, turns off and removes an add-on while a chat is open', async 
   expect(await command('add', 'my-echo')).toMatch(/^Added The my-echo\./);
   // The running Pilot notices by itself.
   await pilot.installed;
-  expect(pilot.addons.extensions()).toHaveLength(1);
+  expect(pilot.addons.extensions().map(({ name }) => name)).toContain('addon.my-echo');
   script.push(call('my_echo__say', {}));
   const first = await pilot.ask();
   expect(first.tools).toContain('my_echo__say');

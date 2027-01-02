@@ -217,7 +217,7 @@ For access over a tailnet, use [phone access](#open-pilot-on-your-phone). To set
 
 ### API models
 
-In **Settings → Providers**, choose **Set up OpenRouter** and enter your key. **Browse models** searches the installed Pi catalog by name or ID without contacting the provider. You can also enter one exact ID per line, such as `anthropic/claude-sonnet-4.6`. Pilot adds the provider prefix. The same controls work for Fireworks, Anthropic, Gemini, OpenCode Go and DeepSeek. Extensions manage their own credentials.
+In **Settings → Providers**, choose **Set up OpenRouter** and enter your key. **Browse models** searches the installed Pi catalog by name or ID without contacting the provider. You can also enter one exact ID per line, such as `anthropic/claude-sonnet-4.6`. Pilot adds the provider prefix. The same controls work for Fireworks, Anthropic, Gemini, OpenCode Go and DeepSeek. Add-ons manage their own keys.
 
 For OpenRouter, **Check account models** uses the selected key to filter the catalog and show account limits and base prices where available. This can prompt for 1Password approval. The lookup sends no chat content and leaves your selections and stored key unchanged.
 
@@ -273,7 +273,7 @@ Without an explicit `agent.model`, Pilot starts new chats with the connected Cha
 
 **The context window** is how much a model reads at once. Pilot takes it from the server where it can, and otherwise you enter the number that is set there. Pilot needs at least 8,192 tokens, and a chat with files or tools soon needs 32,000 or more.
 
-On a computer with less than 24 GB of graphics memory, Ollama [starts models with 4,096 tokens](https://docs.ollama.com/context-length) and refuses longer requests. Pilot therefore makes a copy of the model with the window that you choose, such as `qwen3:4b-pilot`. It uses the same files and takes no space. It goes when you remove the server or the model in Pilot.
+On a computer with less than 24 GB of graphics memory, Ollama [starts models with 4,096 tokens](https://docs.ollama.com/context-length) and refuses longer requests. Pilot therefore makes a copy of the model with the window that you choose, such as `qwen3:4b-pilot-1f0c9a2e`. It uses the same files and takes no space. When you remove the server or the model in Pilot, the copy goes too, unless Ollama is off then. `ollama rm` deletes it later.
 
 Choose a model that is made for tools, because Pilot always offers some. To leave a small model more room, [turn off](add-ons.md#choose-what-the-model-can-do) what you don’t need.
 
@@ -689,7 +689,7 @@ In passkey mode, an MCP, workspace, model provider or add-on confirmation author
 | GET | `/login-start` | Whether Pilot starts when its user logs in, as `{on,background}`. `background` is true if it runs in the background now. Returns `{}` where this can’t be changed here. |
 | PUT | `/login-start` | Turn that on or off with `{on}`. The running Pilot goes on. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
-| GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,themes?,error?}`. The `source` of one that comes with Pilot is `Pilot`. The next six need `pilot.add-ons`. |
+| GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,themes?,error?,feature?,tokens?}`. The `source` of one that comes with Pilot is `Pilot`. `feature: true` marks a switch for something built in, and `tokens` is about how much its tools add to a request. The next six need `pilot.add-ons`. |
 | POST | `/addons/find` | Read an add-on without running it. Send `{source}` with an `https://` Git address, or `{update}` with the ID of one you have. Returns `{id,name,description,version,source,commit?,parts,files,replaces?,same?}`. |
 | POST | `/addons/file` | Read an add-on from a `.tar.gz` file without running it. The body is the file, up to 10 MiB. Returns the same as `/addons/find`. |
 | GET | `/addons/:id/file` | Download an add-on as such a file. |
@@ -823,6 +823,20 @@ Web pages, documents, forwarded messages and tool results can contain instructio
 Once a chat or any of its delegated tasks uses MCP or searches your other chats, or if the chat starts from another chat’s answer, `read_url` asks before sending Jina Reader a new address, even in YOLO mode. This includes a lookup requested in the same round as the page, in either order. Links in your own messages or a routine’s prompt can go through without asking. Quoted lines and Telegram forwards don’t count as yours. A successful approved read covers further parts of that page in the same chat or task.
 
 Your model provider’s search can still open pages. It can send private text without asking, as can Exa searches and read-only MCP tools. In YOLO mode, so can repository clones and commands that reach the network. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive private text. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
+
+### Keep keys from the model
+
+What a tool returns goes to your model provider and stays in the chat. The add-on [Hidden keys](../addons/hidden-keys/server.mjs) is on at first and replaces keys there with `[hidden by Pilot]`, before the model sees them:
+
+- the keys, tokens and passwords that Pilot and its add-ons have saved or got from the environment
+- private keys, and keys in the format of OpenAI, Anthropic, GitHub, GitLab, Google, Slack, Stripe, Hugging Face, npm, PyPI, Tailscale and Telegram
+- values in lines such as `DB_PASSWORD=…`, as in a `.env` file
+
+Commands in your project still use the real values. The model can’t write a file with the placeholder in it, so it can’t replace a key by accident.
+
+**This prevents accidents, not attacks.** It doesn’t recognize every password, and a command can encode a key so that nobody recognizes it. Keys in your own messages and attachments go to the model as they are. Names, addresses and other personal details are not hidden. For a chat that must stay private, use [a model on your own computer](#your-own-model-server) and [turn off web access](using-pilot.md#keep-a-chat-off-the-web).
+
+### Use a hostname of its own
 
 Give Pilot a hostname of its own, not just a port of its own. Browsers ignore the port when they send a cookie, so a service on another port of the same hostname can receive Pilot’s session cookie and use it until the session ends. This also applies on `127.0.0.1`, for example to a development server that you open there. [Shared hostnames](deployment.md#enable-https-and-sign-in)
 

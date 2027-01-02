@@ -1,0 +1,1 @@
+{ "id": "hidden-keys", "name": "Hidden keys", "description": "Hides API keys, tokens and passwords in files and command output from the model.", "on": true }

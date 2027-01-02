@@ -14,9 +14,10 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 ## Turn off what you don’t use
 
-Four add-ons come with Pilot and are on at first. Turning one off removes it from every browser. What you saved with it and your choices stay.
+Five add-ons come with Pilot and are on at first. Turning one off removes it from every browser. What you saved with it and your choices stay.
 
 - [**Eclipse**](../packages/web/src/addons/eclipse/README.md) is Pilot’s look. It brings the welcome screen and lets you choose fonts, an accent and the text size.
+- [**Hidden keys**](server.md#keep-keys-from-the-model) hides keys and passwords in files and command output from the model.
 - [**Notes**](using-pilot.md#notes) keeps Markdown notes beside the chat.
 - [**Palettes**](../addons/palettes) adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. They change only colors, and work with and without Eclipse.
 - [**Prompt starters**](../addons/prompt-starters/web.js) offers prompts for a new chat with the **Starters** menu or `/starter`. To have your own prompts there, ask for them in a chat. Pilot then uses its copy with your changes.
