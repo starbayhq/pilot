@@ -132,7 +132,7 @@ After the last two, **Resume response** lets the job go on with the full time ag
 if (runsCheck(block.name, block.arguments, job)) {
   if (!checked && !worked && failed.get(block.id) === false) return 'passed';
   checked = true;
-} else if (!harmless.includes(block.name)) worked = true;
+} else if (!harmless.includes(block.name) && !projectReaders.includes(block.name)) worked = true;
 ```
 
 `runsCheck()` accepts only a direct call of `bash` with your command as you wrote it, in the project folder. A run in the background, in another folder or with one more option doesn’t count. Only the newest run counts, so an earlier success can’t hide a later failure. <Source file="packages/core/src/jobs.ts" />

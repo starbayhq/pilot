@@ -164,7 +164,7 @@ In passkey mode, adding, replacing, enabling or signing in to an MCP server requ
 
 A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot’s search terms. Your model provider gets what Pilot reads. The add-on signs in to the forum’s <Term id="mcp">MCP</Term> server without access to private messages, drafts and chat unless you tick them. <Source file="addons/discourse/web.js" />
 
-`read_url` asks before sending Jina Reader a new address once its chat or task has used project tools, unless YOLO is on. Addresses you wrote or a web search found pass. After MCP use, a search of other chats or a handover from **Ask**, only yours do, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
+`read_url` asks before sending Jina Reader a new address once its chat or one of its tasks has used project tools, unless YOLO is on or a job may work without asking. Addresses you wrote or a web search found pass. After MCP use, a search of other chats or a handover from **Ask**, only yours do, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
