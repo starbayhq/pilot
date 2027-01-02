@@ -1,10 +1,12 @@
 import { attachmentBatchLimit, attachmentCount, formatMessageText, messageLimit, uploadLimit, type AttachmentInfo, type ConversationSummary, type JobInput } from '@starbayhq/pilot-core/contracts';
 import { request } from './api';
+import { findSecret } from './secrets';
 
 export type DraftAttachment =
   | { kind: 'missing'; name: string }
   | { kind: 'text'; name: string; text: string }
-  | { kind: 'upload'; name: string; mimeType: string; size: number; file?: File; uploadId?: string };
+  | { kind: 'upload'; name: string; mimeType: string; size: number; file?: File; uploadId?: string;
+    /** The start of a key in a long text, to ask about it before it goes out. */ secret?: string };
 
 export type DraftSettings = Pick<ConversationSummary, 'model' | 'thinkingLevel' | 'project' | 'location'> & {
   /** Unset follows the workspace default. */
@@ -69,7 +71,7 @@ export function addAttachment(attachments: DraftAttachment[], added: DraftAttach
   // A text that is too long for the message goes as a file, and the model reads what it needs.
   if (added.kind === 'text' && formatMessageText(text.trim(), [...attachments, added]).length > messageLimit) {
     const file = new File([added.text], added.name);
-    added = { kind: 'upload', name: added.name, file, mimeType: 'text/plain', size: file.size };
+    added = { kind: 'upload', name: added.name, file, mimeType: 'text/plain', size: file.size, secret: findSecret(added.text) };
   }
   const missing = attachments.findIndex(item => item.kind === 'missing' && item.name === added.name);
   if (missing >= 0) attachments[missing] = added;

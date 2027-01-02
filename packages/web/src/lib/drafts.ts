@@ -25,8 +25,8 @@ export function firstTitle({ text, attachments }: Draft) {
 function savedFile(file: DraftAttachment): DraftAttachment {
   if (file.kind === 'upload' && typeof file.uploadId === 'string' && file.uploadId &&
     typeof file.mimeType === 'string' && Number.isFinite(file.size)) {
-    const { name, mimeType, size, uploadId } = file;
-    return { kind: 'upload', name, mimeType, size, uploadId };
+    const { name, mimeType, size, uploadId, secret } = file;
+    return { kind: 'upload', name, mimeType, size, uploadId, ...(typeof secret === 'string' && { secret }) };
   }
   return { kind: 'missing', name: file.name };
 }

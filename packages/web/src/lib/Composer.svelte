@@ -169,7 +169,7 @@
       if (check !== runtime.queueCheck || !canSend) return;
       if (check.matches && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
     }
-    const secret = findSecret(formatMessageText(prompt, attachments));
+    const secret = findSecret(formatMessageText(prompt, attachments)) ?? attachments.flatMap(item => item.kind === 'upload' && item.secret || [])[0];
     if (secret && !window.confirm(`Send this key?\n\nYour message seems to contain a key or password: ${secret} The model’s provider would get it, and it would stay in this chat. ` +
       'To connect a model, save its key in Settings → Providers instead.')) return;
     if (draft.job && projectKey !== undefined) rememberJob(projectKey, draft.job, draft.copy);

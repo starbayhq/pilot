@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { addAttachment, type DraftAttachment } from '../src/lib/attachments';
 import { findSecret } from '../src/lib/secrets';
 
 it('recognizes keys by their prefix and leaves ordinary text alone', () => {
@@ -12,4 +13,8 @@ it('recognizes keys by their prefix and leaves ordinary text alone', () => {
   for (const text of ['', 'task-' + key(''), 'Set OPENAI_API_KEY=sk-… first', 'sk-learn-intelligent-extension', 'sk-short', 'commit ' + 'a1'.repeat(20)]) {
     expect(findSecret(text), text).toBeUndefined();
   }
+  // A long text becomes a file, which the check before sending can no longer read.
+  const attachments: DraftAttachment[] = [];
+  addAttachment(attachments, { kind: 'text', name: 'app.log', text: 'x'.repeat(40_000) + ' ' + key('ghp_') }, '');
+  expect(attachments).toMatchObject([{ kind: 'upload', secret: 'ghp_x1x1…' }]);
 });
