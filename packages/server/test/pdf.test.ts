@@ -2,10 +2,10 @@ import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { expect, it, vi } from 'vitest';
 import { processPdf } from '../src/pdf.ts';
-import { pdf, pdfWithCatalog } from './pdf-fixture.ts';
+import { decodeImage } from './image-fixtures.ts';
+import { pdf, pdfWithCatalog, stream } from './pdf-fixture.ts';
 
 // Rendering pages keeps a processor busy, which takes much longer next to other work.
 vi.setConfig({ testTimeout: 30_000 });
@@ -47,12 +47,24 @@ it('keeps identifiers and URLs intact across font changes and preserves word and
   ]);
 });
 
-it('joins right-to-left letters painted separately while keeping the gap between words', async () => {
-  const page = pdfWithCatalog('', {
-    font: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /alefhebrew /bethebrew] >> >>',
-    stream: 'BT /F1 10 Tf 80 50 Td (A) Tj -6 0 Td (B) Tj -12 0 Td (B) Tj -6 0 Td (A) Tj ET'
-  });
-  expect(await convertPdf(page, false)).toEqual([{ type: 'text', text: 'Page 1\nאב בא' }]);
+it('reads right-to-left lines from where their letters are, whatever order they are painted in', async () => {
+  // The font draws A, B and C, which mean alef, bet and gimel.
+  const hebrew = { font: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode SHARED >>', shared: stream(
+    '/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange ' +
+    '1 beginbfrange <41> <43> <05D0> endbfrange endcmap end') };
+  const letters = 'BT /F1 10 Tf 80 50 Td (A) Tj -6 0 Td (B) Tj -12 0 Td (C) Tj -6 0 Td (A) Tj ';
+  const page = pdfWithCatalog('',
+    { ...hebrew, stream: letters + 'ET' },
+    { ...hebrew, stream: 'BT /F1 10 Tf 56 50 Td (AC BA) Tj ET' },
+    { ...hebrew, stream: letters + '-36 0 Td (12.5) Tj ET' });
+  expect(await convertPdf(page, false)).toEqual([
+    { type: 'text', text: 'Page 1\nאב גא' }, { type: 'text', text: 'Page 2\nאב גא' }, { type: 'text', text: 'Page 3\nאב גא 12.5' }
+  ]);
+});
+
+it('leaves out text beyond the edge of the page and keeps a hyphen that ends a line', async () => {
+  const page = 'BT /F1 10 Tf 10 60 Td (Trace-) Tj 0 -12 Td (Monkey) Tj 200 0 Td (Cropped) Tj ET';
+  expect(await convertPdf(pdf(page), false)).toEqual([{ type: 'text', text: 'Page 1\nTrace-\nMonkey' }]);
 });
 
 it('preserves raised numbers without merging them into amounts or changing decimal digits', async () => {
@@ -71,7 +83,7 @@ it('keeps separately positioned amounts apart even when columns are drawn right 
   const rotated = 'q 0 1 -1 0 100 0 cm ' + page + ' Q';
   const rows = 'BT /F1 10 Tf 5 90 Td (A) Tj 6.67 -10 Td (B) Tj ET';
   expect(await convertPdf(pdf(page, rotated, rows), false)).toEqual([
-    { type: 'text', text: 'Page 1\n20 100.15 Apples\n99 7.80 Pears' },
+    { type: 'text', text: 'Page 1\nApples 100.15 20\nPears 7.80 99' },
     { type: 'text', text: 'Page 2\n20 100.15 Apples\n99 7.80 Pears' },
     { type: 'text', text: 'Page 3\nA\nB' }
   ]);
@@ -84,13 +96,11 @@ it('renders the actual page contents and accepts graphics-only PDFs for vision',
   const image = parts[1];
   if (image.type !== 'image') throw new Error('Expected a page image.');
   expect(image.mimeType).toBe('image/png');
-  const decoded = await loadImage(Buffer.from(image.data, 'base64'));
+  const decoded = await decodeImage(image.data);
   expect(decoded.width).toBe(1536);
-  const context = createCanvas(100, 100).getContext('2d');
-  context.drawImage(decoded, 0, 0, 100, 100);
-  expect([...context.getImageData(50, 50, 1, 1).data]).toEqual([255, 0, 0, 255]);
-  expect([...context.getImageData(15, 85, 1, 1).data]).toEqual([0, 0, 255, 255]);
-  expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
+  expect(decoded.pixel(768, 768)).toEqual([255, 0, 0, 255]);
+  expect(decoded.pixel(230, 1306)).toEqual([0, 0, 255, 255]);
+  expect(decoded.pixel(0, 0)).toEqual([255, 255, 255, 255]);
 });
 
 it('reports partial text coverage without discounting the page images', async () => {
@@ -105,12 +115,9 @@ it('encodes gray text pages losslessly and keeps even faint color near the botto
     const image = parts[index];
     if (image.type !== 'image') throw new Error('Expected a rendered page.');
     expect(image.mimeType).toBe('image/png');
-    const bytes = Buffer.from(image.data, 'base64');
-    expect(bytes[25]).toBe(index === 1 ? 0 : 6); // PNG color type in IHDR.
-    const decoded = await loadImage(bytes);
-    const ctx = createCanvas(decoded.width, decoded.height).getContext('2d');
-    ctx.drawImage(decoded, 0, 0);
-    expect([...ctx.getImageData(decoded.width / 2, decoded.height - 10, 1, 1).data]).toEqual(expected);
+    expect(Buffer.from(image.data, 'base64')[25]).toBe(index === 1 ? 0 : 2); // PNG color type in IHDR.
+    const decoded = await decodeImage(image.data);
+    expect(decoded.pixel(decoded.width / 2, decoded.height - 10)).toEqual(expected);
   }
 });
 
@@ -137,9 +144,9 @@ it('gives text-only models what was typed into a PDF', async () => {
   const box = (name: string, state: string) =>
     field(`/FT /Btn /T (${name}) /V /${state} /AS /${state} /AP << /N << /Yes null /Off null >> >>`);
   const choice = (state: string) =>
-    field(`/Parent << /FT /Btn /Ff 32768 /T (Colour) /V /Red >> /AP << /N << /${state} null /Off null >> >>`);
+    field(`/AS /${state === 'Red' ? state : 'Off'} /Parent SHARED /AP << /N << /${state} null /Off null >> >>`);
   const filled = pdfWithCatalog('', {
-    stream: textPage,
+    stream: textPage, shared: '<< /FT /Btn /Ff 32768 /T (Colour) /V /Red >>',
     annotations: `/Annots [${field('/FT /Tx /T (f1) /TU (Full name) /V (Ada)')} ${field('/FT /Tx /T (Empty)')}
       ${field('/FT /Tx /T (Secret) /V (hunter2) /Ff 8192')} ${field('/FT /Tx /T (Hidden) /V (no) /F 2')} ${field('/FT /Tx /T (Internal) /V (no) /F 32')}
       ${field('/FT /Ch /T (Plan) /Ff 2097152 /Opt [[(1) (Dental)] [(2) (Medical)] [(3) (Vision)]] /V [(1) (3)]')} ${field('/FT /Ch /T (Blank) /V ()')}
@@ -147,7 +154,7 @@ it('gives text-only models what was typed into a PDF', async () => {
       << /Subtype /FreeText /Rect [5 5 95 25] /Contents (Paid 125) /DA (/Helv 10 Tf 0 g) >>]`
   });
   expect(await convertPdf(filled, false, 'Page text only')).toEqual([{ type: 'text', text: 'Page 1\nHello Pilot\n' +
-    '[Filled form fields and typed annotations]\nAnnotation: Paid 125\nFull name: Ada\nPlan: Dental, Vision\nPaid: Yes\nColour: Red' }]);
+    '[Filled form fields and typed annotations]\nFull name: Ada\nPlan: Dental, Vision\nPaid: Yes\nColour: Red\nAnnotation: Paid 125' }]);
   expect(await convertPdf(filled, true)).toMatchObject([{ text: 'Page 1\nHello Pilot' }, { type: 'image' }]);
 });
 
@@ -183,7 +190,6 @@ it('sends a JPEG for a detailed page whose lossless rendering exceeds 512 KiB', 
   if (image.type !== 'image') throw new Error('Expected a rendered page.');
   expect(image.mimeType).toBe('image/jpeg');
   expect(image.data.length).toBeLessThanOrEqual(3 * 1024 * 1024);
-  const bytes = Buffer.from(image.data, 'base64');
-  expect([...bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);
-  expect((await loadImage(bytes)).width).toBe(1536);
+  expect([...Buffer.from(image.data, 'base64').subarray(0, 2)]).toEqual([0xff, 0xd8]);
+  expect((await decodeImage(image.data)).width).toBe(1536);
 });

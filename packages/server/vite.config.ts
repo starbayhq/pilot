@@ -14,7 +14,7 @@ export default defineConfig({
       external: [
         /^@earendil-works\/pi-codemode(?:\/|$)/,
         '@earendil-works/pi-durable/images/pi-images/node', '@simplewebauthn/server',
-        '@napi-rs/canvas', /^pdfjs-dist(?:\/|$)/, 'smol-toml'
+        'smol-toml'
       ],
       // All entry points resolve ../src/ workers from the same depth as the source modules.
       output: {

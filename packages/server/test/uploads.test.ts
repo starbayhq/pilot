@@ -2,12 +2,11 @@ import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { locks } from 'node:worker_threads';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
 import { projectCoding } from '../src/project-coding.ts';
 import { createUploads } from '../src/uploads.ts';
-import { animations, firstPixel, slowJpeg } from './image-fixtures.ts';
+import { animations, decodeImage, firstPixel, jpeg, png, slowJpeg } from './image-fixtures.ts';
 
 let uploads: ReturnType<typeof createUploads>;
 beforeEach(async ({ onTestFinished }) => {
@@ -26,8 +25,7 @@ async function prepareImage(id: string, label?: string, mode?: string) {
 }
 
 it('stops an image that keeps the decoder busy, then prepares the next ones', async () => {
-  const small = createCanvas(2, 2).toBuffer('image/png');
-  const good = await uploads.save('dot.png', 'image/png', small);
+  const good = await uploads.save('dot.png', 'image/png', png(2, 2));
   const slow = await uploads.save('slow.jpg', 'image/jpeg', slowJpeg(500));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -44,7 +42,7 @@ it('stops an image that keeps the decoder busy, then prepares the next ones', as
 }, 15_000);
 
 it.each(['selected', 'host'])('releases a stopped %s project read of an image that keeps the decoder busy', async kind => {
-  const files = new Map([['slow.jpg', slowJpeg(500)], ['dot.png', createCanvas(2, 2).toBuffer('image/png')]]);
+  const files = new Map([['slow.jpg', slowJpeg(500)], ['dot.png', png(2, 2)]]);
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-read-'));
   const storage = join(root.path, 'store');
   await mkdir(storage);
@@ -83,10 +81,8 @@ it.each(animations)('keeps the original %s animation and sends a still to the mo
 });
 
 it.each(['image/jpeg', 'image/webp'] as const)('keeps a small static %s byte-for-byte in model input', async mimeType => {
-  const canvas = createCanvas(2, 2);
-  const ctx = canvas.getContext('2d');
-  ctx.fillRect(0, 0, 2, 2);
-  const bytes = canvas.toBuffer(mimeType);
+  const bytes = mimeType === 'image/jpeg' ? await jpeg(2, 2)
+    : Buffer.from('UklGRiYAAABXRUJQVlA4IBoAAAAwAQCdASoCAAIAAIAOJaQAA3AA/v9gGAAAAA==', 'base64');
   const name = 'static.' + mimeType.split('/')[1];
   const { id } = await uploads.save(name, mimeType, bytes);
   const image = await prepareImage(id, `File: "${name}" (original 2×2 px)`);
@@ -116,26 +112,22 @@ it.each([
   { width: 2, height: 4, prepared: [4, 2], lateExif: true, mode: 'Orientation applied · 4×2 px' },
   { width: 100, height: 3000, prepared: [2000, 67], mode: 'Orientation applied · Resized from 3000×100 to 2000×67 px' }
 ])('applies EXIF orientation before labeling a $width×$height JPEG', async ({ width, height, prepared, lateExif, mode }) => {
-  const canvas = createCanvas(width, height);
-  const ctx = canvas.getContext('2d');
-  ctx.fillRect(0, 0, width, height);
-  const jpeg = canvas.toBuffer('image/jpeg');
+  const photo = await jpeg(width, height);
   // EXIF orientation 6 rotates the stored image 90° clockwise.
   const exif = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
   // APP1 can follow the size header, beyond the upload header reader's stopping point.
-  const offset = lateExif ? jpeg.indexOf(Buffer.from('ffda', 'hex')) : 2;
-  const bytes = Buffer.concat([jpeg.subarray(0, offset), exif, jpeg.subarray(offset)]);
+  const offset = lateExif ? photo.indexOf(Buffer.from('ffda', 'hex')) : 2;
+  const bytes = Buffer.concat([photo.subarray(0, offset), exif, photo.subarray(offset)]);
   const { id } = await uploads.save('rotated.jpg', 'image/jpeg', bytes);
   const image = await prepareImage(id, `File: "rotated.jpg" (${mode})`, mode);
-  const decoded = await loadImage(Buffer.from(image.data, 'base64'));
   expect(image.mimeType).toBe('image/jpeg');
-  expect([decoded.width, decoded.height]).toEqual(prepared);
+  expect(await decodeImage(image.data)).toMatchObject({ width: prepared[0], height: prepared[1] });
 });
 
 it('keeps the place and the video of a small photo out of model input', async () => {
-  const jpeg = createCanvas(2, 3).toBuffer('image/jpeg');
+  const photo = await jpeg(2, 3);
   const exif = Buffer.concat([Buffer.from('ffe10016', 'hex'), Buffer.from('Exif\0\0GPS 48.85 2.35')]);
-  const bytes = Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2), Buffer.from('ftypmp42')]);
+  const bytes = Buffer.concat([photo.subarray(0, 2), exif, photo.subarray(2), Buffer.from('ftypmp42')]);
   const info = await uploads.save('place.jpg', 'image/jpeg', bytes);
   const image = await prepareImage(info.id, undefined, 'Photo details removed · PNG · 2×3 px');
   expect(Buffer.from(image.data, 'base64').toString('latin1')).not.toMatch(/exif|GPS|ftyp/i);
@@ -148,17 +140,16 @@ it('uses the upright dimensions when Pi converts an EXIF-rotated WebP', async ()
   const { id } = await uploads.save('shot.webp', 'image/webp', bytes);
   const mode = 'Orientation applied · PNG · 3×2 px';
   const image = await prepareImage(id, `File: "shot.webp" (${mode})`, mode);
-  const decoded = await loadImage(Buffer.from(image.data, 'base64'));
-  expect([decoded.width, decoded.height]).toEqual([3, 2]);
+  expect(await decodeImage(image.data)).toMatchObject({ width: 3, height: 2 });
 });
 
 it('reports a byte-limit re-encode even when the format and size stay the same', async () => {
-  const jpeg = createCanvas(2, 3).toBuffer('image/jpeg');
+  const photo = await jpeg(2, 3);
   // Legal JPEG comments put the original over the 2 MiB base64 limit.
   const comment = Buffer.alloc(65534);
   comment.writeUInt16BE(0xfffe);
   comment.writeUInt16BE(comment.length - 2, 2);
-  const bytes = Buffer.concat([jpeg.subarray(0, 2), ...Array(25).fill(comment), jpeg.subarray(2)]);
+  const bytes = Buffer.concat([photo.subarray(0, 2), ...Array(25).fill(comment), photo.subarray(2)]);
   const { id } = await uploads.save('comments.jpg', 'image/jpeg', bytes);
   const image = await prepareImage(id, undefined, 'Re-encoded · 2×3 px');
   expect(image.mimeType).toBe('image/jpeg');
@@ -166,31 +157,22 @@ it('reports a byte-limit re-encode even when the format and size stay the same',
 });
 
 it('preserves partial alpha when resizing to PNG', async () => {
-  const ctx = createCanvas(2200, 4).getContext('2d');
-  ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
-  ctx.fillRect(0, 0, 2200, 4);
-  const { id } = await uploads.save('alpha.png', 'image/png', ctx.canvas.toBuffer('image/png'));
+  const { id } = await uploads.save('alpha.png', 'image/png', png(2200, 4, [255, 0, 0, 128]));
   const image = await prepareImage(id, undefined, 'Resized from 2200×4 to 2000×4 px');
   expect(image.mimeType).toBe('image/png');
   expect(await firstPixel(image.data)).toEqual([255, 0, 0, 128]);
 });
 
 it('fits uploads to both the pixel and base64 limits', async () => {
-  const wide = createCanvas(3000, 100);
-  const { id } = await uploads.save('wide.png', 'image/png', wide.toBuffer('image/png'));
+  const { id } = await uploads.save('wide.png', 'image/png', png(3000, 100));
   const wideImage = await prepareImage(id, undefined, 'Resized from 3000×100 to 2000×67 px');
-  const image = await loadImage(Buffer.from(wideImage.data, 'base64'));
-  expect([image.width, image.height]).toEqual([2000, 67]);
+  expect(await decodeImage(wideImage.data)).toMatchObject({ width: 2000, height: 67 });
 
-  const ctx = createCanvas(1024, 640).getContext('2d');
-  const pixels = ctx.createImageData(1024, 640);
   let state = 1;
-  for (let i = 0; i < pixels.data.length; i += 4) {
+  const bytes = png(1024, 640, () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    pixels.data.set([state >>> 24, state >>> 16 & 255, state >>> 8 & 255, 255], i);
-  }
-  ctx.putImageData(pixels, 0, 0);
-  const bytes = ctx.canvas.toBuffer('image/png');
+    return [state >>> 24, state >>> 16 & 255, state >>> 8 & 255, 255];
+  });
   const maxBytes = 2 * 1024 * 1024;
   expect(bytes.toString('base64').length).toBeGreaterThan(maxBytes);
   const noisy = await uploads.save('noisy.png', 'image/png', bytes);

@@ -1,4 +1,58 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { compileImages, openImageJob } from '@earendil-works/pi-images';
+
+type Color = [red: number, green: number, blue: number, alpha: number];
+const images = compileImages(readFileSync(createRequire(import.meta.url).resolve('@earendil-works/pi-images/pi-images.wasm')) as Uint8Array<ArrayBuffer>);
+
+/** A PNG in one color, or in the color that `paint` gives each pixel. */
+export function png(width: number, height: number, paint: Color | (() => Color) = [0, 0, 0, 255]) {
+  const rows = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0, at = 0; y < height; y++) {
+    at++; // No row filter.
+    for (let x = 0; x < width; x++, at += 4) rows.set(typeof paint === 'function' ? paint() : paint, at);
+  }
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  const chunks = ([['IHDR', header], ['IDAT', deflateSync(rows)], ['IEND', Buffer.alloc(0)]] as const).map(([type, data]) => {
+    const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from(type), data, Buffer.alloc(4)]);
+    chunk.writeUInt32BE(data.length);
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    return chunk;
+  });
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), ...chunks]);
+}
+
+export async function jpeg(width: number, height: number) {
+  const job = await openImageJob(await images);
+  job.fit(png(width, height), width, height, 1);
+  return Buffer.from(job.jpeg(90)!);
+}
+
+/** Any image's size and pixels. */
+export async function decodeImage(data: string) {
+  const job = await openImageJob(await images);
+  const size = job.fit(Buffer.from(data, 'base64'), 65_535, 65_535, 1);
+  if (!size) throw new Error('The image could not be decoded.');
+  const file = Buffer.from(job.png()!), channels = file[25] === 6 ? 4 : 3, stride = size.width * channels;
+  const parts: Buffer[] = [];
+  for (let at = 8; at < file.length; at += 12 + file.readUInt32BE(at)) {
+    if (file.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(file.subarray(at + 8, at + 8 + file.readUInt32BE(at)));
+  }
+  const rows = inflateSync(Buffer.concat(parts)), pixels = Buffer.alloc(stride * size.height);
+  for (let i = 0; i < pixels.length; i++) {
+    const y = Math.floor(i / stride), x = i % stride, filter = rows[y * (stride + 1)];
+    const left = x < channels ? 0 : pixels[i - channels], up = y ? pixels[i - stride] : 0, corner = y && x >= channels ? pixels[i - stride - channels] : 0;
+    const nearest = [left, up, corner].reduce((a, b) => Math.abs(left + up - corner - b) < Math.abs(left + up - corner - a) ? b : a);
+    pixels[i] = rows[y * (stride + 1) + 1 + x] + [0, left, up, left + up >> 1, nearest][filter];
+  }
+  return { ...size, pixel: (x: number, y: number) => {
+    const at = y * stride + x * channels;
+    return [...pixels.subarray(at, at + 3), channels === 4 ? pixels[at + 3] : 255];
+  } };
+}
 
 // Each 2×2 animation has a red first frame and a blue second frame.
 export const animations = [
@@ -10,10 +64,7 @@ export const animations = [
 export const redBmp = Buffer.from('Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAAAAP8AAP8AAA==', 'base64');
 
 export async function firstPixel(data: string) {
-  const decoded = await loadImage(Buffer.from(data, 'base64'));
-  const ctx = createCanvas(1, 1).getContext('2d');
-  ctx.drawImage(decoded, 0, 0);
-  return [...ctx.getImageData(0, 0, 1, 1).data];
+  return (await decodeImage(data)).pixel(0, 0);
 }
 
 /** A small JPEG that takes a decoder minutes: each of its many scans refines nothing but walks every block. */

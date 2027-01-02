@@ -2,14 +2,13 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { chmod, link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { lastMessage, settled } from '../../../tests/faux.ts';
 import { createApp } from '../src/app.ts';
 import { createProjectTools } from '../src/project-shell.ts';
-import { animations, firstPixel, redBmp } from './image-fixtures.ts';
+import { animations, decodeImage, firstPixel, png, redBmp } from './image-fixtures.ts';
 import { attach, config, creates, docker, imageId, mockWorkspace } from './fixtures/docker.ts';
 
 vi.mock('node:child_process', async () => (await import('./fixtures/docker.ts')).childProcess);
@@ -202,17 +201,13 @@ it('reads like Pi: truncation notices with continuation offsets, an error past t
 });
 
 it('resizes a project PNG that exceeds the default model dimensions', async () => {
-  const canvas = createCanvas(2880, 1800);
-  const ctx = canvas.getContext('2d');
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await writeFile(join(root, 'screenshot.png'), canvas.toBuffer('image/png'));
+  await writeFile(join(root, 'screenshot.png'), png(2880, 1800));
 
   const call = await tools();
   const result = await call('read', { path: 'screenshot.png' });
   const image = result.output?.[0];
   if (image?.type !== 'image') throw new Error('Expected a resized image.');
-  const decoded = await loadImage(Buffer.from(image.data, 'base64'));
-  expect([decoded.width, decoded.height]).toEqual([2000, 1250]);
+  expect(await decodeImage(image.data)).toMatchObject({ width: 2000, height: 1250 });
 });
 
 it.each(animations.filter(([ext]) => ext !== 'png'))('preserves Pi’s passthrough for a small project %s', async (ext, mimeType, data) => {

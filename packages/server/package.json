@@ -14,15 +14,15 @@
     "@earendil-works/pi-ai": "catalog:",
     "@earendil-works/pi-codemode": "catalog:",
     "@earendil-works/pi-durable": "catalog:",
+    "@earendil-works/pi-images": "0.1.1",
     "@earendil-works/pi-mcp": "catalog:",
     "@earendil-works/pi-schema": "catalog:",
     "@hono/node-server": "2.2.0",
-    "@napi-rs/canvas": "1.2.1",
+    "@hyzyla/pdfium": "3.0.1",
     "@simplewebauthn/server": "14.2.1",
     "@starbayhq/pilot-core": "workspace:*",
     "hono": "5.0.7",
     "marked": "18.4.5",
-    "pdfjs-dist": "6.5.438",
     "smol-toml": "1.9.1"
   }
 }

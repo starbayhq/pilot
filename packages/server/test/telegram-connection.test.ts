@@ -2,12 +2,12 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createCanvas } from '@napi-rs/canvas';
 import type { PilotRuntime } from '@starbayhq/pilot-core';
 import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import * as privateFile from '../src/private-file.ts';
 import { createTelegram } from '../src/telegram-connection.ts';
 import { createUploads } from '../src/uploads.ts';
+import { png } from './image-fixtures.ts';
 
 const token = '123456789:AAEabcdefghijklmnopqrstuvwxyz-_12345';
 const session = () => new AbortController().signal;
@@ -218,8 +218,8 @@ it('waits for admission before downloading a file and reports broken files to th
   }
   await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(4));
   const [image, broken, pdf, gone] = receive.mock.calls.map(([, , prepare]) => prepare!);
-  const png = createCanvas(2, 2).toBuffer('image/png');
-  files.set('image', png).set('broken', png.subarray(0, 40)).set('pdf', Buffer.from('%PDF-1.7 broken'));
+  const photo = png(2, 2);
+  files.set('image', photo).set('broken', photo.subarray(0, 40)).set('pdf', Buffer.from('%PDF-1.7 broken'));
   expect(await image!(true)).toMatchObject([{ name: 'Bill \ufffd.png', mimeType: 'image/png', parts: [{ type: 'text' }, { type: 'image' }] }]);
   await expect(broken!(true)).rejects.toMatchObject({ status: 400 });
   await expect(pdf!(true)).rejects.toMatchObject({ status: 400 });

@@ -10,14 +10,14 @@ type PreparedPdf = { parts: PdfPart[]; mode: string };
 export type PdfResult = PreparedPdf | { error: string };
 
 export function processPdf(path: string, vision: boolean): Promise<PreparedPdf> {
-  // PDF.js parses synchronously in Node. A child process keeps the host responsive and
-  // lets the deadline interrupt parsing, native rendering, and compressed input expansion.
+  // PDFium works synchronously. A child process keeps the host responsive and
+  // lets the deadline interrupt parsing, rendering, and compressed input expansion.
   return new Promise((resolve, reject) => {
     const child = fork(worker, [path, vision ? 'vision' : 'text'], {
       env: {}, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      // The renderer needs its native canvas addon. Node permissions restrict JS filesystem and network access.
+      // PDFium runs as WebAssembly, so the worker needs no native code. Node permissions restrict JS filesystem and network access.
       execArgv: [
-        '--max-old-space-size=256', '--permission', '--allow-addons', '--allow-worker',
+        '--max-old-space-size=256', '--permission', '--allow-worker',
         '--allow-fs-read=' + path, ...codeReadPermissions
       ]
     });
@@ -30,7 +30,8 @@ export function processPdf(path: string, vision: boolean): Promise<PreparedPdf> 
       reject(new Error('The PDF could not be processed. Try a smaller or simpler PDF.'));
     };
     child.once('error', failed);
-    child.once('exit', failed);
+    // A fast worker can exit before its answer arrives, but the channel closes after it.
+    child.once('disconnect', failed);
     child.once('message', (reply: PdfResult) => {
       clearTimeout(timer);
       if ('error' in reply) reject(new Error(reply.error));

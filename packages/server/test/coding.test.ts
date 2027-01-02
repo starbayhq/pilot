@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { createCanvas } from '@napi-rs/canvas';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
 import { projectSearch, searchWorker } from '../src/coding-search.ts';
+import { png } from './image-fixtures.ts';
 
 let root: string;
 let project: string;
@@ -57,7 +57,7 @@ it('requires a dedicated project outside hidden directories and the home root', 
 it('lets Pilot inspect project files and rejects writes and shell calls', async () => {
   await writeFile(join(project, 'feature.txt'), 'original\n');
   // A provider refuses every later request of a chat that has a damaged picture.
-  await writeFile(join(project, 'damaged.png'), createCanvas(20, 20).toBuffer('image/png').subarray(0, 60));
+  await writeFile(join(project, 'damaged.png'), png(20, 20).subarray(0, 60));
   const { offered, results } = await run([
     fauxToolCall('read', { path: 'feature.txt' }),
     fauxToolCall('read', { path: 'damaged.png' }),
