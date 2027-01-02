@@ -227,7 +227,7 @@ Web search is on by default. You can turn it off for all chats in [Settings → 
 
 Pilot can also read public pages, and search with Exa. It offers Exa only when hosted search is unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
-Once a chat or one of its delegated tasks uses an MCP tool or searches your other chats, Pilot asks before sending Jina Reader a link you didn’t supply. Check the whole address for private text. The [same rule](server.md#trust-boundary) applies to routines and delegated tasks, even in YOLO mode. Provider search, Exa and read-only MCP tools can still send private text without asking.
+Once a chat or one of its delegated tasks uses an MCP tool or searches your other chats, Pilot asks before sending Jina Reader a link you didn’t supply. Check the whole address for private text. In a chat that has looked at your project, Pilot asks too if the model made the address up instead of finding it in public search results or on a public page. With YOLO it goes ahead there. The [same rule](server.md#trust-boundary) applies to routines and delegated tasks, even in YOLO mode. Provider search, Exa and read-only MCP tools can still send private text without asking.
 
 ### Keep a chat off the web
 

@@ -7,6 +7,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { bool, obj } from '@earendil-works/pi-schema';
 import { Chat, delegateParentId } from './chat.ts';
+import { readSearchMetadata } from './search-metadata.ts';
 import { AttachmentMessage, ResumeMessage, RoutineMessage, readPages } from './view.ts';
 import { QuestionAnswer } from './questions.ts';
 import { handoverIntro, type RoutineReview } from './contracts.ts';
@@ -45,7 +46,18 @@ export type HostExtension = Extension & Online & {
 
 // Immutable entries survive summaries. Index only on a page read, once per entry and registry, in small batches
 // because a single entry can include an entire attachment. Conversation IDs are local to a runtime.
-type PageHistory = { through: number; private: boolean; written: Set<string>; approved: Set<string> };
+type PageHistory = { through: number; private: boolean; project: boolean; written: Set<string>; approved: Set<string>; found: Set<string> };
+const links = /(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi;
+/** The addresses in a text. Punctuation at the end can belong to one or to the sentence, so both count. */
+function* addresses(text: string, normalize: (url: string) => string | undefined) {
+  for (const [, link] of text.matchAll(links)) {
+    const shortest = link.search(/[)\]'.,!?:;]{0,4}$/);
+    for (let end = link.length; end >= shortest; end--) {
+      const address = normalize(link.slice(0, end));
+      if (address) yield address;
+    }
+  }
+}
 /** `brings` names the tools whose results can hold private text from outside the chat. */
 export function pageReview(brings: (tool: string) => boolean, normalize: (url: string) => string | undefined) {
   const cache = new WeakMap<ToolExecutionApi['registry'], Map<ConversationId, PageHistory>>();
@@ -56,12 +68,13 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
     const parent = await api.commit(tx => delegateParentId(tx, api.conversationId), ctx);
     const chatId = parent ?? api.conversationId;
     async function history(conversationId: ConversationId) {
-      const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, private: false, written: new Set(), approved: new Set() }));
+      const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, private: false, project: false, written: new Set(), approved: new Set(), found: new Set() }));
       if (chats.size > 8) chats.delete(chats.keys().next().value!);
       // Check live slots first so a call that finishes during the scan cannot fall between the two reads.
       const live = (await api.snapshot(LiveDoc, conversationId, ctx))?.tools;
       // A later call in a sequential round has a slot before it has a task ID.
       if (live?.some(slot => !slot.unoffered && brings(slot.name))) seen.private = true;
+      if (live?.some(slot => !slot.unoffered && projectTools.has(slot.name))) seen.project = true;
       const minEntryId = (seen.through + 1) as EntryId;
       const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
       for await (const entries of pages) for (const entry of entries) {
@@ -70,6 +83,9 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
         const inherited = entry.conversationId !== conversationId;
         if (message?.role === 'toolResult') {
           if (brings(message.toolName) || inherited && message.toolName === 'delegate') seen.private = true;
+          if (projectTools.has(message.toolName)) seen.project = true;
+          // An address that stands in public text can't carry anything private.
+          if (publicTools.has(message.toolName)) for (const address of addresses(contentText(message.content), normalize)) seen.found.add(address);
           const details = !inherited && message.details;
           if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
               && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
@@ -80,14 +96,9 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
           if (typeof text === 'string' && text.includes(handoverIntro)) seen.private = true;
           // Quoted lines come from others: a forwarded message, or a passage of a reply.
           const typed = !inherited && conversationId === chatId && typeof text === 'string' ? text : '';
-          for (const [, link] of typed.replace(/^>.*/gm, '').matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
-            // Punctuation at the end can belong to the address or to the sentence.
-            const shortest = link.search(/[)\]'.,!?:;]{0,4}$/);
-            for (let end = link.length; end >= shortest; end--) {
-              const address = normalize(link.slice(0, end));
-              if (address) seen.written.add(address);
-            }
-          }
+          for (const address of addresses(typed.replace(/^>.*/gm, ''), normalize)) seen.written.add(address);
+        } else if (message?.role === 'assistant') {
+          for (const { url } of readSearchMetadata(message).sources ?? []) for (const address of addresses(url, normalize)) seen.found.add(address);
         }
         seen.through = entry.id;
       }
@@ -98,11 +109,15 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
     if (chat.written.has(source) || offset && own.approved.has(source)) return;
     if (own.private || chat.private) return true as const;
     // A task's answer brings what its tools returned into the chat, and from there into other tasks.
-    for (const { child } of (await api.snapshot(Chat, chatId, ctx))?.delegations ?? []) {
+    const meta = await api.snapshot(Chat, chatId, ctx);
+    for (const { child } of meta?.delegations ?? []) {
       if (!(await history(child)).private) continue;
       chat.private = true;
       return true as const;
     }
+    // A command that sends project files somewhere asks too, unless the chat has YOLO.
+    const yolo = !meta?.routineWorkspace && meta?.yoloScope;
+    if ((own.project || chat.project) && !yolo && !own.found.has(source) && !chat.found.has(source)) return true as const;
   };
 }
 
@@ -115,6 +130,7 @@ export const projectReaders = ['read', 'ls', 'find', 'grep'];
 export const projectWriters = ['edit', 'write', 'bash', 'bash_background'];
 /** Every project tool that works on the file or folder in its `path`. */
 export const fileTools = [...projectReaders, 'edit', 'write'];
+const projectTools = new Set([...projectReaders, ...projectWriters]), publicTools = new Set(['read_url', 'search_public_web']);
 
 /** Where coding agents keep the skills of a project, the shared folder first. */
 export const skillFolders = ['.agents/skills', '.claude/skills'];

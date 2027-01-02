@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { CompactionEntry, UserEntry, type ToolExecutionApi, type Tx } from '@earendil-works/pi-durable';
+import { Chat } from '../src/chat.ts';
 import { AttachmentMessage, RoutineMessage } from '../src/view.ts';
 import { approvalDetails, approvalKey, approvalPark, pageReview } from '../src/workspace-approval.ts';
 import { visibleArguments } from '../src/contracts.ts';
@@ -92,4 +93,19 @@ it('checks live MCP calls and indexes only owner text across summaries, once per
     expect(await review({ url: url + path }, api, BACKGROUND_CONTEXT), path).toBe(written.includes(path) ? undefined : true);
   }
   expect(scanEntries.mock.calls.map(([args]) => args.minEntryId)).toEqual([1, 5, 5, 5, 5, 5, 5, 5]);
+});
+
+it.each([undefined, 'local:site'])('asks before a page address that the model made up once it has read project files (YOLO: %s)', async yoloScope => {
+  const url = 'https://docs.example.org/', result = (id: number, toolName: string, text: string) =>
+    ({ id, conversationId: 1, kind: 'pi.tool-result', model: [{ role: 'toolResult', toolName, content: [{ type: 'text', text }] }] });
+  const entries: object[] = [{ id: 1, conversationId: 1, kind: UserEntry.kind, model: [{ role: 'user', content: `Compare it with ${url}typed` }] }];
+  const scanEntries = ({ minEntryId }: { minEntryId: number }) => ({ items: entries.filter(entry => (entry as { id: number }).id >= minEntryId) });
+  const api = { registry: {}, conversationId: 1, commit: (change: (tx: Tx) => unknown) => change({ conversation: () => ({}), scanEntries } as unknown as Tx),
+    snapshot: (doc: object) => doc === Chat ? { yoloScope } : { tools: [] } } as unknown as ToolExecutionApi;
+  const review = pageReview(() => false, address => address), ask = (path: string) => review({ url: url + path }, api, BACKGROUND_CONTEXT);
+  expect(await ask('made-up?key=1')).toBeUndefined();
+  entries.push(result(2, 'read', `KEY=1\n${url}in-a-file`), result(3, 'search_public_web', JSON.stringify([{ url: url + 'found' }])), result(4, 'read_url', `[Next](${url}next)`));
+  expect(await Promise.all(['typed', 'found', 'next'].map(ask))).toEqual([undefined, undefined, undefined]);
+  const asked = yoloScope ? undefined : true;
+  expect(await Promise.all(['made-up?key=1', 'in-a-file'].map(ask))).toEqual([asked, asked]);
 });
