@@ -245,6 +245,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect((await stat(file)).mode & 0o777).toBe(0o600);
 
   await pilot.messengers.close();
+  calls.length = 0;
   pilot = await start();
   const { owner, routines } = pilot.messengers, alert: OwnerAlert = { conversationId: '9', title: 'Report', ended: 'finished', entry: 42 };
   expect(owner).toMatchObject({ name: 'Telegram', destination: 'telegram:dm:123456789:321' });
@@ -268,6 +269,8 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(routines.destination).toBe('telegram:@my_channel');
   expect(sent.splice(0)).toMatchObject([{ chat_id: '@my_channel' }, { chat_id: '@my_channel', text: expect.stringContaining('Morning · completed with a tool error') }]);
 
+  // The bot sets up its menu after each start, in the background.
+  await vi.waitFor(() => expect(calls).toContain('setChatMenuButton'));
   calls.length = 0;
   expect(await pilot.ask('DELETE', '/connection')).toEqual({ code: 200, connected: false });
   expect(calls).toEqual(['deleteMyCommands', 'setChatMenuButton']);
