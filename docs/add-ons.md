@@ -161,7 +161,7 @@ All parts of the answer are optional:
 
 | Part | What it does |
 | --- | --- |
-| `asks(tool, args, chat)` | Return `false` to run a call that changes something without asking. Without this, Pilot asks each time. |
+| `asks(tool, args, chat)` | Return `false`, or a promise of it, to run a call that changes something without asking. Without this, Pilot asks each time. |
 | `remember(tool, args)` | Offers a checkbox when Pilot asks. Return a `label`, a `value` such as a folder, `save()` to keep the choice and, if you like, a `note` about the risk. |
 | `call(tool, args, next, chat)` | Runs in place of a call. `next()` makes it, and `next(tool, args)` makes another one on the same server. Add `links` to the result for **Files** to list them under their `heading`. |
 | `sections` | Instructions for chats that have the server. |

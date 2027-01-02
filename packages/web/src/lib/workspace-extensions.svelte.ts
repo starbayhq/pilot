@@ -38,7 +38,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     } finally { if (!signal.aborted) { request = undefined; checked = true; } }
   }
   // The workspace doesn't wait for the other add-ons.
-  let changes = 0, failed = false, addonsLoaded = $state(false);
+  let changes = 0, failed = false, known = false, addonsLoaded = $state(false);
   async function loadAddons() {
     const change = ++changes;
     try {
@@ -50,6 +50,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
       const added = await loadUiExtensions(reserved, pageModules(all));
       if (change !== changes) return;
       registry = added;
+      known = true;
       const own = all.flatMap(({ id, on, source }) => on && source === 'Pilot' && Object.hasOwn(builtIn, id) ? [id] : []);
       try { localStorage.setItem(builtInKey, JSON.stringify(own)); } catch { /* Storage is optional. */ }
     } catch (error) { failed = true; if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
@@ -79,7 +80,10 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   return {
     refresh, search, loadAddons,
     get ids() { return registry.ids; },
-    async load() { if (!registry.ids.length) registry = await starting; },
+    async load() {
+      const remembered = await starting;
+      if (!known) registry = remembered;
+    },
     /** Try again what could not load. */
     ensureHost() {
       if (!host && !request) void refresh();

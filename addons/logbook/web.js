@@ -69,7 +69,7 @@ function settings(element, context) {
         type: 'button', ariaLabel: 'Ask again in ' + folder,
         async onclick() {
           problem.textContent = '';
-          try { await ask(context, '/folders?folder=' + encodeURIComponent(folder), { method: 'DELETE' }); await show(); }
+          try { await ask(context, '/folders?folder=' + encodeURIComponent(folder), { method: 'DELETE' }); if (!element.querySelector('form')) await show(); }
           catch (error) { problem.textContent = error.message; }
         }
       }, 'Ask again')))), problem

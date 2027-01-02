@@ -27,7 +27,7 @@ export type GuardedTool = ToolRegistration & {
     /** What the owner can allow for good while deciding about a call, and how to keep it. */
     remember?(args: string): { label: string; value: string; note?: string; save(): Promise<void> } | undefined;
     /** Web addresses of what the arguments are about, by the name of the argument. */
-    pages?(args: string): Record<string, string>;
+    pages?(args: string): Record<string, string> | undefined;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
     /** Return true to ask, a routine to ask with a preview, or undefined to run. Omit to ask for every call. */

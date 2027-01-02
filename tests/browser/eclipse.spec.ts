@@ -77,9 +77,12 @@ test('Eclipse starts in Starship Dawn and keeps the saved choices while it is of
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
   await expect(message).toHaveCSS('font-family', /Instrument Sans/);
   // It stays off from the start of the next visit, and the others stay.
+  const answer = Promise.withResolvers<void>();
+  await page.route('**/api/v1/addons', async route => { await answer.promise; await route.continue(); }, { times: 1 });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
   await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
+  answer.resolve();
   await message.fill('/notes');
   await expect(page.getByRole('option', { name: /Open notes/ })).toBeVisible();
   await message.clear();

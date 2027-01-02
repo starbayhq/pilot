@@ -18,7 +18,7 @@ interface Appearance {
   corners: 'sharp' | 'rounded';
 }
 
-export type AppearanceState = Appearance & { scheme: Scheme; palettes: Record<Scheme, Palette[]> };
+type AppearanceState = Appearance & { scheme: Scheme; palettes: Record<Scheme, Palette[]> };
 
 export function currentPalette({ scheme, lightTheme, darkTheme, palettes }: AppearanceState) {
   const id = scheme === 'dark' ? darkTheme : lightTheme;

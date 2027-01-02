@@ -34,7 +34,7 @@ export class UiRegistry {
   }
 }
 
-export type Loader = () => Promise<UiExtension>;
+type Loader = () => Promise<UiExtension>;
 /** These add-ons come with Pilot and use its components, so their page parts are built with it. */
 export const builtIn: Readonly<Record<string, Loader>> = {
   eclipse: async () => (await import('../addons/eclipse/index')).default,

@@ -69,7 +69,6 @@
    so any of them can be the accent. */
 :where(:root:not([data-palette]), [data-palette=""]) {
   --palette-accent:#a4420a;
-  --palette-selection:#486356;
   --palette-gold:#805b08;
   --palette-orange:#9f4800;
   --palette-yellow:var(--palette-gold);
@@ -102,7 +101,7 @@ html:root[data-scheme]:not([data-palette]) {
   --eclipse-sun:#e1662d;
   --eclipse-sun-edge:#d66382;
 
-  &::selection { color:#fff1d8; background:var(--palette-selection); }
+  &::selection { color:#fff1d8; background:#486356; }
   .markdown h1 { --heading-color:var(--pilot-accent); }
   [data-pilot-region="composer"]:focus-within {
     border-color:transparent;
@@ -117,7 +116,7 @@ html:root[data-scheme="dark"]:not([data-palette]) {
   --control-line:#536961;
   --eclipse-bright:#fff1d8;
   --eclipse-sun:#ffab73;
-  --eclipse-sun-edge:#e7a0af;
+  --eclipse-sun-edge:#e7a0afee;
 
   .transcript :is(.plain,.markdown) { color:var(--palette-fg); }
   [data-pilot-region="composer"]:not(:focus-within) { border-color:#536961aa; }

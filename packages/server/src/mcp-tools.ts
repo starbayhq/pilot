@@ -154,6 +154,8 @@ export function offered(catalog: Catalog) {
 }
 
 type Args = Record<string, unknown>;
+/** Pilot shows this while it asks, so a promise comes too late. */
+const atOnce = <T>(value: T) => value instanceof Promise ? void value.catch(() => {}) : value;
 type LinkedResult = CallToolResult & { links?: ToolLink[] };
 /** What an add-on does with the tools of an MCP server. `tool` is the server's own name for it. */
 export type McpAddon = {
@@ -163,7 +165,7 @@ export type McpAddon = {
   /** The tools that stay at hand when there are so many that the model has to search for them. */
   basics?: string[];
   /** Whether a call that can change something waits for the owner. Without this, each one does. */
-  asks?(tool: string, args: Args, chat: string): boolean;
+  asks?(tool: string, args: Args, chat: string): boolean | Promise<boolean>;
   /** What the owner can allow for good while deciding about a call. */
   remember?(tool: string, args: Args): ReturnType<NonNullable<NonNullable<GuardedTool['approval']>['remember']>>;
   /** The page that an argument is about, such as the topic behind its number. Pilot links it when it asks about a call. */
@@ -190,8 +192,8 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     const readOnly = annotations?.readOnlyHint === true;
     const { asks, remember } = readOnly || server.approval ? {} : addon, { pages } = addon;
     /** Only a clear no lifts the question. */
-    function mustAsk(args: Args, chat: string) {
-      try { return asks!(remoteName, args, chat) !== false; }
+    async function mustAsk(args: Args, chat: string) {
+      try { return await asks!(remoteName, args, chat) !== false; }
       catch (error) { console.warn(`MCP mcp.${server.name}: the add-on could not decide about a call, so Pilot asks.`, error); return true; }
     }
     const parameters = declaration(input);
@@ -208,9 +210,9 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, onlyOnChange: readOnly || server.approval === 'never',
-        ...remember && { remember: args => remember(remoteName, JSON.parse(args)) },
-        ...pages && { pages: args => pages(remoteName, JSON.parse(args)) },
-        ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || mustAsk(args, String(api.conversationId)) || undefined } },
+        ...remember && { remember: args => atOnce(remember(remoteName, JSON.parse(args))) },
+        ...pages && { pages: args => atOnce(pages(remoteName, JSON.parse(args))) },
+        ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || await mustAsk(args, String(api.conversationId)) || undefined } },
       // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Some servers do that on their side.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(params, api, ctx) {
@@ -235,8 +237,9 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         }
         // Anthropic refuses every later request of a chat over an empty text or an error without content.
         const kept = output.filter(block => block.type !== 'text' || block.text.trim());
-        const { links = [] } = result;
-        return { isError: result.isError === true, details: links.length ? { links, ...api.wake?.reason === 'signal' && { decided: true } } : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
+        // Without the mark, the time that the owner took to decide would count as the tool's own.
+        const details = { ...result.links?.length && { links: result.links }, ...api.wake?.reason === 'signal' && { decided: true } };
+        return { isError: result.isError === true, details: Object.keys(details).length ? details : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
   });
