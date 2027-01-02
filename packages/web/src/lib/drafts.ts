@@ -31,7 +31,7 @@ function forgetSavedDraft(id: string) {
 }
 
 function hasMessage(draft: Draft) {
-  return !!draft.text || !!draft.attachments.length || !!draft.checkQueue || (!!draft.attempt && !draft.attempt.rejected);
+  return !!draft.text || !!draft.attachments.length || !!draft.job || !!draft.checkQueue || (!!draft.attempt && !draft.attempt.rejected);
 }
 
 export function keepModel(draft: Draft) {

@@ -384,6 +384,7 @@ export function snapshot(
   const last = live.run ? undefined : recent.findLast(entry => !isAside(entry));
   const resumable = !view.conversation.owner && !meta.archived && resumableTask(view.conversation.id, meta, live, last);
   const lost = undelivered(meta, live);
+  const job = meta.job?.reply === meta.reply ? meta.job : undefined;
   const asked = kept ?? (!failure && !meta.closeoutRun && meta.interactive ? last : undefined);
   const question = questionsEnabled && asked && !meta.archived && !meta.switchedSinceRun
     && !view.conversation.owner && asked.model?.[0]?.role === 'toolResult'
@@ -415,6 +416,7 @@ export function snapshot(
       };
     }) }),
     ...(meta.plan && { plan: meta.plan }),
+    ...(job && { job: { check: job.check, until: meta.deadline, ...(job.yoloScope && { trusted: true as const }), ...(job.result && { result: job.result }) } }),
     partial: contentText(partial?.content ?? []),
     ...(searches?.length && { liveSearches: searches }),
     liveTools: live.tools?.map(tool => {

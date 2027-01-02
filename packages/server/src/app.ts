@@ -93,13 +93,14 @@ const conversationFields = {
 const projectFolder = compileRequest(obj({ path: boundedText(1, 4096) }));
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const assistantName = compileRequest(obj({ assistantName: str() }));
+const job = opt(obj({ check: boundedText(1, 1000, true), minutes: int({ minimum: 1, maximum: 1440 }), trusted: opt(bool()) }));
 const conversation = compileRequest(obj({
   ...conversationFields, autoTitle: opt(bool()), requestId: opt(uuid),
-  firstMessage: opt(obj({ text: str(), timezone: opt(timezone), allowQuestions: opt(bool()) }))
+  firstMessage: opt(obj({ text: str(), timezone: opt(timezone), allowQuestions: opt(bool()), job }))
 }));
 const patch = compileRequest({ ...obj({ ...conversationFields, workspaceRevision, expectedModel, archived: opt(bool()), pinned: opt(bool()) }), minProperties: 1 });
 const message = compileRequest(obj({
-  workspaceRevision, expectedModel, offline, steerId: opt(taskId), followUp: opt(lit(true)), allowQuestions: opt(bool()),
+  workspaceRevision, expectedModel, offline, steerId: opt(taskId), followUp: opt(lit(true)), allowQuestions: opt(bool()), job,
   text: str(),
   attachments: opt(arr(union([uuid, obj({ name: str({ minLength: 1 }), text: str() })]))),
   timezone: opt(timezone),
@@ -409,7 +410,7 @@ export function createApp(options: {
     trimConversation(input);
     if (!firstMessage) return c.json(await runtime.create(input, requestId), 201);
     if (!requestId) throw new RuntimeError(400, 'Supply a request ID for the first message.');
-    return c.json(await runtime.submit(input, firstMessage.text, requestId.toLowerCase(), { timezone: firstMessage.timezone, allowQuestions: firstMessage.allowQuestions }), 201);
+    return c.json(await runtime.submit(input, firstMessage.text, requestId.toLowerCase(), { timezone: firstMessage.timezone, allowQuestions: firstMessage.allowQuestions, job: firstMessage.job }), 201);
   });
   api.get('/conversations/search', compress(), async c => {
     const query = c.req.query('q') ?? '';

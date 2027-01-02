@@ -78,15 +78,17 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 The reason to choose Pilot: hand it a job, close the laptop and get back a result that Pilot has checked.
 
-- [ ] **Keep working until a check passes.** The owner says what should be done, picks a command that shows it, such as the tests, and sets a limit for time and cost. Pilot runs that command itself after each reply, so the model can’t claim success. It starts the next reply until the check passes. It stops when the owner presses **Stop**, when it needs an answer, when nothing changes any more, and at the limit. The [Goal add-on](addons/goal/server.mjs) does this within one reply, without a check. The saved plan and **Resume** are the base. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
+- [x] **Keep working until a check passes.** The owner says what should be done, picks a command that shows it and sets a time limit. Pilot reads the result of that command from its own record, so the model can’t claim success, and sends the model back to work until it succeeds. [How to use it](docs/using-pilot.md#jobs)
+
+- [x] **Let a job run for hours.** A reply ends after 200 turns or 40 minutes. A job has a limit of 1 to 24 hours.
+
+- [x] **Ask for permission once, at the start.** The owner can let a job edit files and run commands without asking. This ends with the job.
+
+- [ ] **Limit what a job may cost.** The time limit is the only one so far.
 
 - [ ] **Give each job its own Git worktree.** The owner’s files stay as they are, and several jobs can work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
 
-- [ ] **Let a job run for hours.** A reply ends after 200 turns or 40 minutes. A job goes on in the next reply, up to its own limit.
-
-- [ ] **Show the result on one card.** What the check said, what changed, what it cost, and **Keep** or **Discard**. It works on the phone too.
-
-- [ ] **Ask for permission once, at the start.** The job gets what it needs in its own worktree and nothing outside it.
+- [ ] **Show the result on one card.** A line above the message box shows whether the check passed and opens the changes, where **Undo** is. Still missing: what the job cost and how long it took.
 
 - [ ] **Continue when a usage limit resets.** A plan such as ChatGPT’s can run out in the middle of the night. Today the reply ends there. [T3 Code’s recovery](https://github.com/pingdotgg/t3code/blob/29a3e280/apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts)
 

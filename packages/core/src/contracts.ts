@@ -527,6 +527,10 @@ export type CompactionTrigger = 'threshold' | 'overflow' | 'manual';
 export type ChatCompaction = {
   taskId: string; trigger: CompactionTrigger; blocking: boolean; attempt: number; retry?: RetrySchedule;
 };
+/** A job for the next reply: the command that shows when it is done, the longest it may take, and whether it may act without asking. */
+export type JobInput = { check: string; minutes: number; trusted?: boolean };
+/** The job of the newest reply. `result` is absent while it works and after it was stopped or ran out of time. */
+export type ChatJob = { check: string; trusted?: true; until: number; result?: 'passed' | 'open' };
 export interface ConversationSnapshot extends ConversationSummary {
   branchedFrom?: { id: string; messageId: string };
   contextWindow: { used: number; limit: number | null; source: 'reported' | 'estimated' };
@@ -555,6 +559,7 @@ export interface ConversationSnapshot extends ConversationSummary {
   undelivered?: { id: string; text: string; earlier?: true }[];
   delegations?: (Delegation & { assignmentId: string })[];
   plan?: ChatPlan;
+  job?: ChatJob;
   partial: string;
   liveSearches?: WebSearchActivity[];
   liveTools: {

@@ -423,6 +423,12 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .plan-line span { font-weight:600; }
 .plan-line bdi { flex:1; min-width:0; overflow:hidden; color:var(--pilot-foreground); white-space:nowrap; text-overflow:ellipsis; }
 .plan-line:hover { background:var(--tint); }
+.job-line { display:flex; flex-wrap:wrap; align-items:center; gap:.15rem .65rem; min-height:var(--composer-control); margin:0 0 .35rem; padding:.35rem .75rem; border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface) 50%,var(--pilot-background)); font-size:.8125rem; }
+.job-line span { display:inline-flex; align-items:center; gap:.65rem; font-weight:600; }
+.job-line svg { flex:none; color:var(--accent-text); }
+.job-line code { flex:1 1 6rem; min-width:0; overflow:hidden; color:var(--muted); white-space:nowrap; text-overflow:ellipsis; }
+.job-line button { flex:none; min-height:var(--composer-control); margin-inline-start:auto; padding:.2rem .7rem; font-size:.8rem; }
 .steering-queue { max-height:15dvh; overflow:auto; }
 .steering-queue > div { display:flex; align-items:center; gap:.25rem; margin:0; }
 .steering-queue > div > span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

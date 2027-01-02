@@ -9,6 +9,7 @@ import { Chat, delegationTask, requireToolChat, type Metadata } from './chat.ts'
 import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { excerpt } from './history-excerpt.ts';
+import { autoApproved } from './jobs.ts';
 import { citationNote } from './search-metadata.ts';
 import { graphemeSlice, messageLimit, modelFailureReasons, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
@@ -179,7 +180,8 @@ export function createWorkers(options: {
         const next = 'next-' + key(existing);
         if (await tx.signal(existing.owner, Changed, next, {}) !== 'delivered') throw new Error('This delegated task can no longer accept a follow-up.');
         // A new assignment takes the current grant. A routine pinned to an earlier workspace has none.
-        if (!parent.routineWorkspace && parent.yoloScope) child.yoloScope = parent.yoloScope;
+        const approved = !parent.routineWorkspace && autoApproved(parent);
+        if (approved) child.yoloScope = approved;
         else delete child.yoloScope;
         child.title = existing.title = title;
         existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running';

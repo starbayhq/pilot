@@ -1,28 +1,32 @@
 <script lang="ts">
   import { getAbortSignal, tick, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { formatMessageText, resumeLabel, type QuestionReply } from '@starbayhq/pilot-core/contracts';
+  import { formatMessageText, resumeLabel, workspaceKey, type QuestionReply } from '@starbayhq/pilot-core/contracts';
   import { lengthWarning } from './drafts';
   import type { ChatWorkspace } from './chat-workspace.svelte';
   import { api, ApiError, controlTimeout, Unreachable } from './api';
   import { onMissingUpdate } from './watch-conversation';
   import { addAttachment, readAttachment } from './attachments';
   import { slashCommands, slashPrefix, type Action } from './commands';
+  import { describeJob, newJob, rememberJob } from './jobs';
   import { describeChatStatus, describePlan, describeRunError, describeStoppedResponse } from './status-text';
   import { workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import ComposerInput from './ComposerInput.svelte';
   import ContextMeter from './ContextMeter.svelte';
   import Icon from './Icon.svelte';
+  import JobSetup from './JobSetup.svelte';
   import MessageActions from './MessageActions.svelte';
   import RuntimePicker from './RuntimePicker.svelte';
   import TelegramOffer from './TelegramOffer.svelte';
 
-  let { workspace, actions, scrollToLatest, openPlan, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
+  let { workspace, actions, scrollToLatest, openPlan, openChanges, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
     openPlan: () => void;
+    /** Shows what the last reply changed. Unset without a project. */
+    openChanges?: () => void;
     openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
     openProvider: () => void;
     openTelegram: () => void;
@@ -63,6 +67,9 @@
   let commands = $derived(slashCommands(actions, executeCommand));
   let schedule = $derived(actions.find(item => item.command === '/schedule' && item.available));
   let attachments = $derived(draft.attachments);
+  const projectKey = $derived(workspaceChoice && workspaceChoice !== 'none' && !unavailableReason ? workspaceKey(workspaceChoice, project) : undefined);
+  const jobHint = $derived(running ? 'You can start the job once this response finishes.'
+    : projectKey === undefined ? 'Choose a project first. A job needs one to run its command.' : undefined);
   let hasBinary = $derived(attachments.some(file => file.kind === 'upload'));
   let needsVision = $derived(!activeModel?.supportsImages && attachments.some(file =>
     file.kind === 'upload' && file.mimeType.startsWith('image/')));
@@ -80,10 +87,16 @@
   let missingFiles = $derived(attachments.some(file => file.kind === 'missing'));
   let canSend = $derived(!!activeModel && !draftOutdated && !composingDisabled && (!running || (!!steering && !attachments.length)) && !chatArchived
     && !loadingFiles && !needsVision && !missingFiles && !invalidProject && (!!selected || !unavailableReason)
-    && (messageLength > 0 || hasBinary) && !tooLong);
+    && (messageLength > 0 || hasBinary) && !tooLong && (!draft.job || (!jobHint && !!draft.job.check.trim())));
 
   export function focus() {
     composer?.focus({ preventScroll: true });
+  }
+
+  /** Turns the draft into a job, which ends once the owner’s command succeeds. */
+  export function handOver() {
+    runtime.updateDraft({ ...draft, job: draft.job ?? newJob(projectKey ?? '') });
+    if (draft.job?.check) focus();
   }
 
   export function openRuntime(field: 'model' | 'thinking') {
@@ -153,6 +166,7 @@
       if (check !== runtime.queueCheck || !canSend) return;
       if (check.matches && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
     }
+    if (draft.job && projectKey !== undefined) rememberJob(projectKey, draft.job);
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
     const owner = await workspace.send(followUp);
@@ -328,6 +342,12 @@
     {/if}
   {/if}
   {#if steering && attachments.length}<p role="status" class="connection-status">Files can be sent once this response finishes.</p>{/if}
+  {#if current?.job && !chatArchived}
+    <div class="job-line" role="status">
+      <span><Icon name={current.job.result === 'passed' ? 'check' : 'flag'}/>{describeJob(current.job, running, !!question)}</span><code title={current.job.check}>{current.job.check}</code>
+      {#if !running && openChanges}<button type="button" onclick={openChanges}>Review changes</button>{/if}
+    </div>
+  {/if}
   {#if plan}
     <button class="plan-line" title="Show the plan" aria-haspopup="dialog" aria-controls="side-panel" onclick={openPlan}>
       <Icon name="steps"/><span>{plan.place}</span>{#if plan.step}<bdi>{plan.step}</bdi>{/if}
@@ -345,8 +365,12 @@
       {/key}
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Only stops stray taps. Keyboard clicks pass.) -->
-    <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !loadingFiles && !busy }]}
+    <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !draft.job && !loadingFiles && !busy }]}
       onsubmit={event => { event.preventDefault(); void send(); }} onpointerdowncapture={startPress} onclickcapture={guardPress}>
+      {#if draft.job && !pending?.preview}
+        <JobSetup job={draft.job} trusts={!!yolo} disabled={busy} hint={jobHint}
+          update={job => runtime.updateDraft({ ...draft, job })} cancel={() => { runtime.updateDraft({ ...draft, job: undefined }); focus(); }}/>
+      {/if}
       <ComposerInput bind:element={composer} invalid={!!tooLong} draft={pending?.preview ? { text: '', attachments: [] } : draft}
         update={next => {
           // The error may be about the file that this removes.
@@ -372,7 +396,10 @@
               </button>
             {/key}
           {/if}
-          {#if schedule && prompt && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
+          {#if prompt && projectKey !== undefined && !draft.job && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
+            <button class="send schedule" type="button" title="Hand over as a job" aria-label="Hand over as a job" onclick={handOver}><Icon name="flag"/></button>
+          {/if}
+          {#if schedule && !draft.job && prompt && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
             <button class="send schedule" type="button" title={schedule.label} aria-label={schedule.label}
               aria-haspopup="dialog" onclick={schedule.run}><Icon name="calendar"/></button>
           {/if}
@@ -383,6 +410,7 @@
                   aria-keyshortcuts="Alt+Enter" disabled={!canSend} onclick={() => send(true)}><Icon name="followUp"/></button>
               {/if}
               <button class="primary send steer" title="Queue for the next step" disabled={!canSend}>Steer</button>
+            {:else if draft.job}<button class="primary send steer" disabled={!canSend}>Start job</button>
             {:else}<button class="primary send" aria-label="Send" title="Send" disabled={!canSend}><Icon name="send" /></button>{/if}
           {/key}
         </div>

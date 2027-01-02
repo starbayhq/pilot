@@ -100,6 +100,31 @@ In a code block, **Wrap long lines** changes how the code fits on screen. **Copy
 
 Choose **Resume response** above the composer if you stop a reply, it hits a time, turn or output limit, or the provider fails. Pilot continues in the same chat using saved results and the end of the reply. If the run failed without text or a tool result, the button reads **Try again**. Pilot still has your message and files. Tool requests cut short by the model’s output limit are marked **not run**. Your unsent draft stays in the composer.
 
+## Jobs
+
+Hand Pilot a job when you want a result rather than an answer, such as “Make the tests pass” or “Move this package to the new API”. You choose a command that shows when the work is done, and Pilot keeps going until that command succeeds. You can close the browser meanwhile.
+
+1. In a [project chat](#project-access), write what should be done and choose **Hand over as a job** beside **Send**. You can also enter `/job`.
+2. Under **Done when this command succeeds**, enter a command such as `pnpm test`. Pilot runs it in the project folder. Choose one that fails now and that would pass only if the work is right.
+3. Choose a **Time limit** of 1 to 24 hours. The usual limits for a reply don’t apply to a job.
+4. Select **Edit files and run commands without asking** if you won’t be there to approve them. This ends with the job. Without it, Pilot waits for your approval each time, and waiting doesn’t use up the time limit.
+5. Choose **Start job**.
+
+The line above the message box shows how the job stands. Pilot reads the result of the command itself, so a claim in the reply isn’t enough. If the command hasn’t succeeded since the last change, Pilot sends the model back to work and says so in the chat. A job ends with one of these:
+
+| Line | Meaning |
+| --- | --- |
+| **Job done · check passed** | The command succeeded after the last change. |
+| **Job not done · check not passed** | The model stopped working on it. Its last message says why. |
+| **Job waits for your answer** | Answer the question above the message box, and the job goes on. |
+| **Job stopped · check not passed** | You stopped it, it reached its time limit, or the provider failed. **Resume response** goes on with the job and gives it the full time again. |
+
+Choose **Review changes** to see what the job changed. **Undo** in the same place puts the files back.
+
+A passing check shows only what it checks, so read the changes too. The model is told not to weaken the command or its tests, but only the changes show whether it did. Pilot runs your command without asking, and that includes any script that the job has changed.
+
+While a job works, you can **Steer** it as usual. It takes no slot from ordinary replies in other chats. Pilot remembers the command and the time limit for each project in this browser.
+
 ## Files and images
 
 Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. If a short text file is the only one, you can read it right in the list. Previews show hidden characters as codes such as `\u202e`. PDFs open in a new tab if your browser can display them. Text you attached opens in its message.

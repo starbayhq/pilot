@@ -84,7 +84,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   workspaceRevision?: number, confirmNewChat?: () => boolean
 ): Promise<{ snapshot: ConversationSnapshot; receipt?: Receipt; draft?: Draft; error?: string } | undefined> {
   if (drafts.get('') !== draft) return;
-  const text = draft.text.trim();
+  const text = draft.text.trim(), { job } = draft;
   const title = draftTitle(text || draft.attachments[0].name) || 'New conversation';
   const attempt = draft.creation;
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
@@ -97,7 +97,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   // same key, digest and timezone before dispatch so a lost response is replayable.
   // Recover a differently titled setup separately. Undo can only reconstruct a title from the message itself.
   const direct = !draft.attachments.length && !changed && creation.yolo !== undefined && (draft.attempt || creation.title === title);
-  const digest = direct ? await messageDigest({ text }) : undefined;
+  const digest = direct ? await messageDigest({ text, job }) : undefined;
   if (drafts.get('') !== draft) return;
   const reset = () => {
     const fresh = { ...draft, creation: undefined, attempt: undefined };
@@ -124,7 +124,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
     if (first) {
       const receipt = await sendRequest(textTimeout, 'Send timed out. Check your chats before retrying.', signal =>
         api<Receipt & { snapshot: ConversationSnapshot }>('conversations', 'POST',
-          { ...creation, firstMessage: { text, timezone: first.timezone, allowQuestions: true } }, signal));
+          { ...creation, firstMessage: { text, timezone: first.timezone, allowQuestions: true, job } }, signal));
       if (drafts.get('') !== pending) return;
       if (!confirmed(receipt, creation.requestId) || !validSnapshot(receipt.snapshot)) throw new MissingReceipt('Missing first message receipt.');
       drafts.delete('');
@@ -163,7 +163,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
     reset();
     return { snapshot, error: `The original chat ${conflict}. Review it in the sidebar or send again to start a new chat.` };
   }
-  const moved = { text: draft.text, attachments: draft.attachments, settings };
+  const moved = { text: draft.text, attachments: draft.attachments, settings, job };
   drafts.set(snapshot.id, moved);
   drafts.delete('');
   return { snapshot, draft: moved };
@@ -240,7 +240,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
   try {
     const files = draft.attachments.length ? await prepareFiles(drafts, id, draft, options.onUpload, waiting) : undefined;
     if (draft.attachments.length && !files) return;
-    const message = { text: draft.text.trim(), ...(files && { attachments: files.attachments }) };
+    const message = { text: draft.text.trim(), ...(files && { attachments: files.attachments }), job: draft.job };
     const digest = await messageDigest(message);
     if (drafts.get(id) !== draft || !waiting()) return;
     // Keep the original target and timezone for an unconfirmed send, even after a reload.

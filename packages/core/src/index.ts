@@ -24,7 +24,7 @@ import { attachmentInstruction, createTurnContext, followUpInput, questionInput,
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
-  FolderListing, ProjectChanges, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
+  FolderListing, ProjectChanges, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings, JobInput
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
@@ -53,6 +53,7 @@ import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './o
 import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
+import { activeJob, autoApproved, jobFrom, jobTurns, runsCheck } from './jobs.ts';
 import { undoneMessage, undoneText, type UndoneFiles } from './undone-reply.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
@@ -77,6 +78,8 @@ interface SubmitOptions {
   workspaceRevision?: number;
   steerId?: string;
   followUp?: true;
+  /** Hands over a job: the reply goes on until the command succeeds. */
+  job?: JobInput;
   allowQuestions?: boolean;
   attachments?: readonly AttachmentInput[];
   prepare?(ids: readonly string[], supportsImages: boolean): Promise<readonly PreparedAttachment[]>;
@@ -319,7 +322,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     Object.assign(child, workspacePin(pin), { title, createdAt: Date.now() });
     if (parent.offline) child.offline = true;
     const scope = projectScope(pin);
-    if (scope && pin.yoloScope === scope) child.yoloScope = scope;
+    if (scope && (parent.routineWorkspace ? undefined : autoApproved(parent)) === scope) child.yoloScope = scope;
   }
   const workers = createWorkers({
     maxWorkers: maxConcurrentRuns, now: clock.now,
@@ -406,8 +409,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             if (supported && !supported.includes(tool.name)) throw new Error('This tool is unavailable in the selected workspace.');
             if (parent) await authorizeDelegate(tx, parent.id);
             // A routine in an older workspace can never revive a child's pre-switch grant.
-            const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && parent.meta.yoloScope === meta.yoloScope);
-            const autoScope = inherited ? meta.yoloScope : undefined;
+            const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && autoApproved(parent.meta) === meta.yoloScope);
+            const autoScope = !inherited ? undefined : parent || chat?.routineWorkspace ? meta.yoloScope : autoApproved(chat!);
             const reply = parent ? parent.reply : chat?.reply;
             return { location, backend, bound, autoScope,
               reply: reply && { chat: String(parent?.id ?? api.conversationId), id: String(reply), revision: meta.workspaceRevision } };
@@ -419,7 +422,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const outside = location === 'local' && directory !== undefined && outsideProject(path, directory);
           const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !outside && !hiddenPath(path, directory)
             : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
-          const gate = approval ? approval.scope : readOnly ? undefined : bound;
+          // The owner wrote this command when they handed over the job.
+          const job = extension.name === 'pilot.bash' ? activeJob(chat) : undefined;
+          const gate = approval ? approval.scope : readOnly || (job && runsCheck(tool.name, args, job)) ? undefined : bound;
           let toolContext = bound ? withContextValue(developmentProject, bound, ctx) : ctx;
           if (bound && location && location !== 'none') toolContext = withContextValue(executionLocation, location, toolContext);
           // An approval given under a previous workspace never runs here: the call asks again, on a key of its own.
@@ -473,7 +478,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { model: { provider: model.provider, modelId: model.id }, thinkingLevel };
   }
   function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,
-    { provider, offline }: { provider?: string; offline?: boolean }) {
+    { provider, offline, job }: { provider?: string; offline?: boolean; job?: boolean }) {
     const selected: Extension[] = enabled.filter(ext => !(offline && ext.online) && (ext.available?.() ?? true)
       && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name))
       // Only the chat itself shows a plan.
@@ -503,7 +508,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     selected.push(turnBudget, chatHistory);
     if (!isChild) selected.push(naming);
     const ordinary = isChild ? 100 : workspaceAvailable() ? 50 : 20;
-    const limit = (isChild ? workerMaxTurns : maxTurns) ?? (backend && workspaceAvailable() ? 200 : ordinary);
+    const limit = (isChild ? workerMaxTurns : maxTurns) ?? (job ? jobTurns : backend && workspaceAvailable() ? 200 : ordinary);
     return { instructions, extensions: selected, tools: removed.length ? { remove: removed } : null,
       maxTurns: Math.min(agent.maxTurns ?? limit, limit) };
   }
@@ -1024,7 +1029,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     await harness.commit(tx => markRead(tx, marks), context);
   }
   async function chatGrants(tx: Tx, id: ConversationId, meta: Metadata) {
-    return grants(false, boundWorkspace(meta), meta.location, { provider: (await tx.doc(AgentDoc, id)).model?.provider, offline: meta.offline });
+    return grants(false, boundWorkspace(meta), meta.location, { provider: (await tx.doc(AgentDoc, id)).model?.provider, offline: meta.offline, job: !!activeJob(meta) });
   }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
@@ -1131,7 +1136,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const scope = projectScope(meta);
             if (!scope) throw new RuntimeError(400, 'This chat has no current workspace.');
             meta.yoloScope = scope;
-          } else delete meta.yoloScope;
+          } else {
+            delete meta.yoloScope;
+            if (meta.job) delete meta.job.yoloScope;
+          }
         }
         if (patch.offline !== undefined && patch.offline !== !!meta.offline) {
           // A task works with the tools that it started with, and shares what it finds with this chat.
@@ -1229,7 +1237,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const pending = new Map<SubmissionId, ConversationId>();
   let closed: Promise<void> | undefined;
   function beginRun(meta: Metadata, worker = false) {
-    const timeout = (worker ? workerTimeoutMs : runTimeoutMs) ?? (projectScope(executionWorkspace(meta)) ? 2_400_000 : 1_200_000);
+    const timeout = (worker ? undefined : activeJob(meta)?.limitMs) ?? (worker ? workerTimeoutMs : runTimeoutMs) ?? (projectScope(executionWorkspace(meta)) ? 2_400_000 : 1_200_000);
     meta.deadline = clock.now() + timeout;
     if (!worker) meta.replyGraceMs = Math.min(timeout, 90_000);
     delete meta.timeLimit;
@@ -1480,7 +1488,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return model;
   }
   // Both manual and scheduled inputs use this admission transaction and the host's exclusive line.
-  async function admission(tx: Tx, conv: ConversationHandle, { expectedModel, offline }: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
+  async function admission(tx: Tx, conv: ConversationHandle, { expectedModel, offline, job = false }: Pick<SubmitOptions, 'expectedModel' | 'offline'> & { job?: boolean } = {}) {
     const meta = await tx.doc(Chat, conv.id);
     if (meta.archived) throw new RuntimeError(409, 'Restore this conversation before sending.');
     const live = await tx.doc(LiveDoc, conv.id);
@@ -1503,10 +1511,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         // Stop can leave follow-ups and writes queued until the next input starts a run.
         const { run, tools } = await tx.doc(LiveDoc, id);
         if (!run || awaitingApproval(tools) || tools?.some(tool => tool.name === 'wait_delegate' && tool.status === 'sleeping')) continue;
+        // A job can work for hours. It takes the place of another job only.
+        if (!!activeJob(await tx.doc(Chat, id)) !== job) continue;
         if (++roots >= maxConcurrentRuns) throw new AdmissionBusy(429, 'The concurrent run limit has been reached.');
       }
     }
-    async function place(draft: Omit<InputSubmissionDraft, 'type' | 'whenBusy'>, pin?: WorkspacePin, allowQuestions = false) {
+    async function place(draft: Omit<InputSubmissionDraft, 'type' | 'whenBusy'>, pin?: WorkspacePin, allowQuestions = false, job?: ReturnType<typeof jobFrom>) {
       const resume = draft.entry?.kind === ResumeMessage.kind;
       const continued = (resume || isQuestionAnswer(draft.entry)) && meta.interactive;
       const manual = !resume && !!draft.requestId && !draft.requestId.startsWith('routine:') && !pin;
@@ -1531,7 +1541,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       // Telegram, which sends no request ID, delivers the reply there.
       if (draft.requestId) await expectResult(tx, conv.id, id);
-      if (!resume && !continued) meta.reply = id;
+      if (!resume && !continued) {
+        meta.reply = id;
+        if (job) meta.job = { reply: id, check: job.check, limitMs: job.limitMs, ...(job.trusted && { yoloScope: projectScope(meta) }) };
+        else delete meta.job;
+      } else if (activeJob(meta)) {
+        // It works again, for as long as at first.
+        delete meta.job!.result;
+        delete meta.job!.notices;
+      }
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-7), id];
@@ -1556,7 +1574,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // A custom tool can reuse a built-in name after the extension is disabled.
       if (!routinesEnabled) revealControls(agent, routines.controls);
       if (!delegationEnabled) revealControls(agent, workerControls);
-      const access = grants(false, boundWorkspace(execution), execution.location, { provider: model.provider, offline: meta.offline });
+      const access = grants(false, boundWorkspace(execution), execution.location, { provider: model.provider, offline: meta.offline, job: !!activeJob(meta) });
       if (questionsEnabled && meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
       await configure(tx, conv.id, access);
       delete meta.delegationWait;
@@ -1608,6 +1626,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const sends = new Map<string, Promise<{ id: string; requestId: string; messageId?: string }>>();
   async function dispatch(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions, reply?: ReturnType<typeof questionReply>) {
     const { attachments = [], prepare, timezone, workspaceRevision, steerId, followUp } = options;
+    const job = options.job && jobFrom(options.job);
     validateRequestId(requestId);
     const zone = timezone === undefined ? undefined : validateTimezone(timezone.trim());
     const attachmentIds = attachments.filter(item => typeof item === 'string');
@@ -1622,6 +1641,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (requestId.startsWith('resume:')) throw new RuntimeError(400, 'Request IDs that start with resume: belong to resumed responses.');
     if (followUp && !steerId) throw new RuntimeError(400, 'Supply steerId for a follow-up.');
     if (steerId !== undefined && attachments.length) throw new RuntimeError(400, 'Steering accepts text only.');
+    if (steerId !== undefined && job) throw new RuntimeError(400, 'Hand over a job after this response has ended.');
     // The first send uses one UUID in two independent receipt scopes. Require explicit
     // settings so a creation retry cannot inherit a later model or permission change.
     if (typeof target !== 'string' && (!target.model || target.thinkingLevel === undefined || target.yolo === undefined)) {
@@ -1669,7 +1689,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           return { id, fresh: true };
         }
 
-        const { model, meta, agent, live, place } = await admission(tx, conv, { expectedModel, offline });
+        const { model, meta, agent, live, place } = await admission(tx, conv, { expectedModel, offline, job: !!(job || (reply && activeJob(await tx.doc(Chat, conv.id)))) });
+        if (job && !(projectScope(meta) && workspaceToolGranted('bash'))) throw new RuntimeError(400, 'Choose a project for this chat first. A job needs one to run its check.');
         checkWorkspaceRevision(meta, typeof target === 'string' ? workspaceRevision : 0);
         if (typeof target !== 'string') {
           // A lost create reply may resolve to a chat another tab has already changed.
@@ -1708,7 +1729,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         // must not change the timezone of another request or create a duplicate message.
         if (zone) meta.timezone = zone;
         const prompt = response ? (meta.interactive && meta.interactive.titlePrompt) || meta.title : text;
-        const id = await place({ content, entry, requestId }, undefined, options.allowQuestions);
+        const id = await place({ content, entry, requestId }, undefined, options.allowQuestions, job);
         send.onAnswer = titles.forInput(conv, model, meta, prompt);
         return { id, fresh: true, deadline: meta.deadline };
       }, withContextValue(sending, send, context));
@@ -1747,7 +1768,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const result = await conv.commit(async tx => {
         const prior = await tx.submissionByRequest(conv.id, requestId);
         if (prior) return { id: prior.id, fresh: false };
-        const { meta, live, place } = await admission(tx, conv, options);
+        const { meta, live, place } = await admission(tx, conv, { ...options, job: !!activeJob(await tx.doc(Chat, conv.id)) });
         const attempt = await lastAttempt(tx, conv.id, meta, live);
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');

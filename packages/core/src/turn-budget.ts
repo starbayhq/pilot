@@ -14,6 +14,7 @@ import { AttachmentMessage, ResumeMessage, RoutineMessage, approvalDenied, isEmp
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
+import { activeJob, continueJob, jobSection } from './jobs.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
 import { routineTime, withRequestTime } from './request-time.ts';
@@ -280,6 +281,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if (tools.includes('publish_file')) description += ' Attach requested project files with publish_file. Include new files in Git patches.';
         return description;
       }),
+      jobSection,
       section('pilot_web_access', async ({ read, conversationId }, ctx) => {
         if ((await read.snapshot(Chat, conversationId, ctx))?.offline) return 'The user turned web access off in this chat. You have no web search or page reading, and no connected services apart from any among your tools. Do not reach the internet in another way, such as with a shell command, unless the user asks for that. If the work needs something from the web, say what is missing.';
       })
@@ -318,6 +320,9 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const { run } = await tx.doc(LiveDoc, id);
           const { maxTurns, model, thinkingLevel } = await tx.doc(AgentDoc, id);
           beginFollowUp?.(chat, run);
+          // A message that arrived with the answer keeps the work going.
+          const job = activeJob(chat);
+          if (job) delete job.result;
           if (run?.turns === 0) delete chat.closeoutRun;
           // The same command again can wait for something or work through a list. Only the usual limit ends that.
           const stuck = chat.closeoutRun || (rounds >= 10 && !shell);
@@ -407,10 +412,15 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       // Nobody may be there to ask again. Pi drops this request when the user has queued a message of their own.
       async onYield(reply, api, ctx) {
         const notice = unfinishedNotice(reply);
-        const chat = notice && await api.snapshot(Chat, api.conversationId, ctx);
-        if (!chat || chat.closeoutRun === api.taskId) return;
+        const chat = await api.snapshot(Chat, api.conversationId, ctx);
+        const job = activeJob(chat);
+        const last = chat?.closeoutRun === api.taskId;
+        if (!job && (!notice || last)) return;
         const first = (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.first;
         if (first === undefined) return;
+        const open = job && await continueJob(harness(), api, first, last, ctx);
+        if (open) return { kind: 'continue', continue: [open] };
+        if (!notice || last) return;
         // The saved request itself shows that this run has had one, so a crash cannot leave a record without the request.
         for (let cursor: Cursor | undefined; ;) {
           const page = await api.entries({ minEntryId: first }, transcriptPageSize, cursor, ctx);

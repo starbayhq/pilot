@@ -1,4 +1,4 @@
-import { attachmentBatchLimit, attachmentCount, formatMessageText, messageLimit, uploadLimit, type AttachmentInfo, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
+import { attachmentBatchLimit, attachmentCount, formatMessageText, messageLimit, uploadLimit, type AttachmentInfo, type ConversationSummary, type JobInput } from '@starbayhq/pilot-core/contracts';
 import { request } from './api';
 
 export type DraftAttachment =
@@ -16,6 +16,8 @@ export type RoutineAttempt = { id: string; digest: string; expectedModel?: strin
 export type Draft = {
   text: string; attachments: DraftAttachment[];
   settings?: DraftSettings;
+  /** The message hands over a job. */
+  job?: JobInput;
   /** Only an explicit false lets an empty new chat follow a changed default. Older drafts saved neither flag. */
   workspaceChosen?: boolean;
   modelChosen?: boolean;

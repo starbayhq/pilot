@@ -296,6 +296,7 @@
     { label: 'Focus message box', available: !chatArchived && !busy, run: () => composer?.focus() },
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
+    { label: 'Hand over a job', command: '/job', available: !chatArchived && !busy && !!activeModel, run: () => composer?.handOver() },
     { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => { void showPanel('/changes'); } },
     { label: 'Show files', command: '/files', run: () => { void showPanel('/files'); } },
     { label: 'Show tasks', command: '/tasks', available: !!selected, run: () => { void showPanel('/tasks'); } },
@@ -843,7 +844,8 @@
         </ConversationThread>
       {/key}
       <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram} {mcpEnabled}
-        scrollToLatest={() => thread?.scrollToLatest()} openPlan={() => showPanel('/tasks')} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
+        scrollToLatest={() => thread?.scrollToLatest()} openPlan={() => showPanel('/tasks')}
+        openChanges={changesUrl ? () => { changesView = 'reply'; void showPanel('/changes'); } : undefined} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
       </Composer>
     </main>

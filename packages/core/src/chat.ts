@@ -108,6 +108,8 @@ export type Metadata = WorkspacePin & {
   reply?: SubmissionId;
   /** The latest plan. An unfinished one stays for the reply that resumes the work. */
   plan?: ChatPlan;
+  /** What the owner handed over with the message `reply`, and how it ended. `notices` counts how often Pilot sent the model back to work. */
+  job?: { reply: SubmissionId; check: string; limitMs: number; yoloScope?: string; notices?: number; result?: 'passed' | 'open' };
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since, or its workspace was switched off. */
   steers?: Steer[];
 };
