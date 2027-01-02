@@ -26,6 +26,7 @@ const saved = compile(map(obj({
 export type SavedAddon = { version: string; source: string; commit?: string; off?: boolean };
 export type AddonParts = { server: boolean; web: boolean; skills: string[] };
 export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; files: Map<string, Buffer> };
+export type FoundAddon = AddonFiles & { source: string; commit?: string };
 
 export const addonRoot = (dataDir: string) => join(dataDir, 'addons');
 export const addonState = (dataDir: string) => join(addonRoot(dataDir), 'addons.json');
@@ -88,17 +89,20 @@ export function checkAddon(unsorted: ReadonlyMap<string, Buffer>): AddonFiles {
 export const readAddonFolder = async (root: string) => checkAddon(await readFiles(root));
 
 /** One that comes with Pilot and goes by its ID. */
-export async function readOwnAddon(id: string): Promise<AddonFiles & { source: string } | undefined> {
-  const folder = fileURLToPath(new URL('../../../addons/' + id, import.meta.url));
+export async function readOwnAddon(id: string): Promise<FoundAddon | undefined> {
+  const folder = join(ownRoot, id);
   if (new RegExp(idPattern).test(id) && await isFolder(folder)) return { ...await readAddonFolder(folder), source: 'Pilot' };
 }
+export const readOwnAddons = async () => (await Promise.all((await readdir(ownRoot)).map(readOwnAddon))).filter(addon => !!addon);
+
+const ownRoot = fileURLToPath(new URL('../../../addons', import.meta.url));
 
 const isFolder = async (path: string) => (await lstat(path).catch(() => undefined))?.isDirectory();
 /** Anything that Git reads as an address, and not as a folder on this machine. */
 const isAddress = (source: string) => /^(?:https?|ssh|git|file):\/\//i.test(source) || /^[\w.-]+@[\w.-]+:/.test(source);
 
 /** Hold the files of a source in memory. Keeps access tokens in an address out of what Pilot saves. */
-export async function fetchAddon(source: string, cwd: string): Promise<AddonFiles & { source: string; commit?: string }> {
+export async function fetchAddon(source: string, cwd: string, signal?: AbortSignal): Promise<FoundAddon> {
   if (!isAddress(source)) {
     const folder = resolve(cwd, source);
     if (await isFolder(folder)) return { ...await readAddonFolder(folder), source: folder };
@@ -109,6 +113,7 @@ export async function fetchAddon(source: string, cwd: string): Promise<AddonFile
   const [address, ref] = source.split(/#(.*)/s, 2);
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));
   const git = async (...args: string[]) => (await promisify(execFile)('git', args, {
+    signal, timeout: 120_000,
     // Transports such as ext:: run a command from the address.
     env: { ...process.env, GIT_ALLOW_PROTOCOL: 'https:http:ssh:git:file', GIT_TERMINAL_PROMPT: '0' }
   })).stdout.trim();
@@ -117,14 +122,23 @@ export async function fetchAddon(source: string, cwd: string): Promise<AddonFile
     await git('clone', '--quiet', '--depth', '1', ...ref ? ['--branch', ref] : [], '--', address, checkout);
   } catch (error) {
     const { code, stderr = '' } = error as { code?: unknown; stderr?: string };
+    signal?.throwIfAborted();
     throw new Error(code === 'ENOENT' ? 'Install Git to add an add-on from an address.' : `Git could not get the add-on. ${stderr.trim()}`);
   }
   const shown = /^\w+:\/\//.test(address) ? Object.assign(new URL(address), { username: '', password: '', search: '' }).href : address;
   return { ...await readAddonFolder(checkout), source: shown + (ref ? '#' + ref : ''), commit: await git('-C', checkout, 'rev-parse', 'HEAD') };
 }
 
+// A chat and Settings can change add-ons at the same moment, and each change writes the whole list.
+let line: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>) {
+  const result = line.then(change);
+  line = result.catch(() => {});
+  return result;
+}
+
 /** Save the files as a new version, then make it the active one. A crash in between leaves the previous one active. */
-export async function installAddon(dataDir: string, addon: AddonFiles & { source: string; commit?: string }) {
+export const installAddon = (dataDir: string, addon: FoundAddon) => inTurn(async () => {
   const { id, version, source, commit, files } = addon;
   const state = await readAddons(dataDir);
   const folder = join(addonRoot(dataDir), id), target = addonDir(dataDir, id, version);
@@ -142,13 +156,13 @@ export async function installAddon(dataDir: string, addon: AddonFiles & { source
   await replacePrivateFile(addonState(dataDir), JSON.stringify({ ...state, [id]: { version, source, ...commit && { commit } } }, null, 2) + '\n');
   // A running Pilot can still be reading the version before this one.
   for (const name of await readdir(folder)) if (name !== version && name !== before) await rm(join(folder, name), { recursive: true, force: true });
-}
+});
 
 /** Turn an add-on on or off, or remove it with undefined. */
-export async function changeAddon(dataDir: string, id: string, on: boolean | undefined) {
+export const changeAddon = (dataDir: string, id: string, on: boolean | undefined) => inTurn(async () => {
   const { [id]: addon, ...others } = await readAddons(dataDir);
   if (!addon) throw new Error(`There is no add-on ${id}.`);
   const { off, ...rest } = addon;
   await replacePrivateFile(addonState(dataDir), JSON.stringify(on === undefined ? others : { ...others, [id]: { ...rest, ...!on && { off: true } } }, null, 2) + '\n');
   if (on === undefined) await rm(join(addonRoot(dataDir), id), { recursive: true, force: true });
-}
+});

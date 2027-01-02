@@ -12,11 +12,12 @@ import { grokLogin, mountGrokLogin } from './grok-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
+import { mountAddons } from './addon-routes.ts';
 import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
 import { logbookPath, savedPath } from './logbook.ts';
-import { logbookExtensionName } from './extension-names.ts';
+import { addonsExtensionName, logbookExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import { mountTelegram, type Telegram } from './telegram-connection.ts';
@@ -283,7 +284,8 @@ export function createApp(options: {
     if (mcp && !mcp.logbook && !options.extensionRoutes?.has(logbookExtensionName)) enabled.delete(logbookExtensionName);
     return c.json([...enabled]);
   });
-  api.get('/addons', async c => c.json(await options.addons?.list() ?? []));
+  if (options.addons && enabledExtensions.includes(addonsExtensionName)) mountAddons(api, options.addons, options.dataDir, session, confirm);
+  else api.get('/addons', async c => c.json(await options.addons?.list() ?? []));
   api.get('/addons/:id/:version/:path{.+}', c => {
     const file = options.addons?.file(c.req.param('id'), c.req.param('version'), c.req.param('path'));
     if (!file) return c.json({ error: 'This add-on is off or has changed. Reload the page.' }, 404);

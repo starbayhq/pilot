@@ -8,6 +8,7 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { approvalOrIdle, settled, waitForChat } from '../../../tests/faux.ts';
 import { readAddons } from '../src/addon-files.ts';
 import { createAddonTools } from '../src/addon-tools.ts';
+import { openAddons, type Addons } from '../src/addons.ts';
 import { createApp } from '../src/app.ts';
 import { loadMcpExtensions, type McpServers } from '../src/mcp.ts';
 import { loadConfig } from '../src/config.ts';
@@ -38,11 +39,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-type Services = { telegram?: Telegram; mcp?: McpServers; workspace?: PilotRuntime };
-async function setup({ telegram, mcp, workspace }: Services = {}) {
+type Services = { telegram?: Telegram; mcp?: McpServers; workspace?: PilotRuntime; addons?: Addons };
+async function setup({ telegram, mcp, workspace, addons }: Services = {}) {
   runtime = workspace ?? await createRuntime({ dataDir: dir });
   store = await openPasskeyStore(dir, origin);
-  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp });
+  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp, addons, enabledExtensions: ['pilot.add-ons'] });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
   const post = (path: string, data: unknown, cookie = '', from = origin, method = 'POST') => app.request(origin + '/api/v1' + path, {
     method, body: JSON.stringify(data),
@@ -253,6 +254,24 @@ it('adds code from a chat only with a fresh passkey, but takes a no without one'
   expect(await decide(true, confirmed, second)).toBe(200);
   await settled(workspace, id);
   expect(Object.keys(await readAddons(dir))).toEqual(['greeter']);
+});
+
+it('runs the code of an add-on only after a fresh passkey, but turns one off without it', async () => {
+  const addons = await openAddons(dir, new Map());
+  try {
+    const { post, session, confirm } = await signedIn({ addons });
+    const { version } = await (await post('/addons/find', { source: 'goal' }, session)).json();
+    const add = async (cookies: string) => (await post('/addons', { id: 'goal', version }, cookies)).status;
+    const turn = async (on: boolean, cookies = session) => (await post('/addons/goal', { on }, cookies, origin, 'PATCH')).status;
+    expect(await add(session)).toBe(403);
+    expect(await add(await confirm('mcp'))).toBe(403);
+    expect(await readAddons(dir)).toEqual({});
+    const confirmed = await confirm('addons');
+    expect(await add(confirmed)).toBe(201);
+    expect(await turn(false)).toBe(200);
+    expect(await turn(true, confirmed)).toBe(403);
+    expect(await turn(true, await confirm('addons'))).toBe(200);
+  } finally { addons.close(); }
 });
 
 it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {

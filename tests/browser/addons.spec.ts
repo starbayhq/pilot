@@ -174,3 +174,49 @@ test('says what an add-on from a chat can do and shows each of its files', async
     expect(await add.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 });
+
+test('adds the add-on that comes with Pilot in Settings, turns it off and removes it, without a reload', async ({ page }) => {
+  await withBrowserHost({ withAddons: true }, async host => {
+    await openWorkspace(page, host);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('/settings');
+    await message.press('Enter');
+    await page.getByRole('tab', { name: 'Extensions' }).click();
+    const addons = page.getByRole('region', { name: 'Add-ons' });
+    await addons.getByRole('button', { name: 'Add Goal' }).click();
+    await expect(addons.getByRole('heading', { name: 'Add Goal?' })).toBeFocused();
+    await expect(addons).toContainText('server.mjs runs inside Pilot and can use everything that Pilot can.');
+    await expect(addons).toContainText('Nothing limits what an add-on can do.');
+    await addons.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(addons.getByRole('status')).toHaveText('Added Goal. Chats can use it from their next message.');
+    await addons.getByRole('button', { name: 'Update Goal' }).click();
+    await expect(addons.getByRole('status')).toHaveText('You have the current version of Goal.');
+    await addons.getByLabel('Add from a Git address').fill('/home/me/addon');
+    await addons.getByRole('button', { name: 'Look at it' }).click();
+    await expect(addons.getByRole('alert')).toContainText('Enter the web address of a Git repository');
+    await expect(addons.getByLabel('Add from a Git address')).toHaveValue('/home/me/addon');
+
+    const offered = page.getByText('Keep going until a goal is met');
+    async function look(shown: boolean) {
+      await page.keyboard.press('Escape');
+      // The browser reports a closed dialog in its next frame. Until then Settings still counts as open.
+      await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
+      await message.fill('/goal');
+      await expect(offered).toHaveCount(shown ? 1 : 0);
+      await message.fill('/settings');
+      await message.press('Enter');
+      await page.getByRole('tab', { name: 'Extensions' }).click();
+    }
+    await look(true);
+    await addons.getByRole('button', { name: 'Turn off Goal' }).click();
+    await expect(addons.getByRole('button', { name: 'Turn on Goal' })).toBeVisible();
+    await look(false);
+    await addons.getByRole('button', { name: 'Turn on Goal' }).click();
+    await expect(addons.getByRole('button', { name: 'Turn off Goal' })).toBeVisible();
+    await look(true);
+    page.once('dialog', dialog => dialog.accept());
+    await addons.getByRole('button', { name: 'Remove Goal' }).click();
+    await expect(addons.getByRole('button', { name: 'Add Goal' })).toBeVisible();
+    await look(false);
+  });
+});

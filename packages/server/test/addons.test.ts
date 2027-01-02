@@ -7,13 +7,13 @@ import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { createRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { approvalOrIdle, settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
 import { addonDir, addonState, fetchAddon, installAddon } from '../src/addon-files.ts';
 import { runAddonCommand } from '../src/addon-command.ts';
 import { createAddonTools } from '../src/addon-tools.ts';
-import { openAddons } from '../src/addons.ts';
+import { openAddons, type Addons } from '../src/addons.ts';
 import { createApp } from '../src/app.ts';
 import type { ExtensionFetch } from '../src/extensions.ts';
 import { openSkills } from '../src/skills.ts';
@@ -219,16 +219,69 @@ it('adds a tagged version from Git', async () => {
   await expect(fetchAddon('file://' + dir + '#v9', root)).rejects.toThrow('Git could not get the add-on.');
 });
 
+/** Requests to the server as the signed-in owner. */
+async function signedIn({ runtime, addons }: { runtime: PilotRuntime; addons: Addons }, dataDir: string, enabledExtensions = ['pilot.add-ons']) {
+  const origin = 'http://127.0.0.1:1969', token = 'a'.repeat(64);
+  const app = createApp({ runtime, dataDir, token, origin, addons, enabledExtensions });
+  const request = (path: string, method: string, data: unknown, Cookie: string) => app.request(origin + '/api/v1/' + path, { method,
+    headers: { Origin: origin, Cookie, ...data !== undefined && { 'Content-Type': 'application/json' } }, body: data === undefined ? undefined : JSON.stringify(data) });
+  const cookie = (await request('session', 'POST', { token }, '')).headers.get('Set-Cookie')!.split(';')[0];
+  return (path: string, method = 'GET', data?: unknown, from = cookie) => request(path, method, data, from);
+}
+
+it('adds, updates, turns off and removes an add-on in Settings, and shows it before anything runs', async () => {
+  const { write, command, start, data, root } = await host();
+  const mine = await write('mine', { 'server.mjs': echo('one'), 'skills/greet/SKILL.md': 'How to greet' });
+  await command('add', 'mine');
+  const pilot = await start();
+  const send = await signedIn(pilot, data);
+  const list = async (answer: Response | Promise<Response>) => (await (await answer).json() as { id: string; on: boolean; available?: true }[]).map(({ id, on, available }) => `${id} ${available ? 'available' : on ? 'on' : 'off'}`);
+  expect(await list(send('addons'))).toEqual(['mine on', 'goal available']);
+
+  const goal = await (await send('addons/find', 'POST', { source: ' goal ' })).json();
+  expect(goal).toMatchObject({ id: 'goal', name: 'Goal', source: 'Pilot', files: 3, parts: { server: true, web: true, skills: [] } });
+  expect(goal).not.toHaveProperty('replaces');
+  expect(Object.keys(JSON.parse(await readFile(addonState(data), 'utf8')))).toEqual(['mine']);
+  const added = await send('addons', 'POST', { id: 'goal', version: goal.version });
+  expect(added.status).toBe(201);
+  expect(await list(added)).toEqual(['mine on', 'goal on']);
+  expect((await pilot.ask()).tools).toContain('goal__start');
+
+  expect(await (await send('addons/find', 'POST', { update: 'mine' })).json()).toMatchObject({ replaces: mine, same: true });
+  await write('mine', { 'server.mjs': echo('two') });
+  const next = await (await send('addons/find', 'POST', { update: 'mine' })).json();
+  expect(next).toMatchObject({ source: mine, replaces: mine });
+  expect(next).not.toHaveProperty('same');
+  // Another tab looked at Goal in between, so this tab has to look again.
+  await send('addons/find', 'POST', { source: 'goal' });
+  expect((await send('addons', 'POST', { id: 'mine', version: next.version })).status).toBe(409);
+  await send('addons/find', 'POST', { update: 'mine' });
+  expect((await send('addons', 'POST', { id: 'mine', version: next.version })).status).toBe(201);
+
+  expect(await list(send('addons/goal', 'PATCH', { on: false }))).toEqual(['mine on', 'goal off']);
+  expect((await pilot.ask()).tools).not.toContain('goal__start');
+  expect(await list(send('addons/mine', 'DELETE'))).toEqual(['goal off']);
+
+  const problem = async (path: string, method: string, body?: unknown) => { const answer = await send(path, method, body); return [answer.status, (await answer.json()).error]; };
+  // Only the command reads a folder, or an address that could use the owner's SSH key.
+  for (const source of [mine, '../mine', root, 'git@github.com:example/addon.git', 'file://' + mine, 'ext::sh -c id']) {
+    expect(await problem('addons/find', 'POST', { source })).toEqual([400, expect.stringContaining('starting with https://')]);
+  }
+  expect(await problem('addons/find', 'POST', { update: 'gone' })).toEqual([404, 'There is no such add-on.']);
+  expect(await problem('addons/gone', 'PATCH', { on: true })).toEqual([400, 'There is no add-on gone.']);
+  // Without the feature, Settings lists the add-ons and changes nothing.
+  const reader = await signedIn(pilot, data, []);
+  expect(await list(reader('addons'))).toEqual(['goal off']);
+  expect((await reader('addons/find', 'POST', { source: 'goal' })).status).toBe(404);
+  expect((await reader('addons/goal', 'DELETE')).status).toBe(404);
+});
+
 it('serves the page part only to the signed-in owner, and only while the add-on is on', async () => {
   const { write, command, start, data } = await host();
   await write('page', { 'web.js': 'export default {};', 'icon.svg': '<svg/>', 'server.mjs': 'export default { sections: [{ key: "a", render: () => "a" }] };', 'notes.txt': 'x' });
   await command('add', 'page');
   const pilot = await start();
-  const origin = 'http://127.0.0.1:1969', token = 'a'.repeat(64);
-  const app = createApp({ runtime: pilot.runtime, dataDir: data, token, origin, addons: pilot.addons });
-  const session = await app.request(origin + '/api/v1/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
-  const Cookie = session.headers.get('Set-Cookie')!.split(';')[0];
-  const get = (path: string, headers: Record<string, string> = { Cookie }) => app.request(origin + '/api/v1/' + path, { headers });
+  const get = await signedIn(pilot, data, []);
   const [{ id, version, web }] = await (await get('addons')).json();
   expect({ id, web }).toEqual({ id: 'page', web: true });
   const address = `addons/page/${version}/`;
@@ -236,7 +289,7 @@ it('serves the page part only to the signed-in owner, and only while the add-on 
   expect([script.status, script.headers.get('Content-Type'), await script.text()]).toEqual([200, 'text/javascript; charset=utf-8', 'export default {};']);
   expect(script.headers.get('Cache-Control')).toContain('immutable');
   expect((await get(address + 'icon.svg')).headers.get('Content-Type')).toBe('image/svg+xml');
-  expect((await get(address + 'web.js', {})).status).toBe(401);
+  expect((await get(address + 'web.js', 'GET', undefined, '')).status).toBe(401);
   for (const path of ['server.mjs', 'notes.txt', '../../addons.json', '%2e%2e/%2e%2e/addons.json']) expect((await get(address + path)).status).toBe(404);
   expect((await get('addons/page/0000000000000000/web.js')).status).toBe(404);
   await command('off', 'page');

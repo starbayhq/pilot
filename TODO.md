@@ -12,7 +12,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **“Make me an add-on that…” in a chat.** Pilot writes the add-on, shows its code and asks before anything runs. When it fails to load, the model gets the error and corrects it. [Guide](docs/add-ons.md#ask-pilot-to-make-one)
 
-- [ ] **Add, update, turn off and remove from Settings.** Ask the owner the same question as the command does.
+- [x] **Add, update, turn off and remove from Settings.** It asks the same question as the command. [Guide](docs/add-ons.md#add-one)
 
 - [ ] **Share an add-on that a chat made.** Save it as a folder that is ready for Git.
 

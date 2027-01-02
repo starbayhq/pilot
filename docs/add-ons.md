@@ -10,7 +10,7 @@ Pilot comes with an add-on that isn’t switched on, [Goal](../addons/goal/serve
 pnpm addon add goal
 ```
 
-The command shows the files and asks before it adds them. Reload the page, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
+The command shows the files and asks before it adds them. **Settings → Extensions** does the same with a click, and takes the web address of a Git repository. Reload the page after the command, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 
 | Command | What it does |
 | --- | --- |
@@ -19,7 +19,7 @@ The command shows the files and asks before it adds them. Reload the page, type 
 | `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
 | `pnpm addon remove <id>` | Removes one. What it saved stays. |
 
-Chats get a change with their next message, and the page after a reload. **Settings → Extensions** lists your add-ons and says why one could not load. If an update fails to load, the previous version runs until Pilot restarts.
+Chats get a change with their next message. The page shows a change from Settings at once, and one from the command after a reload. **Settings → Extensions** also updates, turns off and removes add-ons, and says why one could not load. Where you sign in with a passkey, Pilot asks for it before it runs new code. If an update fails to load, the previous version runs until Pilot restarts.
 
 **Only add code that you have read or whose author you trust.** An add-on can do everything that Pilot can. Its `server.mjs` can read your chats, keys and files, and its `web.js` acts as you. Pilot keeps its own copy of the files, so a later change at the source reaches you only when you add it again.
 
@@ -29,7 +29,7 @@ Say what you want in any chat, for example “Make me an add-on that shows today
 
 The model can’t see what happens in the page. If a button or a panel looks wrong, tell it what you see.
 
-To turn this off, put `"pilot.add-ons"` in [`extensions.disabled`](server.md#configuration). Add-ons that you have keep working.
+To allow changes only with the command, put `"pilot.add-ons"` in [`extensions.disabled`](server.md#configuration). Add-ons that you have keep working.
 
 ## Make one
 

@@ -199,7 +199,7 @@
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Extensions'}
           {#if visited.Extensions}
-            {#await import('./Addons.svelte') then { default: Addons }}<Addons/>
+            {#await import('./Addons.svelte') then { default: Addons }}<Addons {extensions} {passkeyMode}/>
             {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
           {/if}
           <section class="extensions" aria-labelledby="extensions-title">

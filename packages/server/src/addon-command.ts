@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type AddonFiles } from './addon-files.ts';
+import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type FoundAddon } from './addon-files.ts';
 
 // The installer's `pilot` command runs without pnpm.
 const usage = `Usage: ${process.env.npm_lifecycle_event ? 'pnpm' : 'pilot'} addon <command>
@@ -16,7 +16,7 @@ Add --yes to skip the question.`;
 const size = (bytes: number) => bytes < 1024 ? bytes + ' bytes' : Math.round(bytes / 1024) + ' KB';
 
 /** What the owner decides on. Nothing in the add-on has run yet, so this can only name its files. */
-export function describeAddon({ id, name, description, parts, files, source, commit }: AddonFiles & { source: string; commit?: string }) {
+export function describeAddon({ id, name, description, parts, files, source, commit }: FoundAddon) {
   const part = (path: string, what: string) => `  ${path.padEnd(12)}${what} (${size(files.get(path)!.length)})`;
   return [
     `${name} (${id})`, description, '', `From ${source}${commit ? ', commit ' + commit : ''}`, `${files.size} ${files.size === 1 ? 'file' : 'files'}:`,
