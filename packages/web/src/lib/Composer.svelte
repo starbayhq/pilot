@@ -10,6 +10,7 @@
   import { slashCommands, slashPrefix, type Action } from './commands';
   import { fileFinder } from './mentions';
   import { describeJob, newJob, rememberJob } from './jobs';
+  import { findSecret } from './secrets';
   import { describeChatStatus, describePlan, describeRunError, describeStoppedResponse } from './status-text';
   import { workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
@@ -168,6 +169,9 @@
       if (check !== runtime.queueCheck || !canSend) return;
       if (check.matches && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
     }
+    const secret = findSecret(formatMessageText(prompt, attachments));
+    if (secret && !window.confirm(`Send this key?\n\nYour message seems to contain a key or password: ${secret} The model’s provider would get it, and it would stay in this chat. ` +
+      'To connect a model, save its key in Settings → Providers instead.')) return;
     if (draft.job && projectKey !== undefined) rememberJob(projectKey, draft.job, draft.copy);
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });

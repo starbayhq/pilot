@@ -124,7 +124,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Attach any text file, and turn a very long paste into one.** The model gets the start and end of a long text, and searches the rest.
 
-- [ ] **Notice a pasted API key.** Offer to save it in Settings instead of sending it to the model.
+- [x] **Notice a pasted API key.** Pilot asks before it sends one, and points to Settings.
 
 ## Waiting on upstream
 

@@ -148,6 +148,8 @@ The model gets a photo without the details that phones and cameras save in it, s
 
 Each message allows four images, PDFs or long texts, up to 10 MiB per file and 20 MiB combined. Images can have up to 32 megapixels. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text if it fits in the message with what you wrote, up to 32,768 characters. A longer text, such as a log, goes along as a file. The model gets its start and end, and can search and read the rest. Pasting more than 32,768 characters attaches them as **Pasted text.txt**. Pilot leaves the color codes of a terminal out of text files.
 
+If a message or a text file in it seems to contain an API key, a token or a private key, Pilot asks before it sends it. Keys for models belong in **Settings → Providers**, where no model sees them. Pilot only knows common formats, so still check what you paste.
+
 ## Appearance and notes
 
 [Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to switch between 11 palettes, select **Light** for Starship Day, or use **System** to follow your device. With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
