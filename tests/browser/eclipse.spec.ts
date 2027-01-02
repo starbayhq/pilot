@@ -1,13 +1,6 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Route } from '@playwright/test';
 import { holdSnapshot, openSnapshot, openWorkspace, refreshSnapshot, send } from './actions.ts';
 import { test } from './harness.ts';
-
-// Quote and Save note see a selection only after Pilot knows which extensions the host has. A reply can arrive before that.
-async function loadExtensions(page: Page, open: () => Promise<unknown>) {
-  const listed = page.waitForResponse('**/api/v1/extensions');
-  await open();
-  await (await listed).finished();
-}
 
 test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
   await openWorkspace(page, harness);
@@ -237,11 +230,15 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
   await editor.fill('Ada Lovelace');
   await editor.press('Enter');
   await expect(name).toHaveText('Ada Lovelace');
-  await loadExtensions(page, () => page.reload());
+  // The reply can be on screen before Pilot knows which extensions the host has.
+  const selected = Promise.withResolvers<void>();
+  await page.route('**/api/v1/extensions', async route => { await selected.promise; await route.continue(); });
+  await page.reload();
   await expect(name).toHaveText('Ada Lovelace');
   // It has a line of its own beside the logo, also where the logo alone stands for Pilot.
   expect((await name.boundingBox())!.width).toBeGreaterThan(40);
   await page.locator('.transcript-flow').evaluate(node => getSelection()!.selectAllChildren(node));
+  selected.resolve();
   await page.getByRole('button', { name: 'Quote', exact: true }).click();
   await expect(message).toHaveValue(/\*\*You:\*\*[^]*\*\*Ada Lovelace:\*\*/);
   await expect(speaker).toHaveCSS('font-family', /DM Sans/);
@@ -380,7 +377,7 @@ test('Notes preview wraps long code by default and remembers the choice without 
 
 test('quotes selected Markdown above the draft without sending or dropping attachments', async ({ page, harness, message }) => {
   await page.setViewportSize({ width: 320, height: 680 });
-  await loadExtensions(page, () => openWorkspace(page, harness));
+  await openWorkspace(page, harness);
   await send(page, 'Use *this section*\n\nRun `pnpm build`.');
   const reply = page.locator('.transcript [data-message-id] .markdown');
   await expect(reply.locator('code')).toHaveText('pnpm build');
@@ -410,7 +407,7 @@ test('quotes selected Markdown above the draft without sending or dropping attac
 });
 
 test('restores Quote on return to a selection and discards the previous quote immediately', async ({ page, harness, message }) => {
-  await loadExtensions(page, () => openWorkspace(page, harness));
+  await openWorkspace(page, harness);
   await send(page, Array.from({ length: 60 }, (_, i) => 'Paragraph ' + i).join('\n\n'));
   const paragraphs = page.locator('.transcript article .markdown p');
   await expect(paragraphs).toHaveCount(60);
@@ -436,7 +433,7 @@ test('restores Quote on return to a selection and discards the previous quote im
 });
 
 test('saves one note on retry after a lost response and scrolling the selection out of view', async ({ page, harness }) => {
-  await loadExtensions(page, () => openWorkspace(page, harness));
+  await openWorkspace(page, harness);
   await send(page, 'Example\n\n```text\nwide ' + 'x'.repeat(450) + '\n```');
   const endpoint = harness.url + '/api/v1/extensions/eclipse/notes';
   await page.route(endpoint, async route => {
@@ -458,7 +455,7 @@ test('saves one note on retry after a lost response and scrolling the selection 
 });
 
 test('saving a selection preserves tables, code and the link to the source message', async ({ page, harness, isMobile }) => {
-  await loadExtensions(page, () => openWorkspace(page, harness));
+  await openWorkspace(page, harness);
   const text = 'Remember this\n\n| Step | Command |\n| --- | --- |\n| Test | `pnpm test` |\n\n```bash\npnpm build  # Build the UI\n```';
   await send(page, text);
   const reply = page.locator('.transcript [data-message-id] .markdown');

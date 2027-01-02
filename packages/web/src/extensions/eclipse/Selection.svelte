@@ -71,6 +71,7 @@
     const events = new AbortController();
     const options = { signal:events.signal };
     document.addEventListener('selectionchange', selectionChanged, options);
+    selectionChanged(); // Text can be selected before Pilot has loaded this.
     window.addEventListener('resize', reposition, options);
     document.addEventListener('scroll', reposition, { ...options, capture:true, passive:true });
     return () => {
