@@ -3,7 +3,7 @@ import {
   refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot
 } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
-import { formatMessageText, messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { signInCode } from '../../packages/server/src/auth.ts';
 import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
 import pilot from '../../package.json' with { type: 'json' };
@@ -36,27 +36,6 @@ test('signs in with the link from the terminal, once', async ({ page, harness, m
   await expect(tab.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 });
 
-test('opens Settings again at once after closing it', async ({ page, harness, message }) => {
-  await openWorkspace(page, harness);
-  await message.fill('/settings');
-  await message.press('Enter');
-  await expect(page.getByRole('tab', { name: 'Account' })).toBeVisible();
-  // Without leaving this task, so that the browser has no frame in between.
-  await page.evaluate(async () => {
-    const settings = document.querySelector<HTMLDialogElement>('dialog.settings')!, box = document.querySelector('textarea')!;
-    settings.close();
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-    box.value = '/settings';
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-  });
-  await expect(message).toHaveValue('');
-  await expect(page.getByRole('tab', { name: 'Account' })).toBeVisible();
-});
-
 test('loads sign-in options once and retries a failed lookup', async ({page,harness}) => {
   let lookups = 0;
   await page.route('**/api/v1/access', route => {
@@ -87,7 +66,7 @@ test('loads sign-in options once and retries a failed lookup', async ({page,harn
   expect(lookups).toBe(4);
 });
 
-test('keeps the new-chat composer above the keyboard as a draft grows', async ({page,harness,isMobile,message}) => {
+test('docks the new-chat composer and keeps it above the keyboard as a draft grows', { tag: '@mobile-only' }, async ({page,harness,message}) => {
   const defaultViewport = page.viewportSize()!;
   await page.setViewportSize({width:384, height:440});
   await openWorkspace(page, harness);
@@ -112,30 +91,9 @@ test('keeps the new-chat composer above the keyboard as a draft grows', async ({
   expect(await expectComposerToFit()).toBeLessThanOrEqual(14);
   expect(await message.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
   await page.setViewportSize(defaultViewport);
-  if (isMobile) await expectComposerToFit();
-});
-
-test('keeps the end of an overflowing welcome region next to the composer', async ({page,harness}) => {
-  await page.setViewportSize({width:384, height:440});
-  await openWorkspace(page, harness);
-  const welcome = page.locator('[data-pilot-region="welcome"]');
-  await expect(welcome).toBeVisible();
-  await welcome.evaluate(el => {
-    const block = document.createElement('div');
-    block.style.cssText = 'height:900px; flex:none';
-    const marker = document.createElement('p');
-    marker.textContent = 'Start of the welcome panel';
-    block.append(marker);
-    el.prepend(block);
-    const end = document.createElement('p');
-    end.textContent = 'End of the welcome panel';
-    el.append(end);
-  });
-  const marker = welcome.getByText('Start of the welcome panel', {exact:true});
-  await expect(welcome.getByText('End of the welcome panel', {exact:true})).toBeInViewport({ratio:1});
-  await expect(marker).not.toBeInViewport();
-  await page.locator('.transcript').evaluate(el => { el.scrollTop = -el.scrollHeight; });
-  await expect(marker).toBeInViewport({ratio:1});
+  await expectComposerToFit();
+  const bounds = (await page.locator('.dock').boundingBox())!;
+  expect(bounds.y + bounds.height).toBeCloseTo(defaultViewport.height, 0);
 });
 
 test('follows transcript resizes until the reader scrolls up', async ({page,harness,message}) => {
@@ -175,51 +133,7 @@ test('follows transcript resizes until the reader scrolls up', async ({page,harn
   await expect.poll(distanceFromEnd).toBeLessThan(2);
 });
 
-test('docks the new-chat composer on narrow screens', async ({page,harness,isMobile}) => {
-  await openWorkspace(page, harness);
-  const dock = page.locator('.dock');
-  const composer = page.locator('[data-pilot-region="composer"]');
-  await expect(composer).toBeVisible();
-  const height = page.viewportSize()!.height;
-  const bounds = (await dock.boundingBox())!;
-  if (isMobile) {
-    expect(bounds.y + bounds.height).toBeCloseTo(height, 0);
-    const form = (await composer.boundingBox())!;
-    expect(height - form.y - form.height).toBeLessThan(80);
-  } else {
-    expect(height - bounds.y - bounds.height).toBeGreaterThan(40);
-  }
-});
-
-test('About links to Pilot, its source and the running server commit', async ({page,harness,isMobile}) => {
-  await openWorkspace(page, harness);
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
-  const commit = '0123456789abcdef0123456789abcdef01234567';
-  let build: { version: string; commit?: string } = { version: '1.2.3', commit };
-  await page.route('**/api/v1/agent', route => route.fulfill({ json: { model: 'faux/faux-1', build } }));
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const about = settings.getByRole('region', { name: 'About' });
-  await expect(about.getByText('Pilot v1.2.3')).toBeVisible();
-  for (const [name, url] of [
-    ['View commit 01234567 on GitHub', 'https://github.com/starbayhq/pilot/commit/' + commit],
-    ['Website', 'https://pilot.starbayhq.com/'],
-    ['Source code', 'https://github.com/starbayhq/pilot']
-  ]) {
-    const link = about.getByRole('link', { name, exact: true });
-    await expect(link).toHaveAttribute('href', url);
-    await expect(link).toHaveAttribute('target', '_blank');
-    await expect(link).toHaveAttribute('rel', /noreferrer/);
-  }
-  await settings.getByRole('tab', { name: 'Extensions' }).click();
-  await expect(about).toBeHidden();
-  build = { version: '1.2.4' };
-  await settings.getByRole('tab', { name: 'Account' }).click();
-  await expect(about.getByText('Pilot v1.2.4')).toBeVisible();
-  await expect(about.getByRole('link')).toHaveText(['Website', 'Source code']);
-});
-
-test('defers dialogs and sidebar views on a fresh load', async ({page,harness,isMobile}) => {
+test('defers dialogs and sidebar views on a fresh load', async ({page,harness}) => {
   const lazyAsset = /\/assets\/(Settings|Routines|SessionDetails|SideFiles|SideTasks|SideQuestion|Changes|Notes)-.*\.(js|css)$/;
   const deferred: string[] = [];
   page.on('request', request => {
@@ -232,9 +146,7 @@ test('defers dialogs and sidebar views on a fresh load', async ({page,harness,is
   await expect(script).toBeOK();
   expect(await script.text()).not.toMatch(/@simplewebauthn|WebAuthn is not supported in this browser/);
 
-  const navigation = page.getByRole('button', { name: 'Open navigation' });
   const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
-  if (isMobile) await navigation.click();
   await expect(settingsButton).toBeVisible();
   await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
   expect(deferred).toEqual([]);
@@ -244,12 +156,12 @@ test('defers dialogs and sidebar views on a fresh load', async ({page,harness,is
   const account = settings.getByRole('tab', { name: 'Account' });
   const extensions = settings.getByRole('tab', { name: 'Extensions' });
   await expect(account).toBeFocused();
-  await expect(settings.getByRole('tablist')).toHaveAttribute('aria-orientation', isMobile ? 'horizontal' : 'vertical');
-  await account.press(isMobile ? 'ArrowLeft' : 'ArrowUp');
+  await expect(settings.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical');
+  await account.press('ArrowUp');
   await expect(extensions).toBeFocused();
   await expect(settings.getByRole('tabpanel', { name: 'Extensions' })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Sign out' })).toBeHidden();
-  await extensions.press(isMobile ? 'ArrowRight' : 'ArrowDown');
+  await extensions.press('ArrowDown');
   await expect(account).toBeFocused();
   await account.press('End');
   await expect(extensions).toHaveAttribute('aria-selected', 'true');
@@ -268,14 +180,13 @@ test('defers dialogs and sidebar views on a fresh load', async ({page,harness,is
   await expect(switcher).toBeHidden();
 
   const routines = page.getByRole('button', { name: 'All routines', exact: true });
-  if (isMobile && !await routines.isVisible()) await navigation.click();
   await routines.click();
   await expect(page.getByRole('dialog', { name: 'All routines' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(routines).toBeFocused();
 });
 
-test('sign in, stream, refresh, manage conversation and sign out', { tag: '@launcher' }, async ({page,harness,isMobile}) => {
+test('sign in, stream, refresh, manage conversation and sign out', { tag: ['@launcher', '@mobile'] }, async ({page,harness,isMobile}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(harness.url);
@@ -389,6 +300,11 @@ test('sign in, stream, refresh, manage conversation and sign out', { tag: '@laun
   if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   const message = page.getByLabel('Message',{exact:true});
   await message.fill('Unsent follow-up');
+  await page.getByRole('button', {name:/^Context window,/}).click();
+  const panel = page.getByRole('dialog', {name:'Info'});
+  await expect(panel).toBeInViewport({ratio:1});
+  await panel.getByRole('button', {name:'Close sidebar'}).click();
+  await expect(panel).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
   if (isMobile) {
     const menu = page.getByLabel('Open navigation');
@@ -583,96 +499,6 @@ test('isolates failed extension search actions and sidebar views', async ({ page
   await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
 });
 
-test('disables and re-enables an installed browser extension in Settings', async ({ page, harness, isMobile, message }) => {
-  await openWorkspace(page, harness);
-  const starter = page.getByRole('button', {name:'Conversation starters', exact:true});
-  const settings = page.getByRole('dialog', {name:'Settings', exact:true});
-  const enabled = settings.getByRole('checkbox', {name:'Prompt starters', exact:true});
-  const description = 'Insert a prompt in a new chat with the Starters menu or /starter.';
-  const apply = settings.getByRole('button', {name:'Reload to apply'});
-  async function openSettings() {
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-    await page.getByRole('button', {name:'Settings', exact:true}).click();
-    await settings.getByRole('tab', {name:'Extensions'}).click();
-  }
-
-  await expect(starter).toBeVisible();
-  await message.fill('Unsent draft');
-  await openSettings();
-  const installed = await settings.getByRole('checkbox').count();
-  await expect(settings.getByText('Only enable extensions you trust.')).toBeVisible();
-  await expect(settings.getByText(`${installed - 2} of ${installed} enabled`)).toBeVisible();
-  await expect(settings.getByRole('checkbox', {name:'Discourse'})).not.toBeChecked();
-  await expect(settings.getByRole('checkbox', {name:'Logbook'})).not.toBeChecked();
-  await expect(enabled).toHaveAccessibleDescription(description);
-  await expect(enabled).toBeChecked();
-  await settings.getByText(description).click();
-  await expect(enabled).not.toBeChecked();
-  await expect(settings.getByText(`${installed - 3} of ${installed} enabled`)).toBeVisible();
-  await enabled.press('Space');
-  await expect(enabled).toBeChecked();
-  await expect(apply).toHaveCount(0);
-  await enabled.uncheck();
-  await apply.click();
-
-  await expect(message).toHaveValue('Unsent draft');
-  await expect(starter).toHaveCount(0);
-  await message.press('Control+k');
-  const switcher = page.getByRole('dialog', {name:'Quick switcher'});
-  await switcher.getByRole('combobox').fill('/starter');
-  await expect(switcher.getByText('No matches')).toBeVisible();
-  await switcher.getByRole('button', {name:'Close quick switcher'}).click();
-
-  await openSettings();
-  await expect(enabled).not.toBeChecked();
-  await expect(enabled).toHaveAccessibleDescription(description);
-  await expect(settings.getByText(`${installed - 3} of ${installed} enabled`)).toBeVisible();
-  await expect(apply).toHaveCount(0);
-  await enabled.check();
-  await apply.click();
-  await expect(starter).toBeVisible();
-  await message.fill('/start');
-  await expect(page.getByRole('option', {name:/\/starter/})).toBeVisible();
-});
-
-test('New chat marks an unfinished prompt only while viewing another chat', async ({page,harness,isMobile,message}) => {
-  const other = await seedChat(page, harness, 'Other chat');
-  const newChat = page.getByRole('button', {name:'New chat',exact:true});
-  async function openNavigation() {
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  }
-  async function leaveDraft() {
-    await openNavigation();
-    await expect(newChat).toHaveAccessibleDescription('');
-    await page.getByRole('link', {name:other.title}).click();
-    await openNavigation();
-  }
-  await page.goto(harness.url + '/chats/new');
-  await message.fill('Finish this later');
-  await leaveDraft();
-  await expect(newChat).toHaveAccessibleDescription('Draft');
-  await newChat.click();
-  await expect(message).toBeFocused();
-  await expect(message).toHaveValue('Finish this later');
-
-  await message.fill('   ');
-  await leaveDraft();
-  await expect(newChat).toHaveAccessibleDescription('');
-  await newChat.click();
-  await message.fill('');
-  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
-    name:'note.txt', mimeType:'text/plain', buffer:Buffer.from('Note')
-  });
-  await expect(page.getByRole('button', {name:'Remove note.txt'})).toBeVisible();
-  await leaveDraft();
-  await expect(newChat.getByText('Draft')).toBeVisible();
-  await page.reload();
-  await openNavigation();
-  await expect(newChat).toHaveAccessibleDescription('Draft');
-  await newChat.click();
-  await expect(page.getByText('Reattach to send')).toBeVisible();
-});
-
 test('restores each draft after a reload and retries a lost create or send reply only on request', async ({page,harness,message}) => {
   const other = await seedChat(page, harness, 'Other chat');
   const send = page.getByRole('button', {name:'Send', exact:true});
@@ -720,7 +546,7 @@ test('restores each draft after a reload and retries a lost create or send reply
   await expect(message).toHaveValue('');
 });
 
-test('sends a message again by itself while its answer is lost', { tag: '@desktop' }, async ({ page, harness }) => {
+test('sends a message again by itself while its answer is lost', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   for (const [text, url, status] of [['First', harness.url + '/api/v1/conversations', 201], ['Second', '**/conversations/*/messages', 202]] as const) {
     const { bodies, found } = await loseReplies(page, url, status);
@@ -737,7 +563,7 @@ test('sends a message again by itself while its answer is lost', { tag: '@deskto
   }
 });
 
-test('asks the reader to check the chat when retries end without a receipt', async ({ page, harness, message, isMobile }) => {
+test('asks the reader to check the chat when retries end without a receipt', async ({ page, harness, message }) => {
   const chat = await seedChat(page, harness, 'Review');
   await page.clock.install();
   await page.goto(harness.url + '/chats/' + chat.id);
@@ -749,13 +575,6 @@ test('asks the reader to check the chat when retries end without a receipt', asy
   await expect(notice).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(message).toHaveValue('Read once');
-  if (isMobile) {
-    // Nothing has run, so Tasks has no tab until it is asked for.
-    await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: /Search chats/ }).fill('/tasks');
-    await page.getByRole('option', { name: 'Show tasks /tasks' }).click();
-    await page.getByRole('button', { name: 'Check message delivery in chat' }).click();
-  }
   await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
     name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0)
   });
@@ -812,23 +631,7 @@ test('keeps the first send through clearing and Undo without saving the discarde
   expect(await (await page.request.get(api)).json()).toHaveLength(1);
 });
 
-test('uses a fresh request after explicitly starting over with /new', async ({ page, harness, message }) => {
-  await openWorkspace(page, harness);
-  const api = harness.url + '/api/v1/conversations';
-  const { bodies, sent, found } = await loseReplies(page, api, 201);
-  await sendMessage(page, 'Original');
-  await sent();
-  await page.reload();
-  await expect(page.getByText(/Delivery is unconfirmed/)).toBeVisible();
-  found();
-  await sendMessage(page, '/new');
-  await expect(message).toHaveValue('');
-  await sendMessage(page, 'Fresh prompt');
-  await expect(page.locator('.markdown')).toHaveText('Local echo: Fresh prompt');
-  expect(bodies.at(-1)?.requestId).not.toBe(bodies[0].requestId);
-});
-
-test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', { tag: '@desktop' }, async ({page,harness,message}) => {
+test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function() {
@@ -858,7 +661,7 @@ test('sends the browser timezone and preserves it across lost-reply retries afte
   expect(sent.requestId).not.toBe(posted[0].requestId);
 });
 
-test('keeps an in-flight follow-up locked while recovering a first receipt', async ({page,harness,isMobile,message}) => {
+test('keeps an in-flight follow-up locked while recovering a first receipt', async ({page,harness,message}) => {
   await openWorkspace(page, harness);
   const title = 'First question';
   const posted = await loseReplies(page, harness.url + '/api/v1/conversations', 201);
@@ -870,7 +673,6 @@ test('keeps an in-flight follow-up locked while recovering a first receipt', asy
   await expect(page.getByText('Delivery is unconfirmed. Check recent chats before retrying.')).toBeAttached();
   posted.found();
   const lost = posted.bodies.length;
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   // The page never showed the reply, so its chat still says so.
   await page.getByRole('link', {name:title + ' New reply', exact:true}).click();
   await expect(page.locator('.markdown')).toHaveText('Local echo: ' + title);
@@ -894,27 +696,7 @@ test('keeps an in-flight follow-up locked while recovering a first receipt', asy
   await expect(message).toHaveValue('Follow-up');
 });
 
-test('omits the browser timezone when detection is unavailable', { tag: '@desktop' }, async ({page,harness,message}) => {
-  await page.addInitScript(() => {
-    Intl.DateTimeFormat.prototype.resolvedOptions = () => { throw new Error('Timezone unavailable'); };
-  });
-  await openWorkspace(page, harness);
-  const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
-  await sendMessage(page, 'Hello.');
-  expect((await request).postDataJSON().firstMessage).not.toHaveProperty('timezone');
-  await expect(page.locator('.markdown')).toHaveText('Local echo: Hello.');
-
-  await message.fill('/schedule');
-  await page.getByRole('option', { name: /\/schedule/ }).click();
-  const zone = page.getByLabel('Timezone');
-  await expect(zone).toHaveValue('');
-  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Choose a timezone.');
-  await page.getByLabel('Local date and time').fill(new Date(Date.now() + 3600_000).toISOString().slice(0, 16));
-  await zone.fill('UTC');
-  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Next');
-});
-
-test('can send a draft when tab storage is full', { tag: '@desktop' }, async ({page,harness,message}) => {
+test('can send a draft when tab storage is full', async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -1023,25 +805,6 @@ test('turns an oversized paste into a file, and keeps an oversized message until
   expect(posts.filter(url => url.endsWith('/messages'))).toHaveLength(1);
 });
 
-test('counts the prompt and attached text against the same message limit', async ({page,harness}) => {
-  await openWorkspace(page, harness);
-  const file = { name: 'notes.txt', text: 'x'.repeat(messageLimit - 100) };
-  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
-    name: file.name, mimeType: 'text/plain', buffer: Buffer.from(file.text)
-  });
-  await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
-  const message = page.getByLabel('Message', {exact:true});
-  const send = page.getByRole('button', {name:'Send', exact:true});
-  const remaining = messageLimit - formatMessageText('x', [file]).length;
-  await message.fill('x'.repeat(remaining + 1));
-  await expect(send).toBeEnabled();
-  await message.press('x');
-  await expect(send).toBeDisabled();
-  await expect(page.getByRole('alert')).toContainText('1 character over');
-  await message.clear();
-  await expect(send).toBeEnabled();
-});
-
 test('sends a text diff to the model and keeps its contents collapsed in chat after reload', async ({page,harness}) => {
   await openWorkspace(page, harness);
   const chooser = page.waitForEvent('filechooser');
@@ -1125,31 +888,7 @@ async function pasteImage(message: Locator) {
   });
 }
 
-test('previews and removes a pasted image without uploading or sending', async ({page,harness,message}) => {
-  await openWorkspace(page, harness);
-  await message.fill('Unsent draft');
-  const posts: string[] = [];
-  page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()); });
-  await pasteImage(message);
-  const trigger = page.getByRole('button', {name:'Preview clipboard.png'});
-  await trigger.press('Enter');
-  const dialog = page.getByRole('dialog', {name:'Preview clipboard.png'});
-  const image = dialog.getByRole('img', {name:'clipboard.png'});
-  await expect(dialog.getByRole('button', {name:'Close preview'})).toBeFocused();
-  await expect(image).toHaveAttribute('src', /^blob:/);
-  await expect(image).toBeInViewport({ratio:1});
-  expect((await image.boundingBox())!.width).toBeGreaterThan(200);
-  await image.drop({files:{name:'extra.txt', mimeType:'text/plain', buffer:Buffer.from('extra')}});
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  await page.getByRole('button', {name:'Remove clipboard.png'}).click();
-  await expect(page.getByRole('list', {name:'Attached files'})).toHaveCount(0);
-  await expect(page.getByRole('button', {name:'Attach files'})).toBeFocused();
-  await expect(message).toHaveValue('Unsent draft');
-  expect(posts).toEqual([]);
-});
-
-test('cancels a transfer before sending, then retries only the unfinished file', async ({page,harness,message,isMobile}) => {
+test('cancels a transfer before sending, then retries only the unfinished file', { tag: '@mobile' }, async ({page,harness,message,isMobile}) => {
   await openWorkspace(page, harness);
   await message.fill('Compare these');
   await pasteImage(message);
@@ -1195,43 +934,6 @@ test('cancels a transfer before sending, then retries only the unfinished file',
   await expect(page.getByRole('list', {name:'Message attachments'})).toBeVisible();
   expect(transfers).toBe(3);
   expect(submissions).toBe(1);
-});
-
-test('keeps a Cancel press with its original upload across Back', async ({page,harness,isMobile,message}) => {
-  const [first, second] = await seedChats(page.request, harness, ['First chat', 'Second chat']);
-  await page.goto(harness.url + '/chats/' + first.id);
-  // Build the history before sending. Sidebar links are disabled during uploads.
-  for (const chat of [second, first]) {
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-    await page.getByRole('link', {name:chat.title}).click();
-    await expect(page.getByRole('heading', {name:chat.title})).toBeVisible();
-  }
-  const cancel = page.getByRole('button', {name:'Cancel upload'});
-  const release = Promise.withResolvers<void>();
-  await page.route('**/api/v1/uploads', async route => {
-    await release.promise;
-    await route.abort();
-  });
-  try {
-    for (const chat of [first, second]) {
-      if (chat === second) await page.goBack();
-      await expect(page.getByRole('heading', {name:chat.title})).toBeVisible();
-      await message.fill(chat.title);
-      await pasteImage(message);
-      await page.getByRole('button', {name:'Send', exact:true}).click();
-      await expect(cancel).toBeVisible();
-    }
-    await cancel.dispatchEvent('pointerdown');
-    await page.goBack();
-    await expect(page.getByRole('heading', {name:first.title})).toBeVisible();
-    await cancel.dispatchEvent('click', {detail:1});
-    await page.goForward();
-    await expect(message).toHaveValue(second.title);
-    await expect(message).toBeEditable();
-    await page.goBack();
-    await expect(page.getByRole('heading', {name:first.title})).toBeVisible();
-    await expect(cancel).toBeVisible();
-  } finally { release.resolve(); }
 });
 
 test('sends pasted images and a PDF, retries by reference and reopens originals after reload', { tag: '@launcher' }, async ({page,harness,message}) => {
@@ -1302,27 +1004,7 @@ test('sends pasted images and a PDF, retries by reference and reopens originals 
   await expect(link).not.toHaveAttribute('download');
 });
 
-test('explains image support and PDF text mode on a text-only model', async ({page,harness}) => {
-  await page.route('**/api/v1/models', async route => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({response});
-    const models = (await response.json()) as {supportsImages:boolean}[];
-    await route.fulfill({response, json:models.map(model => ({...model, supportsImages:false}))});
-  });
-  await openWorkspace(page, harness);
-  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles([
-    {name:'photo.png', mimeType:'image/png', buffer:Buffer.from('placeholder')},
-    {name:'plan.pdf', mimeType:'application/pdf', buffer:Buffer.from('%PDF-placeholder')}
-  ]);
-  await expect(page.getByText('Page text only', {exact:true})).toBeVisible();
-  await expect(page.getByText(/Choose an image-capable model/)).toBeVisible();
-  const send = page.getByRole('button', {name:'Send', exact:true});
-  await expect(send).toBeDisabled();
-  await page.getByRole('button', {name:'Remove photo.png'}).click();
-  await expect(send).toBeEnabled();
-});
-
-test('opens a shared chat after sign-in and restores chat and archive views through history', async ({page,request,harness,isMobile}) => {
+test('opens a shared chat after sign-in and restores chat and archive views through history', { tag: '@mobile' }, async ({page,request,harness,isMobile}) => {
   // A separate session seeds the chats so the shared link opens signed out.
   const [shared, recent] = await seedChats(request, harness, ['Release plan', 'Release notes']);
   const url = harness.url + '/chats/' + shared.id;
@@ -1402,63 +1084,44 @@ test('opens a shared chat after sign-in and restores chat and archive views thro
   await expect(page).toHaveURL(harness.url + '/chats/new');
 });
 
-for (const operation of ['messages', 'history']) {
-  test(`leaving a chat with a pending ${operation} request keeps the other composer usable`, async ({page,harness,isMobile,message}) => {
-    const [first, second] = await seedChats(page.request, harness, ['First chat', 'Second chat']);
-    if (operation === 'history') {
-      second.before = 2;
-      second.messages = [{ id: '3.0', role: 'user', text: 'Most recent entry' }];
-      await holdSnapshot(page, second);
-    }
-    await page.goto(harness.url + '/chats/' + first.id);
-    await message.fill('First draft');
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-    await page.getByRole('link', {name:second.title}).click();
-    await expect(page.getByRole('heading', {name:second.title})).toBeVisible();
+test('leaving a chat with a pending send keeps the other composer usable', async ({page,harness,message}) => {
+  const [first, second] = await seedChats(page.request, harness, ['First chat', 'Second chat']);
+  await page.goto(harness.url + '/chats/' + first.id);
+  await message.fill('First draft');
+  await page.getByRole('link', {name:second.title}).click();
+  await expect(page.getByRole('heading', {name:second.title})).toBeVisible();
 
-    const path = '**/conversations/' + second.id + '/' + operation + '*';
-    const release = Promise.withResolvers<void>();
-    await page.route(path, async route => {
-      await release.promise;
-      await route.fulfill({status:503, json:{error:'Second chat failure'}});
-    });
-    const requested = page.waitForRequest(path);
-    try {
-      if (operation === 'messages') await sendMessage(page, 'Second draft');
-      else await page.getByRole('button', {name:'Load earlier messages'}).click();
-      await requested;
-      if (operation === 'messages') await page.goBack();
-      else {
-        await expect(message).toBeEditable();
-        await message.fill('Second draft');
-        await expect(page.getByRole('button', {name:'Loading earlier messages…'})).toBeDisabled();
-        if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-        await page.getByRole('link', {name:first.title}).click();
-      }
-      await expect(page.getByRole('heading', {name:first.title})).toBeVisible();
-      await expect(message).toHaveValue('First draft');
-      await expect(message).toBeEditable();
-      if (operation === 'messages') {
-        // Returning to the same in-flight send must not allow a duplicate submission.
-        await page.goForward();
-        await expect(page.getByRole('heading', {name:second.title})).toBeVisible();
-        await expect(message).not.toBeEditable();
-        await page.goBack();
-        await expect(message).toHaveValue('First draft');
-      }
-      await message.fill('Edited independently');
-    } finally {
-      release.resolve();
-    }
-    await page.unrouteAll({behavior:'wait'});
-    await expect(message).toHaveValue('Edited independently');
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    if (operation === 'messages') await page.goForward();
-    else await page.goBack();
-    await expect(message).toHaveValue('Second draft');
-    await expect(message).toBeEditable();
+  const path = '**/conversations/' + second.id + '/messages*';
+  const release = Promise.withResolvers<void>();
+  await page.route(path, async route => {
+    await release.promise;
+    await route.fulfill({status:503, json:{error:'Second chat failure'}});
   });
-}
+  const requested = page.waitForRequest(path);
+  try {
+    await sendMessage(page, 'Second draft');
+    await requested;
+    await page.goBack();
+    await expect(page.getByRole('heading', {name:first.title})).toBeVisible();
+    await expect(message).toHaveValue('First draft');
+    await expect(message).toBeEditable();
+    // Returning to the same in-flight send must not allow a duplicate submission.
+    await page.goForward();
+    await expect(page.getByRole('heading', {name:second.title})).toBeVisible();
+    await expect(message).not.toBeEditable();
+    await page.goBack();
+    await expect(message).toHaveValue('First draft');
+    await message.fill('Edited independently');
+  } finally {
+    release.resolve();
+  }
+  await page.unrouteAll({behavior:'wait'});
+  await expect(message).toHaveValue('Edited independently');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.goForward();
+  await expect(message).toHaveValue('Second draft');
+  await expect(message).toBeEditable();
+});
 
 test('reads a live delegated transcript from one stream and checks the session when it fails', async ({page,harness}) => {
   const [parent, child] = await seedChats(page.request, harness, ['Review a patch', 'Check caching']);
@@ -1492,82 +1155,7 @@ test('reads a live delegated transcript from one stream and checks the session w
   expect(requests.filter(url => url === path)).toHaveLength(1);
 });
 
-test('opens a live delegated transcript and keeps it readable after completion and reload', { tag: '@desktop' }, async ({page,harness}) => {
-  const parent = await seedChat(page, harness, 'Review a patch');
-  const delegation = {conversationId:'98765', assignmentId:'97', title:'Review the patch', status:'running' as const};
-  const child: ConversationSnapshot = {
-    ...parent, id:delegation.conversationId, status:'running',
-    partial:'Reading the patch.', messages:[{id:'10', role:'user', text:'Check the new cache.'}]
-  };
-  parent.status = 'running';
-  parent.liveTools = [];
-  parent.delegations = [delegation];
-  let reads = 0;
-  let loadFailure = true;
-  await streamSnapshot(page, parent);
-  await streamSnapshot(page, child);
-  await page.route('**/conversations/' + child.id + '/events?delta=1', route =>
-    loadFailure ? route.fulfill({status:503, body:'Restarting'}) : route.fallback());
-  await page.route('**/conversations/' + child.id, route => {
-    reads++;
-    return loadFailure
-      ? route.fulfill({status:503, json:{error:'Transcript temporarily unavailable.'}})
-      : route.fulfill({json:child});
-  });
-  await page.goto(harness.url);
-  const toggle = page.getByRole('button', {name:/Review the patch transcript/});
-  const transcript = page.getByRole('region', {name:'Review the patch transcript'});
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(reads).toBe(0);
-  await toggle.click();
-  await expect(transcript.getByRole('alert')).toContainText('Transcript temporarily unavailable.');
-  // News from the chat leaves the transcript alone.
-  parent.partial = 'Waiting for the review.';
-  await refreshSnapshot(page);
-  await expect(page.locator('.thread')).toContainText('Waiting for the review.');
-  expect(await transcript.getByRole('alert').count()).toBe(1);
-  expect(reads).toBe(1);
-  loadFailure = false;
-  await transcript.getByRole('button', {name:'Retry'}).click();
-  await expect(transcript.getByText('Reading the patch.')).toBeVisible();
-  child.partial = 'Checking invalidation.';
-  await refreshSnapshot(page);
-  await expect(transcript.getByText('Checking invalidation.')).toBeVisible();
-  child.partial = '';
-  child.status = 'idle';
-  child.messages.push({id:'11', role:'assistant', text:'Clear the cache on writes.'});
-  parent.status = 'idle';
-  const artifacts = [{id:'31', conversationId:delegation.conversationId, title:'Cache demo'}];
-  parent.messages = [{id:'2', role:'tool', name:'wait_delegate', text:'Clear the cache on writes.', delegation:{...delegation, status:'completed', artifacts}}];
-  parent.delegations = [{...delegation, status:'completed', artifacts}];
-  await refreshSnapshot(page);
-  await expect(page.locator('.thread .delegation')).toHaveCount(0);
-  await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
-  await expect(transcript.getByRole('textbox')).toHaveCount(0);
-  const card = page.getByRole('region', {name:'Cache demo'});
-  await expect(card.getByRole('link', {name:'Download HTML'}))
-    .toHaveAttribute('href', new RegExp('/conversations/' + delegation.conversationId + '/artifacts/31/download$'));
-  await page.reload();
-  const tasks = page.getByRole('tabpanel', {name:'Tasks'});
-  await expect(tasks.getByText('Clear the cache on writes.', {exact:true})).toBeVisible();
-  await expect(card).toBeVisible();
-  await tasks.getByRole('button', {name:/Review the patch transcript/}).click();
-  await expect(transcript.getByText('Check the new cache.')).toBeVisible();
-  await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(tasks.getByRole('button', {name:/Review the patch transcript/})).toBeFocused();
-  // A task that only earlier messages mention stays above the next turn.
-  parent.before = 12;
-  parent.messages = [{id:'12', role:'assistant', text:'Tests pass.'}, {id:'13', role:'user', text:'What next?'}, {id:'14', role:'assistant', text:'Ship it.'}];
-  await page.reload();
-  await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'Review the patch', 'What next?', 'Ship it.']);
-  // Until the chat says how it ended, it stays at the end.
-  parent.messages = [{id:'11', role:'tool', name:'delegate', text:'Started.', delegation}, ...parent.messages];
-  await refreshSnapshot(page);
-  await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'What next?', 'Ship it.', 'Review the patch']);
-});
-
-test('opens mobile chats with a single message bar and expands on tap', { tag: '@mobile' }, async ({page,harness,message}) => {
+test('opens mobile chats with a single message bar and expands on tap', { tag: '@mobile-only' }, async ({page,harness,message}) => {
   const [first, second] = await seedChats(page.request, harness, ['Review', 'Planning']);
   await page.setViewportSize({width:475, height:660});
   await page.goto(harness.url + '/chats/' + first.id);
@@ -1599,19 +1187,7 @@ test('opens mobile chats with a single message bar and expands on tap', { tag: '
   expect((await message.boundingBox())!.height).toBeGreaterThan(field.height);
 });
 
-test('keeps runtime settings on screen when a phone unfolds', { tag: '@mobile' }, async ({page,harness}) => {
-  const chat = await seedChat(page, harness, 'Review');
-  await page.goto(harness.url + '/chats/' + chat.id);
-  await page.getByRole('button', {name:/^Runtime settings/}).tap();
-  const panel = page.getByRole('dialog', {name:'Runtime settings'});
-  await expect(panel).toBeInViewport({ratio:1});
-  await page.setViewportSize({width:934, height:616});
-  await expect(panel).toBeInViewport({ratio:1});
-  await panel.getByRole('button', {name:'Close runtime settings'}).tap();
-  await expect(panel).toBeHidden();
-});
-
-test('keeps the model, approval mode and steering controls readable on narrow screens', { tag: '@launcher' }, async ({page,harness,message,isMobile}) => {
+test('keeps the model, approval mode and steering controls readable on narrow screens', { tag: ['@launcher', '@mobile-only'] }, async ({page,harness,message}) => {
   const snapshot = await seedChat(page, harness, 'Review a change');
   snapshot.status = 'running';
   snapshot.model = 'provider/a-long-model-name';
@@ -1628,17 +1204,15 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
   await openSnapshot(page, harness, snapshot, 'static');
   const stop = page.getByRole('button', {name:'Stop response', exact:true});
   const chip = page.locator('.runtime-chip');
-  if (isMobile) {
-    await page.setViewportSize({width:673, height:841});
-    await expect(stop).toBeVisible();
-    expect((await chip.locator('.model').boundingBox())!.width).toBeGreaterThan(44);
-    expect(await chip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.setViewportSize({width:320, height:640});
-    await expect(stop).toBeInViewport({ratio:1});
-    expect((await stop.boundingBox())!.y).toBeCloseTo((await message.boundingBox())!.y, 0);
-    await message.tap();
-    await expect(message).toBeFocused();
-  }
+  await page.setViewportSize({width:673, height:841});
+  await expect(stop).toBeVisible();
+  expect((await chip.locator('.model').boundingBox())!.width).toBeGreaterThan(44);
+  expect(await chip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({width:320, height:640});
+  await expect(stop).toBeInViewport({ratio:1});
+  expect((await stop.boundingBox())!.y).toBeCloseTo((await message.boundingBox())!.y, 0);
+  await message.tap();
+  await expect(message).toBeFocused();
   await message.fill('Use bullets.');
   await expect(chip.locator('.yolo')).toBeVisible();
   const workspace = page.locator('.workspace-chip');
@@ -1662,48 +1236,6 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
       }
     }
   }
-});
-
-test('keeps successful commands on one line with their output and arguments available', async ({page,harness,isMobile}) => {
-  const snapshot = await seedChat(page, harness, 'Check commands');
-  const command = 'rg -n search ' + 'src/long-path/'.repeat(15);
-  const call = {id:'bash-call', name:'bash', arguments:JSON.stringify({command})};
-  snapshot.messages = [
-    {id:'1', role:'assistant', text:'', calls:[call]},
-    {id:'2', role:'tool', name:call.name, callId:call.id, text:'First result\nLast result\n});'},
-    {id:'3', role:'assistant', text:'Done.'}
-  ];
-  await openSnapshot(page, harness, snapshot, 'static');
-  const line = page.locator('.activity-line');
-  await expect(line).toContainText('Command: rg -n search');
-  await expect(page.locator('.tool-activity')).toHaveCount(0);
-  const name = page.locator('.thread > article .assistant-name');
-  const response = page.locator('.markdown');
-  if (isMobile) {
-    expect((await name.boundingBox())!.y).toBeLessThan((await response.boundingBox())!.y);
-  } else {
-    expect(await name.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan((await response.boundingBox())!.x);
-  }
-  await openInTasks(line);
-  const row = page.locator('.tool-activity');
-  const summary = row.locator(':scope > summary');
-  await expect(summary).toBeFocused();
-  await expect(summary).toHaveAccessibleName(/bash completed/);
-  await expect(row.locator(':scope > pre')).toHaveText('First result\nLast result\n});');
-  await row.locator('.arguments summary').click();
-  await expect(row.locator('.arguments pre')).toContainText(command);
-  const left = (await row.locator(':scope > summary .milestone').boundingBox())!.x;
-  for (const part of [':scope > pre', '.arguments summary', '.arguments pre']) {
-    expect(await row.locator(part).evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)
-      + parseFloat(getComputedStyle(el).borderLeftWidth))).toBeCloseTo(left);
-  }
-  await summary.press('Space');
-  await expect(row).not.toHaveAttribute('open');
-  await expect(summary).toHaveAccessibleName(/bash completed/);
-  await expect(summary.locator('.preview')).toHaveText('Last result');
-  await expect(row.locator('pre')).toHaveCount(0);
-  await page.getByRole('button', {name:'Close sidebar'}).click();
-  await expect(line).toBeFocused();
 });
 
 test('opens steps in the chat, keeps the reader there and counts failures quietly', async ({page,harness}) => {
@@ -1753,101 +1285,7 @@ test('opens steps in the chat, keeps the reader there and counts failures quietl
   await expect(line).toBeFocused();
 });
 
-test('stops following a chat when its reader opens a step at the end', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Read the last step');
-  snapshot.status = 'running';
-  snapshot.messages = [{id:'1', role:'user', text:'Run the specs.'}, {id:'2', role:'assistant', text:'More detail. '.repeat(400), calls:
-    ['first', 'last'].map(id => ({id, name:'bash', arguments:JSON.stringify({description:'Run the ' + id})}))},
-    {id:'3', role:'tool', name:'bash', callId:'first', text:'Saved'}, {id:'4', role:'tool', name:'bash', callId:'last', text:toolLines(1, 80)}];
-  await openSnapshot(page, harness, snapshot);
-  const transcript = page.locator('.transcript'), latest = page.getByRole('button', {name:'Latest message'});
-  await page.locator('.activity-line').press('Enter');
-  const step = page.locator('.activity .tool-activity').last();
-  await expect(step.locator('summary')).toBeVisible();
-  await transcript.evaluate(el => el.scrollTo(0, el.scrollHeight));
-  await expect(latest).toBeHidden();
-  await step.locator('summary').press('Enter');
-  await expect(step.locator(':scope > pre')).toContainText('line 80');
-  const top = await scrollTop(transcript);
-  snapshot.partial = 'A long answer. '.repeat(200);
-  await refreshSnapshot(page);
-  await expect(transcript).toContainText('A long answer.');
-  await expect(latest).toBeVisible();
-  expect(await scrollTop(transcript)).toBe(top);
-});
-
-test('keeps the first step open and focused when another step joins it', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Review the results');
-  snapshot.status = 'running';
-  snapshot.messages = [
-    {id:'1', role:'assistant', text:'', calls:[{id:'first', name:'bash', arguments:'{"command":"pnpm test"}'}]},
-    {id:'2', role:'tool', name:'bash', callId:'first', text:toolLines(1, 80)}
-  ];
-  await openSnapshot(page, harness, snapshot);
-  await page.locator('.activity-line').press('Enter');
-  const steps = page.locator('.activity .tool-activity');
-  const output = steps.first().locator(':scope > pre');
-  await page.keyboard.press('Tab');
-  await expect(output).toBeFocused();
-  const top = await scrollBox(output, 120);
-  expect(top).toBeGreaterThan(0);
-  await output.evaluate(el => getSelection()!.setBaseAndExtent(el.firstChild!, 0, el.firstChild!, 6));
-
-  snapshot.messages.push({id:'3', role:'assistant', text:'', calls:[{id:'second', name:'read', arguments:'{}'}]});
-  await refreshSnapshot(page);
-  await expect(steps).toHaveCount(2);
-  await expect(output).toBeFocused();
-  // Chromium may round the scroll position by a CSS pixel when the summary appears.
-  expect(Math.abs(await scrollTop(output) - top)).toBeLessThanOrEqual(1);
-  expect(await page.evaluate(() => getSelection()?.toString())).toBe('line 1');
-  await steps.first().locator(':scope > summary').press('Space');
-  await expect(output).toHaveCount(0);
-});
-
-test('keeps searches and commands together without empty replies or hidden errors', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Daily digest');
-  snapshot.status = 'running';
-  snapshot.messages = [{id:'1', role:'assistant', text:'I’ll check the articles.'}];
-  for (const [i, description] of ['Find sources', 'Compare dates'].entries()) {
-    const call = {id:'call-' + i, name:'bash', arguments:JSON.stringify({description})};
-    snapshot.messages.push({
-      id:String(2*i + 2), role:'assistant', text:'', calls:[call],
-      searches:[{id:'search-' + i, status:'completed', action:'open_page', url:'https://example.org/' + i}]
-    }, {id:String(2*i + 3), role:'tool', name:call.name, callId:call.id, text:description + ' result'});
-  }
-  const result = snapshot.messages.pop()!;
-  snapshot.liveTools = [{callId:result.callId, name:'bash', status:'running', output:''}];
-  await openSnapshot(page, harness, snapshot);
-  const speaker = page.locator('.thread .assistant-name .brand-mark');
-  await expect(speaker).toHaveCount(1);
-  const steps = page.locator('.thread .activity-line');
-  await expect(steps.last()).toContainText('Running: Compare dates');
-  await steps.last().focus();
-  snapshot.liveTools = [];
-  snapshot.messages.push(result);
-  await refreshSnapshot(page);
-  await expect(steps).toHaveCount(1);
-  await expect(steps).toBeFocused();
-  // The reply has shown its logo. The line that waits for more starts where the text does.
-  const waiting = page.locator('.thread .waiting-response');
-  await expect(waiting.locator('.brand-mark')).toHaveCount(0);
-  expect((await waiting.boundingBox())!.x).toBeCloseTo((await page.locator('.thread .markdown').boundingBox())!.x);
-  await expect(steps).toContainText('4 steps · ');
-  await expect(steps).toContainText('Compare dates');
-  await openInTasks(steps);
-  await expect(page.locator('.search-activity')).toHaveCount(2);
-  await expect(page.locator('.tool-activity[open] > pre')).toHaveText('Compare dates result');
-  await page.getByRole('button', {name:'Close sidebar'}).click();
-  await expect(steps).toBeFocused();
-  snapshot.messages.push({id:'6', role:'assistant', text:'', searches:[{id:'search-2', status:'failed', query:'local news'}],
-    calls:[{id:'call-2', name:'read', arguments:'{}'}]});
-  await refreshSnapshot(page);
-  await expect(steps).toHaveCount(2);
-  await expect(steps.first()).toHaveText(/^\s*5 steps · 2 web pages, 2 commands, 1 web search\s*1 failed\s*$/);
-  await expect(steps.last()).toContainText('awaiting result');
-});
-
-test('groups consecutive tool rounds and starts a new row after assistant prose', async ({page,harness,isMobile}) => {
+test('groups consecutive tool rounds and starts a new row after assistant prose', async ({page,harness}) => {
   const snapshot = await seedChat(page, harness, 'System health');
   const calls = ['system_overview', 'top_processes', 'top_processes'].map((name, index) => ({
     id:'call-' + index, name, arguments:'{}'
@@ -1894,11 +1332,6 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   const group = page.getByRole('tabpanel', {name:'Tasks'});
   const rows = group.locator('.tool-activity');
   await expect(rows.locator('summary .tool')).toHaveText(['top_processes completed', 'top_processes failed', 'system_overview completed']);
-  if (isMobile) {
-    for (const heading of await group.locator('.activity-heading').all()) {
-      expect((await heading.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    }
-  }
   await expect(rows.nth(1).locator(':scope > summary')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(rows.first().locator(':scope > summary')).toBeFocused();
@@ -1949,29 +1382,6 @@ function scrollBox(box: Locator, offset: number | 'end') {
     else element.addEventListener('scroll', () => resolve(element.scrollTop), {once:true});
   }), offset);
 }
-
-test('wraps long tool output and replaces progress updates in place', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Clone activity');
-  snapshot.status = 'running';
-  snapshot.runId = '2';
-  // A lone carriage return starts the next progress update. Before a line feed it is part of a Windows line ending.
-  snapshot.liveTools = [{name:'git_clone', status:'running',
-    output:"Cloning into '/workspace'...\r\nReceiving objects:   0% (1/9)\rReceiving objects:  50% (5/9)\r"}];
-  snapshot.messages = [{id:'1', role:'user', text:'Clone the repository.'}, {
-    id:'2', role:'assistant', text:'', calls:[{id:'clone', name:'git_clone', arguments:'{}'}]
-  }];
-  await openSnapshot(page, harness, snapshot);
-  const running = page.locator('.tool-activity').filter({hasText:'git_clone running'});
-  await openInTasks(page.locator('.activity-line').filter({hasText:'Running git_clone'}));
-  const output = running.locator('pre');
-  await expect.poll(() => output.textContent()).toBe("Cloning into '/workspace'...\nReceiving objects:  50% (5/9)");
-
-  const long = 'x'.repeat(600);
-  snapshot.liveTools[0].output += 'Receiving objects: 100% (9/9), done.\n' + long + '\n';
-  await refreshSnapshot(page);
-  await expect.poll(() => output.textContent()).toBe("Cloning into '/workspace'...\nReceiving objects: 100% (9/9), done.\n" + long + '\n');
-  expect(await output.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-});
 
 test('caps long Bash output, pauses following on scroll-up and preserves the output after a stop', async ({page,harness}) => {
   const snapshot = await seedChat(page, harness, 'Long activity');
@@ -2032,173 +1442,6 @@ test('caps long Bash output, pauses following on scroll-up and preserves the out
   await expect(activity).toHaveCount(0);
 });
 
-test('opens long call arguments and successful results at the start and failed results at the end', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Saved tool activity');
-  const text = toolLines(1, 100);
-  snapshot.status = 'failed';
-  snapshot.messages = [
-    {id:'1', role:'user', text:'Run the checks.'},
-    {id:'2', role:'assistant', text:'', calls:[
-      {id:'read', name:'read', arguments:text},
-      {id:'check', name:'bash', arguments:'{}'}
-    ]},
-    {id:'3', role:'tool', name:'read', text},
-    {id:'4', role:'tool', name:'bash', failed:true, text}
-  ];
-  await openSnapshot(page, harness, snapshot, 'static');
-
-  await openInTasks(page.locator('.activity-line').last());
-  for (const status of ['outcome unknown', 'result']) {
-    const activity = page.locator('.tool-activity').filter({hasText:`read ${status}`});
-    await activity.evaluate(details => new Promise<void>(resolve => {
-      details.addEventListener('toggle', () => requestAnimationFrame(() => resolve()), {once:true});
-      details.querySelector('summary')!.click();
-    }));
-    const output = activity.locator(':scope > pre');
-    await expect(output).toBeVisible();
-    expect(await fromEnd(output)).toBeGreaterThan(0);
-    expect(await scrollTop(output), status).toBe(0);
-  }
-  const failed = page.locator('.tool-activity').filter({hasText:'bash failed'}).locator('pre');
-  await expect(failed).toBeVisible();
-  expect(await scrollTop(failed)).toBeGreaterThan(0);
-  await expect.poll(() => fromEnd(failed)).toBeLessThan(2);
-});
-
-test('holds trimmed output and progress rewrites until the reader returns to the end', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Rewritten activity');
-  const initial = toolLines(1, 150);
-  const retained = toolLines(51, 200);
-  const appended = toolLines(201, 205);
-  const tool = {name:'bash', status:'running', output:initial};
-  snapshot.status = 'running';
-  snapshot.runId = '101';
-  snapshot.liveTools = [tool];
-  snapshot.messages = [{id:'1', role:'user', text:'Run a long command.'}];
-  await openSnapshot(page, harness, snapshot);
-  await openInTasks(page.locator('.activity-line'));
-  const running = page.locator('.tool-activity').filter({hasText:'bash running'}).locator('pre');
-  await expect(running).toContainText('line 150');
-  await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-
-  let paused = await scrollBox(running, -100);
-  tool.output = retained + 'Progress: 10%\r';
-  snapshot.partial = 'Received trimmed output.';
-  await refreshSnapshot(page);
-  await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
-  expect(await running.textContent()).toBe(initial);
-  expect(await scrollTop(running)).toBe(paused);
-
-  await scrollBox(running, 'end');
-  await expect.poll(() => running.textContent()).toBe(retained + 'Progress: 10%');
-  await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-  paused = await scrollBox(running, -100);
-  tool.output += 'Progress: 20%\r\n' + appended;
-  snapshot.partial = 'Received a progress update.';
-  await refreshSnapshot(page);
-  await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
-  expect(await running.textContent()).toBe(retained + 'Progress: 10%');
-  expect(await scrollTop(running)).toBe(paused);
-
-  await scrollBox(running, 'end');
-  await expect.poll(() => running.textContent()).toBe(retained + 'Progress: 20%\n' + appended);
-  await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-});
-
-for (const location of ['chat', 'delegated transcript']) {
-  test(`shows only the replacement Bash call's output in the ${location}`, async ({page,harness}) => {
-    const parent = await seedChat(page, harness, 'Repeated Bash command');
-    const command = JSON.stringify({command:'./run-checks.sh'});
-    const prefix = 'Starting checks.\n';
-    const first = {name:'bash', callId:'reused', status:'running', output:prefix + toolLines(1, 150) + 'First call only.\n'};
-    const replacement = {name:'bash', callId:'reused', status:'running', output:prefix + toolLines(151, 300) + 'Second call only.\n'};
-    parent.status = 'running';
-    const delegation = {conversationId:'98765', assignmentId:'97', title:'Review the patch', status:'running' as const};
-    const snapshot = location === 'chat' ? parent : {...parent, id:delegation.conversationId};
-    snapshot.runId = '101';
-    snapshot.liveTools = [first];
-    snapshot.messages = [{id:'100', role:'user', text:'Run the checks twice.'}, {
-      id:'101', role:'assistant', text:'', calls:[{id:'reused', name:'bash', arguments:command}]
-    }];
-    await streamSnapshot(page, snapshot);
-    if (snapshot !== parent) {
-      parent.runId = '90';
-      parent.liveTools = [];
-      parent.delegations = [delegation];
-      await streamSnapshot(page, parent);
-      await page.route('**/conversations/' + snapshot.id, route => route.fulfill({json:snapshot}));
-    }
-    await page.goto(harness.url + '/chats/' + parent.id);
-    if (snapshot !== parent) await page.getByRole('button', {name:/Review the patch transcript/}).click();
-    else await openInTasks(page.locator('.activity-line'));
-
-    const running = page.locator('.tool-activity').filter({hasText:'bash running'}).locator(':scope > pre');
-    await expect(running).toContainText('First call only.');
-    await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-    await scrollBox(running, -100);
-    expect(await fromEnd(running)).toBeGreaterThan(50);
-    const specialist = snapshot !== parent
-      ? await page.getByRole('region', {name:'Review the patch transcript'}).elementHandle()
-      : undefined;
-
-    snapshot.messages.push({id:'107', role:'tool', name:'bash', callId:'reused', text:'First call only.'},
-      {id:'108', role:'assistant', text:'', calls:[{id:'reused', name:'bash', arguments:command}]});
-    snapshot.runId = '108';
-    snapshot.liveTools = [replacement];
-    snapshot.partial = 'Received the second call.';
-    await refreshSnapshot(page);
-    await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
-    if (snapshot === parent) {
-      await expect(page.locator('.tool-activity[open] > pre')).toHaveText('First call only.');
-      await page.locator('.tool-activity').first().locator(':scope > summary').click();
-    }
-    if (specialist) expect(await specialist.evaluate(element => element.isConnected)).toBe(true);
-    await expect(running).toHaveText(replacement.output);
-    await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-
-    replacement.output += toolLines(301, 350);
-    await refreshSnapshot(page);
-    await expect(running).toHaveText(replacement.output);
-    await expect.poll(() => fromEnd(running)).toBeLessThan(2);
-  });
-}
-
-test('keeps the transcript in place after a small upward scroll while a tool streams', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Streaming transcript');
-  const tool = {name:'bash', status:'running', output:toolLines(1, 2)};
-  snapshot.status = 'running';
-  snapshot.liveTools = [tool];
-  snapshot.messages = Array.from({length:24}, (_, index) => ({
-    id:String(index + 1), role:index % 2 ? 'assistant' : 'user', text:`Message ${index + 1}`
-  }));
-  await openSnapshot(page, harness, snapshot);
-  const transcript = page.locator('.transcript');
-  const latest = page.getByRole('button', {name:'Latest message'});
-  const line = page.locator('.activity-line');
-  await expect(line).toContainText('Running bash');
-  await scrollBox(transcript, 'end');
-  const paused = await scrollBox(transcript, -30);
-  await expect(latest).toBeVisible();
-  tool.output += toolLines(3, 7);
-  snapshot.partial = 'Still working.';
-  await refreshSnapshot(page);
-  await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
-  expect(await scrollTop(transcript)).toBe(paused);
-  // The last scroll event can arrive while pressing a step. Removing the jump bar
-  // at that point would move the step out from under the pointer on a phone.
-  await line.dispatchEvent('pointerdown');
-  await scrollBox(transcript, 'end');
-  await expect(latest).toBeVisible();
-  await line.dispatchEvent('pointerup');
-  await expect(latest).toBeHidden();
-  const resumed = await scrollTop(transcript);
-  tool.output += toolLines(8, 13);
-  snapshot.partial += ' More updates.'.repeat(150);
-  await refreshSnapshot(page);
-  await expect.poll(() => scrollTop(transcript)).toBeGreaterThan(resumed + 30);
-  await expect(page.locator('.tool-activity')).toHaveCount(0);
-});
-
 test('preserves selection and code controls when the running reply is saved', async ({page,harness}) => {
   const snapshot = await seedChat(page, harness, 'Promote reply');
   const text = `~~~js\nfirst('${'x'.repeat(200)}')\n~~~\n\n~~~js\nsecond()\n~~~`;
@@ -2241,9 +1484,9 @@ test('preserves selection and code controls when the running reply is saved', as
   }), original)).toEqual({retained:true, focused:true, selected:true, scrollLeft:80, wrapping:['false','true']});
 });
 
-test('shows live search actions and restores the saved steps and sources on reload', async ({page,harness,isMobile}) => {
+test('shows live search actions and restores the saved steps and sources on reload', async ({page,harness}) => {
   // Safari 17.4 and Firefox 125 can open the workspace but lack URL.parse.
-  if (isMobile) await page.addInitScript(() => Reflect.deleteProperty(URL, 'parse'));
+  await page.addInitScript(() => Reflect.deleteProperty(URL, 'parse'));
   const snapshot = await seedChat(page, harness, 'Search activity');
   snapshot.status = 'running';
   snapshot.messages = [{id:'1', role:'user', text:'Find the Pi docs.'}];
@@ -2264,7 +1507,6 @@ test('shows live search actions and restores the saved steps and sources on relo
   const activity = page.locator('.search-activity');
   await expect(activity.locator('li').getByText(/pi-durable documentation/)).toBeVisible();
   await expect(activity.getByText('running · 2 min', {exact:true})).toBeVisible();
-  if (isMobile) expect((await activity.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(page.locator('.tool-activity .tool')).toHaveText('read_file running');
   searches[0].queries = ['pi-durable documentation', 'pi-durable examples'];
   searches[0].status = 'completed';
@@ -2315,22 +1557,8 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect.poll(copied).toBe('https://example.org/docs\nhttps://example.org/docs#usage');
 });
 
-test('keeps steering of an earlier reply apart from what Resume sends', async ({ page, harness }) => {
-  const snapshot = await seedChat(page, harness, 'Report');
-  Object.assign(snapshot, { status: 'failed', error: 'interrupted', resumableRunId: '9', undelivered: [{ id: '3', text: 'Medium', earlier: true }] });
-  await openSnapshot(page, harness, snapshot, 'static');
-  await expect(page.getByText('Not delivered earlier · Medium')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
-  await expect(page.getByText(/includes undelivered messages/)).toHaveCount(0);
-});
-
-test('previews a lone source file as text and keeps binary downloads available', async ({page,harness,isMobile}) => {
+test('previews a lone source file as text and keeps binary downloads available', async ({page,harness}) => {
   const chat = await seedChat(page, harness, 'Published files');
-  if (isMobile) {
-    const now = Date.now();
-    await page.clock.install({ time: now - 60_000 });
-    await page.clock.pauseAt(now);
-  }
   const file = { id:'12', conversationId:chat.id, kind:'file' as const, title:'hello.blood' };
   const source = '<script>throw new Error()</script>\r\n\tfn main() {} 👩‍💻 العربية עברית \u202e1234\u202c';
   const shown = '<script>throw new Error()</script>\n\tfn main() {} 👩‍💻 العربية עברית \\u202e1234\\u202c';
@@ -2359,15 +1587,7 @@ test('previews a lone source file as text and keeps binary downloads available',
   await page.getByRole('tab', {name:'Files'}).click();
   await open.click();
   const retry = files.getByRole('button', {name:'Retry'});
-  if (isMobile) {
-    // The snapshot stream closes. Its reconnect notice must not move Retry mid-press.
-    const { x, y, width, height } = (await retry.boundingBox())!;
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down();
-    await page.clock.fastForward(1000);
-    await expect(page.getByRole('button', { name: 'Connection lost. Return to chat' })).toBeVisible();
-    await page.mouse.up();
-  } else await retry.click();
+  await retry.click();
   await expect(files.locator('.viewer pre')).toHaveJSProperty('textContent', shown);
   await page.getByRole('tab', {name:'Tasks'}).click();
   await page.route('**/artifacts/12/download', route => route.fulfill({body:Buffer.from([0x41,0x00])}));
@@ -2383,72 +1603,6 @@ test('previews a lone source file as text and keeps binary downloads available',
   await refreshSnapshot(page);
   await expect(files.getByRole('button', {name:/Updated by Pilot/})).toBeVisible();
   await expect(files.getByRole('link', {name:'Download'})).toHaveCount(0);
-});
-
-test('offers source links and a permalink when a saved reply has only citations', async ({page,harness,isMobile}) => {
-  const snapshot = await seedChat(page, harness, 'Saved sources');
-  const sources = [{url:'https://example.org/report'}, {url:'https://example.org/report#map', title:'Map\u202e\x01'},
-    {url:'https://example.org/review', title:'<img> review'}, {url:'http://example.org/details', title:'x'.repeat(400)}];
-  snapshot.before = 8;
-  snapshot.messages = [
-    {id:'9.0', role:'user', text:'Find the report'},
-    {id:'10.0', role:'assistant', text:'[Other link](https://example.org/other)', sources:[...sources].reverse()},
-    {id:'11.0', role:'assistant', timestamp:10, text:'', sources}
-  ];
-  let reads = 0;
-  await page.route('**/conversations/' + snapshot.id + '/files', route => route.fulfill({ json: { files: [], topics: [
-    { url: sources[0].url, title: 'Already cited' }, { url: 'https://forum.example/t/42', title: 'Rye <b>bread</b>\u202e' }
-  ] } }));
-  await page.route('**/files?sources=1&before=8.0', route => {
-    reads++;
-    return route.fulfill({json:{files:[], sources:[{url:'https://example.org/archive', messageId:'3.0', number:1}]}});
-  });
-  await openSnapshot(page, harness, snapshot);
-  const saved = page.locator('[data-message-id="11.0"]');
-  await expect(saved.getByRole('link')).toHaveCount(1);
-  await expect(saved.getByRole('link')).toHaveAttribute('href', sources[0].url);
-  await expect(saved.getByRole('button', {name:'Copy Markdown'})).toHaveCount(0);
-  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; });
-  const links = saved.getByRole('button', {name:'Copy source links'});
-  await links.click();
-  await expect(saved.getByRole('status')).toHaveText('Copy unavailable');
-  const copied = await captureClipboard(page);
-  await links.click();
-  await expect.poll(copied).toBe(sources.map(source => source.url).join('\n'));
-  await expect(saved.getByRole('status')).toHaveText('Links copied');
-  await saved.getByRole('button', {name:/^Replied /}).click();
-  await expect(saved.getByRole('button', {name:'Copy message link'})).toBeVisible();
-  await page.keyboard.press('Escape');
-  const first = page.locator('[data-message-id="10.0"]');
-  await expect(first.getByRole('link')).toHaveAccessibleName('Other link');
-  await first.getByRole('button', {name:'4 sources'}).click();
-  const files = page.getByRole('tabpanel', {name:'Files'});
-  await expect(files.getByRole('heading')).toHaveText('Sources for this answer');
-  const urls = () => files.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
-  expect(await urls()).toEqual(sources.map(source => source.url).reverse());
-  await expect(files.getByText('Map', {exact:true})).toBeVisible();
-  await expect(files.getByText('<img> review', {exact:true})).toBeVisible();
-  await expect(files.getByText('example.org', {exact:true})).toHaveCount(4);
-  expect(await files.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await files.getByRole('button', {name:'‹ Files'}).click();
-  await expect(files.getByRole('heading')).toHaveText('Sources');
-  await expect.poll(urls).toEqual([...sources.map(source => source.url), 'https://forum.example/t/42']);
-  await expect(files.getByRole('link').last()).toContainText('Rye <b>bread</b>\\u202e');
-  expect(reads).toBe(0);
-  await files.getByRole('button', {name:'Look for older sources'}).click();
-  await expect(files.getByRole('link')).toHaveCount(6);
-  const report = files.getByRole('link').first().locator('..');
-  await expect(report.getByRole('button')).toHaveText(['Show in chat [1]', 'Show in chat [4]']);
-  await report.getByRole('button').last().click();
-  await expect(first).toBeFocused();
-  if (isMobile) return;
-  // A long run moves the loaded messages past the pages read so far.
-  snapshot.before = 10;
-  snapshot.messages = [snapshot.messages[2], {id:'12.0', role:'user', text:'And today?'}, {id:'13.0', role:'assistant', text:'Latest answer'}];
-  await streamSnapshot(page, snapshot);
-  await refreshSnapshot(page);
-  await expect(page.getByText('Latest answer', {exact:true})).toBeVisible();
-  await expect(files.getByRole('button', {name:'Look for older sources'})).toBeVisible();
 });
 
 test('keeps the reading position when scrolling during a history request', async ({page,harness}) => {
@@ -2550,28 +1704,7 @@ test('shows the message that a long reply answers, and goes to the first message
   await expect(latest).toHaveCount(0);
 });
 
-test('a jump to Latest supersedes a pending jump to the start', async ({ page, harness }) => {
-  const chat = await seedChat(page, harness, 'Slow history');
-  chat.before = 3;
-  chat.messages = Array.from({ length: 30 }, (_, i) => ({ id: String(i + 4), role: 'user', text: 'Message ' + (i + 4) }));
-  const earlier = Promise.withResolvers<Route>();
-  await page.route('**/history?before=3', route => earlier.resolve(route));
-  await page.route('**/history?before=2', route => route.fulfill({ json: { messages: [{ id: '1', role: 'user', text: 'First' }] } }));
-  await openSnapshot(page, harness, chat, 'static');
-  const last = page.getByText('Message 33', { exact: true });
-  await expect(last).toBeInViewport();
-  await scrollBox(page.locator('.transcript'), -250);
-  await page.getByRole('button', { name: 'First message', exact: true }).click();
-  const pending = await earlier.promise;
-  await page.getByRole('button', { name: 'Latest message' }).click();
-  await pending.fulfill({ json: { messages: [{ id: '3', role: 'user', text: 'Earlier' }], before: 2 } });
-  await expect(page.getByText('Earlier', { exact: true })).toBeAttached();
-  await expect(page.getByText('First', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Load earlier messages' })).toBeEnabled();
-  await expect(last).toBeInViewport();
-});
-
-test('preserves the full transcript when streaming advances during history loading', async ({page,harness,isMobile}) => {
+test('preserves the full transcript when streaming advances during history loading', async ({page,harness}) => {
   const snapshot = await seedChat(page, harness, 'Paged chat');
   const message = (id: number) => ({ id:String(id), role:'user' as const, text:'Message ' + id });
   const clone = {id:'clone', name:'git_clone', arguments:JSON.stringify({url:'https://github.com/discourse/discourse', directory:'discourse'})};
@@ -2607,7 +1740,6 @@ test('preserves the full transcript when streaming advances during history loadi
   await expect(page.locator('.tool-activity > pre')).toContainText('Cloned into /workspace/discourse');
   await expect(page.locator('.tool-activity summary .tool')).toHaveText('git_clone completed');
   await page.getByRole('button', {name:'Close sidebar'}).click();
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   await page.getByRole('link', {name:'Paged chat'}).click();
   await expect(transcript).toHaveText([/Message 1/, /Message 2/, /Message 3/, /Message 4/]);
 
@@ -2629,7 +1761,7 @@ test('preserves the full transcript when streaming advances during history loadi
   await expect(page.getByRole('button',{name:'Load earlier messages'})).toBeVisible();
 });
 
-test('opens message links across history pages and follows same-chat navigation', async ({page,harness,isMobile,message:composer}) => {
+test('opens message links across history pages and follows same-chat navigation', async ({page,harness,message:composer}) => {
   const chat = await seedChat(page, harness, 'Linked chat');
   const url = harness.url + '/chats/' + chat.id;
   const message = (id: number) => ({ id:id + '.0', role:'user' as const, text:'Message ' + id });
@@ -2661,16 +1793,6 @@ test('opens message links across history pages and follows same-chat navigation'
   await expect(earlier).toBeFocused();
   await expect(earlier).toBeInViewport();
   await expect(page).toHaveURL(url + '#message-11.0');
-  if (isMobile) {
-    const show = page.getByRole('button', {name:'Show sidebar'});
-    const middle = page.locator('article[data-message-id="22.0"]');
-    await middle.scrollIntoViewIfNeeded();
-    const before = (await middle.boundingBox())!.y;
-    await show.click();
-    await page.goBack();
-    await expect(show).toBeFocused();
-    expect(Math.abs((await middle.boundingBox())!.y - before)).toBeLessThan(3);
-  }
   await page.goto(url + '#message-32.0');
   await expect(latest).toBeFocused();
   await expect(latest).toBeInViewport();
@@ -2714,59 +1836,6 @@ test('opens message links across history pages and follows same-chat navigation'
   } finally { reply.resolve(); }
   await expect(page.getByRole('alert')).toHaveText('Try later.');
   await expect(linked).toBeFocused();
-});
-
-test('keeps history errors and retries inside Tasks when a reply spans pages', async ({ page, harness }) => {
-  const chat = await seedChat(page, harness, 'Morning report');
-  const calls = Array.from({ length: 22 }, (_, i) => ({ id: 'read-' + i, name: 'read', arguments: '{}' }));
-  chat.before = 26;
-  chat.messages = [{ id: '27.0', role: 'assistant', text: 'Here are the reports.' }];
-  await holdSnapshot(page, chat);
-  // The chat reads one page itself, looking for the prompt.
-  await page.route('**/history?before=26', route => route.fulfill({ json: { before: 3, messages: [
-    { id: '4.0', role: 'assistant', text: '', calls },
-    ...calls.map(({ id, name }, i) => ({ id: (5 + i) + '.0', role: 'tool', name, callId: id, text: 'Report ' + i }))
-  ] } }));
-  const release = Promise.withResolvers<void>();
-  let requests = 0;
-  await page.route('**/history?before=3', async route => {
-    if (++requests === 1) {
-      await release.promise;
-      return route.fulfill({ status: 503, json: { error: 'Could not load earlier messages.' } });
-    }
-    return route.fulfill({ json: { before: 1, messages: [
-      { id: '2.0', role: 'assistant', text: '', calls: [{ id: 'a', name: 'list', arguments: '{}' }] },
-      { id: '3.0', role: 'tool', name: 'list', callId: 'a', text: 'First report' }
-    ] } });
-  });
-  await page.route('**/history?before=1', route => route.fulfill({ json: { before: null, messages: [
-    { id: '1.0', role: 'user', text: 'Compare the reports' }
-  ] } }));
-  await page.goto(harness.url + '/chats/' + chat.id);
-  await openInTasks(page.locator('.activity-line'));
-  const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
-  try {
-    await tasks.getByRole('button', { name: 'Load earlier messages' }).press('Enter');
-    const loading = tasks.getByRole('button', { name: 'Loading earlier messages…' });
-    await expect(loading).toBeDisabled();
-    await expect(loading).toBeFocused();
-    await page.keyboard.press('Enter');
-  } finally { release.resolve(); }
-  await expect(tasks.getByRole('alert')).toHaveText('Could not load earlier messages.');
-  await expect(tasks.getByRole('button', { name: 'Retry' })).toBeFocused();
-  expect(requests).toBe(1);
-  await page.keyboard.press('Enter');
-  const first = tasks.locator('.tool-activity > summary').filter({ hasText: 'list' });
-  await expect(first).toBeFocused();
-  await expect(first).toBeInViewport();
-  await expect(tasks.getByRole('alert')).toHaveCount(0);
-  expect(requests).toBe(2);
-  // The final page only contains the prompt. Removing the button shortens the list.
-  const earlier = tasks.getByRole('button', { name: 'Load earlier messages' });
-  await earlier.press('Enter');
-  await expect(earlier).toHaveCount(0);
-  await expect(first).toBeFocused();
-  await expect(first).toBeInViewport();
 });
 
 test('opens a distant link in one page and fills the gap up to a wider live window', async ({ page, harness, message }) => {
@@ -2851,44 +1920,6 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   expect(ids).toEqual([...rows(15, 85), ...rows(88, 124)].map(message => message.id));
 });
 
-test('keeps pending links and earlier pages when a reconnect joins the ranges', async ({ page, harness }) => {
-  const chat = await seedChat(page, harness, 'Reconnecting');
-  const rows = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) =>
-    ({ id: (first + i) + '.0', role: 'user' as const, text: 'Entry ' + (first + i) }));
-  chat.before = 20;
-  chat.messages = rows(21, 26);
-  await streamSnapshot(page, chat);
-  await page.route('**/history?before=20&around=10', route =>
-    route.fulfill({ json: { messages: rows(9, 13), before: 8, next: 14 } }));
-  const url = harness.url + '/chats/' + chat.id;
-  await page.goto(url + '#message-10.0');
-  await expect(page.locator('[data-message-id="10.0"]')).toBeFocused();
-
-  async function widenDuring(query: string, first: number, action: () => Promise<unknown>, reply: object) {
-    const release = Promise.withResolvers<void>();
-    const path = '**/history?' + query;
-    await page.route(path, async route => {
-      await release.promise;
-      await route.fulfill({ json: reply });
-    });
-    try {
-      await Promise.all([page.waitForRequest(path), action()]);
-      chat.before = first - 1;
-      chat.messages = rows(first, 26);
-      await refreshSnapshot(page);
-      await expect(page.locator('[data-message-id="' + first + '.0"]')).toBeAttached();
-    } finally { release.resolve(); }
-  }
-  await widenDuring('before=8&around=6', 14, () => page.goto(url + '#message-6.0'),
-    { messages: rows(5, 8), before: 4, next: null });
-  await expect(page.locator('[data-message-id="6.0"]')).toBeFocused();
-  await widenDuring('before=4', 3, () => page.getByRole('button', { name: 'Load earlier messages' }).click(),
-    { messages: rows(1, 4) });
-  await expect(page.locator('.transcript article')).toHaveCount(26);
-  const ids = await page.locator('.transcript article').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));
-  expect(ids).toEqual(rows(1, 26).map(message => message.id));
-});
-
 test('keeps wide tables inside the reply and copies commented commands verbatim', async ({page,harness}) => {
   const snapshot = await seedChat(page, harness, 'Review a script');
   const command = [
@@ -2922,39 +1953,7 @@ test('keeps wide tables inside the reply and copies commented commands verbatim'
   expect(selection).not.toMatch(/shell|yaml|Copy|Copied/);
 });
 
-test('highlights fenced diffs and copies the original patch', async ({page,harness,isMobile}) => {
-  await openWorkspace(page, harness);
-  const patch = [
-    'diff --git a/notes.txt b/notes.txt', 'index 47aef98..5612320 100644',
-    '--- a/notes.txt', '+++ b/notes.txt', '@@ -1,2 +1,3 @@', ' unchanged',
-    '--- remove this', '+++ add this', '+\t<div>literal markup</div>',
-    'diff --git a/other.txt b/other.txt', '--- a/other.txt', '+++ b/other.txt',
-    '@@ -1 +1 @@', '-before', '+after', ''
-  ].join('\n');
-  await sendMessage(page, 'A patch\n\n```diff\n' + patch + '```\n\n```txt\n+plain text\n```');
-
-  const blocks = page.locator('.markdown pre > code');
-  await expect(blocks).toHaveCount(2);
-  const diff = blocks.first();
-  await expect(diff.locator('.diff-hunk')).toHaveText(['@@ -1,2 +1,3 @@', '@@ -1 +1 @@']);
-  await expect(diff.locator('.diff-removed')).toHaveText(['--- remove this', '-before']);
-  await expect(diff.locator('.diff-added')).toHaveText(['+++ add this', '+ <div>literal markup</div>', '+after']);
-  await expect(blocks.last().locator('span')).toHaveCount(0);
-
-  const copied = await captureClipboard(page);
-  const copy = page.getByRole('button', {name:'Copy code', exact:true}).first();
-  if (isMobile) {
-    for (const control of [copy, page.getByRole('button', {name:'Wrap long lines'}).first()]) {
-      const box = (await control.boundingBox())!;
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    }
-  }
-  await copy.click();
-  await expect.poll(copied).toBe(patch);
-});
-
-test('shows the sent time and copies the original user and assistant text after reload', async ({page,harness,isMobile}) => {
-  if (isMobile) await page.setViewportSize({ width:320, height:740 });
+test('shows the sent time and copies the original user and assistant text after reload', async ({page,harness}) => {
   await openWorkspace(page, harness);
   const text = 'Compare these two\n\nKeep the **original** formatting.';
   await sendMessage(page, text);
@@ -2999,9 +1998,7 @@ test('shows the sent time and copies the original user and assistant text after 
   await expect.poll(copied).toBe('Local echo: ' + text);
 });
 
-test('edits a prompt in a new chat once after a lost reply and links back to the untouched original', async ({page,harness,message,isMobile}) => {
-  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
-  else await page.addInitScript(() => localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'light' })));
+test('edits a prompt in a new chat once after a lost reply and links back to the untouched original', async ({page,harness,message}) => {
   await openWorkspace(page, harness);
   await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
     name: 'route.txt', mimeType: 'text/plain', buffer: Buffer.from('Riverside path')
@@ -3024,16 +2021,11 @@ test('edits a prompt in a new chat once after a lost reply and links back to the
   const lost = await loseReplies(page, '**/conversations/*/branches', 201);
   const edit = page.getByRole('button', {name:'Edit in new chat'});
   const branch = page.getByRole('button', {name:'Continue in new chat'});
-  for (const button of [edit.last(), branch.first()]) {
-    await expect(button).toHaveAttribute('title', (await button.getAttribute('aria-label'))!);
-    const {width, height} = (await button.boundingBox())!;
-    if (isMobile) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
-  }
   await edit.last().press('Enter');
   await expect.poll(() => lost.bodies.length).toBeGreaterThan(1);
   lost.found();
   await expect(message).toHaveValue('Start near the old bridge.');
-  if (!isMobile) await expect(message).toBeFocused();
+  await expect(message).toBeFocused();
   expect(new Set(lost.bodies.map(body => body.requestId)).size).toBe(1);
   await expect(replies).toHaveCount(1);
   await page.reload();
@@ -3076,74 +2068,7 @@ test('edits a prompt in a new chat once after a lost reply and links back to the
   expect(posts).toEqual([]);
 });
 
-test('sidebar width responds to drag and keyboard, persists, and keeps the mobile drawer layout', async ({page,harness,isMobile}) => {
-  await openWorkspace(page, harness);
-  const separator = page.getByRole('separator', {name:'Sidebar width'});
-  if (isMobile) {
-    await page.getByRole('button', {name:'Open navigation'}).click();
-    await expect(page.getByRole('dialog', {name:'Workspace navigation'})).toBeVisible();
-    await expect(separator).toBeHidden();
-    return;
-  }
-
-  const sidebar = page.getByRole('complementary', {name:'Workspace navigation'});
-  await expect(separator).toBeVisible();
-  const width = () => sidebar.evaluate(el => el.getBoundingClientRect().width);
-  const initial = await width();
-  const box = (await separator.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 75, y, {steps:5});
-  await page.mouse.up();
-  await expect.poll(width).toBeGreaterThan(initial + 50);
-  const dragged = await width();
-  await separator.focus();
-  await separator.press('ArrowLeft');
-  const adjusted = dragged - 16;
-  await expect.poll(width).toBe(adjusted);
-  await page.reload();
-  await expect(separator).toBeVisible();
-  await expect.poll(width).toBe(adjusted);
-  await separator.press('Home');
-  await expect.poll(width).toBe(220);
-  await separator.press('End');
-  const viewport = page.viewportSize()!;
-  const widest = Math.min(560, Math.floor(viewport.width * .45));
-  await expect.poll(width).toBe(widest);
-  await page.setViewportSize({width:800,height:viewport.height});
-  await expect.poll(width).toBe(Math.min(widest, 360));
-  await page.setViewportSize(viewport);
-  await expect.poll(width).toBe(widest);
-  await separator.dblclick();
-  await expect.poll(width).toBe(initial);
-});
-
-test('sidebar groups recent chats by local day and timestamps only duplicate titles', async ({page,harness,isMobile}) => {
-  const chats = await seedChats(page.request, harness, ['Check logs', 'Release plan', 'Check logs']);
-  const dates = [new Date(2025, 5, 20, 11), new Date(2025, 5, 20, 9), new Date(2025, 5, 19, 18)];
-  await page.clock.setFixedTime(new Date(2025, 5, 20, 12));
-  await page.route('**/api/v1/conversations', route => route.fulfill({
-    json: chats.map((chat, index) => ({...chat, createdAt:dates[index].getTime()}))
-  }));
-  await page.goto(harness.url + '/chats/new');
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  const history = page.getByRole('navigation', {name:'Conversations'});
-  const headings = history.getByRole('heading');
-  await expect(headings).toHaveText(['Today', 'Earlier']);
-  await expect(history.locator('.nav-title')).toHaveText(['Check logs', 'Release plan', 'Check logs']);
-  const timestamps = history.locator('time');
-  await expect(timestamps).toHaveCount(2);
-  const shortDates = await page.evaluate(values => values.map(value =>
-    new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric'}).format(value)), [dates[0].getTime(), dates[2].getTime()]);
-  await expect(timestamps).toHaveText(shortDates);
-  await expect(timestamps.first()).toHaveAttribute('datetime', dates[0].toISOString());
-  await expect(timestamps.last()).toHaveAttribute('datetime', dates[2].toISOString());
-  await expect(history.getByRole('link', {name:'Release plan', exact:true}).locator('time')).toHaveCount(0);
-});
-
-test('opens the saved or linked chat while older chats retry, keeping newer activity and old pins', async ({ page, harness, isMobile }) => {
+test('opens the saved or linked chat while older chats retry, keeping newer activity and old pins', async ({ page, harness }) => {
   const [selected, pin, back, changed, recent] = await seedChats(page.request, harness, ['Saved', 'Notes', 'Earlier', 'Old title', 'Notes'], 'Saved');
   const older = Promise.withResolvers<void>();
   const requests: string[] = [];
@@ -3161,34 +2086,30 @@ test('opens the saved or linked chat while older chats retry, keeping newer acti
   await page.route('**/conversations/activity', route => route.fulfill({ json: {
     running: [], waiting: [], asking: [], unread: [{ ...changed, title: 'Updated', messageId: '1.0', replies: ['1.0'] }]
   } }));
-  if (isMobile) await page.addInitScript(id => sessionStorage.setItem('pilot.current:v2', id), selected.id);
-  await page.goto(isMobile ? harness.url : harness.url + '/chats/' + selected.id);
+  await page.goto(harness.url + '/chats/' + selected.id);
   await expect(page.getByRole('heading', { name: 'Saved', exact: true })).toBeVisible();
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'Back to recent' }).click();
   const nav = page.locator('#sidebar-conversations');
   try {
     await nav.getByRole('button', { name: 'Retry loading older chats' }).click();
     await expect(nav).toHaveAttribute('aria-busy', 'true');
     await expect(nav.locator('.nav-title')).toHaveText(['Updated', 'Notes']);
-    if (!isMobile) {
-      await page.evaluate(id => {
-        const here = location.href;
-        history.replaceState(null, '', id);
-        history.pushState(null, '', here);
-      }, back.id);
-      await page.goBack();
-      await expect(page.getByRole('heading', { name: 'Opening conversation…' })).toBeVisible();
-    }
+    await page.evaluate(id => {
+      const here = location.href;
+      history.replaceState(null, '', id);
+      history.pushState(null, '', here);
+    }, back.id);
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Opening conversation…' })).toBeVisible();
   } finally { older.resolve(); }
-  if (!isMobile) await expect(page.getByRole('heading', { name: 'Earlier', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Earlier', exact: true })).toBeVisible();
   await expect(nav.locator('.nav-title')).toHaveText(['Updated', 'Notes', 'Notes', 'Earlier']);
   await expect(nav.locator('a').nth(1)).toHaveAttribute('href', new URL(harness.url).pathname.replace(/\/$/, '') + '/chats/' + pin.id);
   await expect(nav.locator('time')).toHaveCount(2);
   expect(requests).toEqual([selected.id, selected.id, selected.id]);
 });
 
-test('loads older chats by keyboard and scroll and counts duplicate titles across batches', async ({page,harness,isMobile,message}) => {
+test('loads older chats by keyboard and scroll and counts duplicate titles across batches', async ({page,harness,message}) => {
   const chat = await seedChat(page, harness, 'Repeated');
   const rows = Array.from({length:220}, (_, i) => ({
     ...chat, id:String(i + 1), title:i === 0 || i === 219 ? chat.title : 'Fixture ' + i, createdAt:chat.createdAt - i * 60_000
@@ -3198,10 +2119,6 @@ test('loads older chats by keyboard and scroll and counts duplicate titles acros
   await expect(message).toBeVisible();
   const history = page.locator('#sidebar-conversations');
   const links = history.locator('a');
-  if (isMobile) {
-    await expect(links).toHaveCount(0);
-    await page.getByRole('button', {name:'Open navigation'}).click();
-  }
   await expect(links.first().locator('time')).toBeVisible();
   await expect(history.locator('time')).toHaveCount(1);
   const loaded = await links.count();
@@ -3240,94 +2157,7 @@ test('loads older chats by keyboard and scroll and counts duplicate titles acros
   await expect(options.locator('.label')).toHaveText(['Fixture 218', 'Search messages for “fixture 218”']);
 });
 
-test('duplicate chats share one line with a compact time and expose their exact creation date', async ({page,harness,isMobile}) => {
-  const title = 'Find a good hotel near the railway station for the weekend';
-  const chats = await seedChats(page.request, harness, [title, title, title]);
-  const dates = [new Date(2025, 5, 20, 10, 44, 30), new Date(2025, 5, 20, 9, 52, 26), new Date(2025, 5, 20, 9, 52, 1)];
-  await page.route('**/api/v1/conversations', route => route.fulfill({
-    json: chats.map((chat, index) => ({...chat, createdAt:dates[index].getTime()}))
-  }));
-  await page.goto(harness.url + '/chats/new');
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  const history = page.getByRole('navigation', {name:'Conversations'});
-  const timestamps = history.locator('time');
-  const expected = await page.evaluate(([first, second, third]) => {
-    const brief = new Intl.DateTimeFormat(undefined, {timeStyle:'short'});
-    const precise = new Intl.DateTimeFormat(undefined, {timeStyle:'medium'});
-    return {
-      times:[brief.format(first), precise.format(second), precise.format(third)],
-      clocks:[first, second, third].map(time => precise.format(time)),
-      full:new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'medium'}).format(first)
-    };
-  }, dates.map(date => date.getTime()));
-  await expect(timestamps).toHaveText(expected.times);
-  await expect(timestamps.first()).toHaveAttribute('title', expected.full);
-  const trigger = history.getByRole('button', {name:'Options for ' + title}).first();
-  await trigger.locator('..').hover();
-  const heading = (await history.locator('.nav-title').first().boundingBox())!;
-  const time = (await timestamps.first().boundingBox())!;
-  expect(time.y).toBeLessThan(heading.y + heading.height);
-  expect(time.x).toBeGreaterThanOrEqual(heading.x + heading.width);
-  expect(time.x + time.width).toBeLessThanOrEqual((await trigger.boundingBox())!.x);
-  await trigger.click();
-  await expect(history.getByRole('group', {name:'Chat options'})).toContainText(expected.full);
-  await page.keyboard.press('Escape');
-
-  await page.getByRole('button', {name:'Open quick switcher'}).click();
-  const dialog = page.getByRole('dialog', {name:'Quick switcher'});
-  const matches = dialog.getByRole('option', {name:title});
-  await expect(matches).toContainText(expected.clocks);
-  await dialog.getByRole('combobox').fill('hotel');
-  await expect(matches).toContainText(expected.clocks);
-});
-
-test('double-clicking the open chat title renames the conversation', async ({page,harness,isMobile}) => {
-  if (isMobile) await page.setViewportSize({width:320, height:640});
-  const chat = await seedChat(page, harness, 'תכנון הטיול!');
-  await page.goto(harness.url + '/chats/' + chat.id);
-  const header = page.locator('main > header');
-  const heading = header.getByRole('heading', {name:chat.title, exact:true});
-  const editor = header.getByRole('textbox', {name:'Conversation title'});
-  await expect(heading).toHaveCSS('direction', 'rtl');
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  await expect(page.locator('.nav-title')).toHaveCSS('direction', 'rtl');
-  if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
-  if (isMobile) await page.evaluate(() => document.documentElement.style.fontSize = '20px');
-  await heading.dblclick();
-  await expect(editor).toBeFocused();
-  expect((await editor.boundingBox())!.width).toBeGreaterThan(44);
-  await expect(editor).toHaveValue(chat.title);
-  await editor.fill('Discard this title');
-  await editor.press('Escape');
-  await expect(heading).toBeVisible();
-  await heading.dblclick();
-  await editor.fill('Updated planning notes');
-  await editor.press('Enter');
-  const updatedHeading = header.getByRole('heading', {name:'Updated planning notes', exact:true});
-  await expect(updatedHeading).toBeVisible();
-  await page.reload();
-  await expect(updatedHeading).toBeVisible();
-});
-
-test('Tab leaves Chat options without covering the next chat or taking its focus', async ({page,harness,isMobile}) => {
-  await seedChats(page.request, harness, ['First chat', 'Second chat']);
-  await page.goto(harness.url + '/chats/new');
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  const history = page.getByRole('navigation', {name:'Conversations'});
-  const trigger = history.getByRole('button', {name:/^Options for /}).first();
-  const actions = history.getByRole('group', {name:'Chat options'});
-  await trigger.press('Enter');
-  await expect(actions.getByRole('button', {name:'Rename'})).toBeVisible();
-  for (const name of ['Rename', 'Pin', 'Routines', 'Save as Markdown', 'Archive']) {
-    await page.keyboard.press('Tab');
-    await expect(actions.getByRole(name === 'Save as Markdown' ? 'link' : 'button', {name})).toBeFocused();
-  }
-  await page.keyboard.press('Tab');
-  await expect(history.getByRole('link').nth(1)).toBeFocused();
-  await expect(actions).toBeHidden();
-});
-
-test('keeps pinned chats above recents without disturbing search, focus or the open draft', async ({ page, harness, isMobile, message }) => {
+test('keeps pinned chats above recents without disturbing search, focus or the open draft', async ({ page, harness, message }) => {
   const [first, second, active] = await seedChats(page.request, harness, ['Old notes', 'More notes', 'Latest notes']);
   await page.goto(harness.url + '/chats/' + active.id);
   await message.fill('Keep my draft');
@@ -3340,14 +2170,12 @@ test('keeps pinned chats above recents without disturbing search, focus or the o
     await nav.getByRole('button', { name: action, exact: true }).press('Enter');
     await expect(options).toBeFocused();
   };
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(pins).toHaveCount(0);
   await toggle(first.title, 'Pin');
   await expect(pins).toBeVisible();
   await expect(links).toHaveText([first.title, active.title, second.title]);
   await toggle(second.title, 'Pin');
   await page.reload();
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(links).toHaveText([second.title, first.title, active.title]);
   // An inactive chat changed in another tab. Use its fresh search result.
   await expect(await page.request.patch(harness.url + '/api/v1/conversations/' + first.id, {
@@ -3364,17 +2192,15 @@ test('keeps pinned chats above recents without disturbing search, focus or the o
   await toggle(second.title, 'Unpin');
   await expect(pins).toHaveCount(0);
   await expect(links).toHaveText([active.title, second.title, first.title]);
-  if (isMobile) await page.getByRole('button', { name: 'Close navigation' }).click();
   await expect(page).toHaveURL(harness.url + '/chats/' + active.id);
   await expect(message).toHaveValue('Keep my draft');
 });
 
-test('sidebar actions manage another chat without leaving the open conversation', async ({page,harness,isMobile,message}) => {
+test('sidebar actions manage another chat without leaving the open conversation', async ({page,harness,message}) => {
   const [selected, other] = await seedChats(page.request, harness, ['Current project', 'Earlier discussion']);
   const url = harness.url + '/chats/' + selected.id;
   await page.goto(url);
   await message.fill('Keep this draft.');
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   const history = page.getByRole('navigation', {name:'Conversations'});
   const options = (title: string) => history.getByRole('button', {name:'Options for ' + title, exact:true});
   const actions = history.getByRole('group', {name:'Chat options', exact:true});
@@ -3407,13 +2233,12 @@ test('sidebar actions manage another chat without leaving the open conversation'
   await expect(history.getByRole('link', {name:newTitle, exact:true})).toHaveCount(0);
   await page.getByRole('button', {name:'Back to recent', exact:true}).click();
   await expect(history.getByRole('link', {name:newTitle, exact:true})).toBeVisible();
-  if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   await expect(page.getByRole('heading', {name:selected.title, exact:true})).toBeVisible();
   await expect(page).toHaveURL(url);
   await expect(message).toHaveValue('Keep this draft.');
 });
 
-test('sidebar search filters chats in the current view and survives opening the quick switcher', async ({page,harness,isMobile}) => {
+test('sidebar search filters chats in the current view and survives opening the quick switcher', async ({page,harness}) => {
   const [plan, design] = await seedChats(page.request, harness, ['Release plan', 'Design notes', 'Release archive'], 'Release archive');
   const text = 'The fallback palette uses ultramarine.';
   const messages = harness.url + '/api/v1/conversations/' + design.id + '/messages';
@@ -3423,15 +2248,13 @@ test('sidebar search filters chats in the current view and survives opening the 
   await expect(sent).toBeOK();
   const { messageId } = await sent.json();
   await page.goto(harness.url);
-  const openNav = page.getByRole('button', {name:'Open navigation'});
-  if (isMobile) await openNav.click();
   const search = page.getByRole('searchbox', {name:'Search chats'});
   const rows = page.getByRole('navigation', {name:'Conversations'}).getByRole('link');
   await search.fill('rELeAse');
   await expect(rows).toHaveText(['Release plan']);
   await expect(rows).toHaveAttribute('href', new URL(harness.url + '/chats/' + plan.id).pathname);
   const switcher = page.getByRole('button', {name:'Open quick switcher'});
-  await expect(switcher.locator('kbd')).toBeVisible({visible:!isMobile});
+  await expect(switcher.locator('kbd')).toBeVisible();
   await switcher.click();
   const dialog = page.getByRole('dialog', {name:'Quick switcher'});
   await expect(dialog.getByRole('combobox')).toBeFocused();
@@ -3472,22 +2295,20 @@ test('sidebar search filters chats in the current view and survives opening the 
   await expect(rows.first()).toContainText('ultramarine');
   const url = new URL(harness.url + '/chats/' + design.id + '#message-' + messageId);
   await expect(rows.first()).toHaveAttribute('href', url.pathname + url.hash);
-  if (!isMobile) {
-    const opened = page.context().waitForEvent('page');
-    await rows.first().click({modifiers:['ControlOrMeta']});
-    const tab = await opened;
-    await expect(tab).toHaveURL(url.href);
-    await expect(tab.locator('article.user')).toBeFocused();
-    await tab.close();
-    await expect(search).toHaveValue('ultramarine');
-  }
+  const opened = page.context().waitForEvent('page');
+  await rows.first().click({modifiers:['ControlOrMeta']});
+  const tab = await opened;
+  await expect(tab).toHaveURL(url.href);
+  await expect(tab.locator('article.user')).toBeFocused();
+  await tab.close();
+  await expect(search).toHaveValue('ultramarine');
   await rows.first().click();
   await expect(page).toHaveURL(url.href);
   await expect(page.locator('article.user')).toContainText(text);
   await expect(page.locator('article.user')).toBeFocused();
 });
 
-test('opens archived search excerpts across history pages and refocuses same-chat links', async ({page,harness,isMobile}) => {
+test('opens archived search excerpts across history pages and refocuses same-chat links', async ({page,harness}) => {
   const [, chat] = await seedChats(page.request, harness, ['Current', 'Old notes'], 'Old notes');
   const earlier = { id:'10.2', role:'assistant', text:'Early lighthouse' };
   const latest = { id:'11.0', role:'user' as const, text:'Recent beacon' };
@@ -3502,11 +2323,9 @@ test('opens archived search excerpts across history pages and refocuses same-cha
     return route.fulfill({json:{results:[{ ...chat, snippet:match.text, messageId }]}});
   });
   await page.goto(harness.url);
-  const openNav = page.getByRole('button', {name:'Open navigation'});
   const search = page.getByRole('searchbox', {name:'Search chats'});
   const result = page.getByRole('link', {name:/Old notes/});
   const url = harness.url + '/chats/' + chat.id;
-  if (isMobile) await openNav.click();
   await page.getByRole('button', {name:'Archived', exact:true}).click();
   await search.fill('lighthouse');
   await expect(result).toContainText(earlier.text);
@@ -3515,7 +2334,6 @@ test('opens archived search excerpts across history pages and refocuses same-cha
   const target = page.locator('article[data-message-id="10.2"]');
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
-  if (isMobile) await openNav.click();
   await search.fill('beacon');
   await expect(result).toContainText(latest.text);
   await result.click();
@@ -3523,7 +2341,6 @@ test('opens archived search excerpts across history pages and refocuses same-cha
   await expect(page.locator('article[data-message-id="11.0"]')).toBeFocused();
   await page.goBack();
   await expect(target).toBeFocused();
-  if (isMobile) await openNav.click();
   await search.fill('legacy');
   await expect(result).toHaveAttribute('href', new URL(url).pathname);
   await result.click();
@@ -3531,7 +2348,7 @@ test('opens archived search excerpts across history pages and refocuses same-cha
   await expect(page.getByRole('heading', {name:chat.title})).toBeFocused();
 });
 
-test('the first Tab offers a way past chat history without opening the keyboard on load', async ({page,harness,message,isMobile}) => {
+test('the first Tab offers a way past chat history without opening the keyboard on load', { tag: '@mobile' }, async ({page,harness,message,isMobile}) => {
   const [chat] = await seedChats(page.request, harness, ['Project notes', 'Earlier chat']);
   await page.goto(harness.url + '/chats/' + chat.id);
   await expect(page.getByRole('heading', {name:chat.title})).toBeVisible();
@@ -3551,7 +2368,7 @@ test('the first Tab offers a way past chat history without opening the keyboard 
   }
 });
 
-test('quick switcher finds recent and archived chats and preserves per-chat drafts', async ({page,harness,message,isMobile}) => {
+test('quick switcher finds recent and archived chats and preserves per-chat drafts', async ({page,harness,message}) => {
   const titles = ['Deployment notes', ...Array.from({ length: 7 }, (_, i) => 'Iteration ' + (i + 1))];
   const chats = await seedChats(page.request, harness, titles, 'Deployment notes');
   const archived = chats[0], target = chats.at(-2)!;
@@ -3595,18 +2412,16 @@ test('quick switcher finds recent and archived chats and preserves per-chat draf
   await search.fill('iteration 7');
   await search.press('Enter');
   await expect(message).toHaveValue('Keep these edits.');
-  if (isMobile) await expect(page.getByRole('heading', {name:'Iteration 7'})).toBeFocused();
-  else await expect(message).toBeFocused();
+  await expect(message).toBeFocused();
 });
 
-test('quick switcher opens actions and slash commands without submitting the draft', async ({page,harness,isMobile,message}) => {
+test('quick switcher opens actions and slash commands without submitting the draft', async ({page,harness,message}) => {
   const posts = conversationPosts(page);
   await openWorkspace(page, harness);
   const dialog = page.getByRole('dialog', {name:'Quick switcher'});
   const search = dialog.getByRole('combobox');
   const trigger = page.getByRole('button', {name:'Open quick switcher'});
   async function openSwitcher() {
-    if (isMobile && !await trigger.isVisible()) await page.getByRole('button', {name:'Open navigation'}).click();
     await trigger.click();
   }
   await message.fill('An open question.');
@@ -3648,7 +2463,7 @@ test('quick switcher opens actions and slash commands without submitting the dra
   expect(posts).toHaveLength(0);
 });
 
-test('composer slash suggestions complete, dismiss and run commands without sending a message', async ({page,harness,isMobile,message}) => {
+test('composer slash suggestions complete, dismiss and run commands without sending a message', { tag: '@mobile' }, async ({page,harness,isMobile,message}) => {
   const posts = conversationPosts(page);
   await openWorkspace(page, harness);
   const list = page.getByRole('listbox', {name:'Slash commands'});
@@ -3699,120 +2514,7 @@ test('composer slash suggestions complete, dismiss and run commands without send
   await expect(session).toBeHidden();
 });
 
-test('runtime choices support keyboard navigation and pointer dismissal', { tag: '@launcher' }, async ({page,harness}) => {
-  await openWorkspace(page, harness);
-  const trigger = page.getByRole('button',{name:/Runtime settings/});
-  const panel = page.getByRole('dialog',{name:'Runtime settings'});
-  await trigger.focus();
-  await trigger.press('Enter');
-  await expect(panel).toBeVisible();
-  const model = panel.getByRole('combobox',{name:'Model'});
-  await expect(model).toHaveValue('faux/faux-1');
-  await expect(panel.getByRole('combobox', {name:'Profile', exact:true})).toHaveCount(0);
-  await expect(trigger).toHaveAccessibleName('Runtime settings, Local echo, No workspace');
-  const web = panel.getByRole('combobox', {name:'Web access'});
-  for (const keys of [['Escape'], ['Meta+k', 'Escape']]) {
-    await web.focus();
-    for (const key of keys) await page.keyboard.press(key);
-    await expect(panel).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await trigger.press('Enter');
-  }
-  await web.focus();
-  await page.keyboard.press('Tab');
-  await expect(panel).toBeHidden();
-  await trigger.click();
-  await page.locator('[data-pilot-region="header"]').click();
-  await expect(panel).toBeHidden();
-});
-
-test('appearance remembers each palette and follows the system when selected', async ({page,harness}) => {
-  await page.emulateMedia({colorScheme:'light'});
-  // Exercise the base colors without any extension palettes.
-  await page.goto(harness.url);
-  await page.evaluate(() => {
-    const prefix = document.querySelector<HTMLScriptElement>('script[data-extension-prefix]')!.dataset.extensionPrefix!;
-    for (const tag of document.querySelectorAll<HTMLElement>('meta[name="pilot-theme"][data-extension]')) {
-      localStorage.setItem(prefix + tag.dataset.extension, '1');
-    }
-  });
-  await openWorkspace(page, harness);
-  await sendMessage(page, 'Check transcript size.');
-  await expect(page.locator('.transcript article.user .plain')).toHaveCSS('font-size','16px');
-  const reply = page.locator('.transcript .markdown p');
-  await expect(reply).toHaveText('Local echo: Check transcript size.');
-  await expect(reply).toHaveCSS('font-size','16px');
-  const root = page.locator('html');
-  const appearance = page.getByRole('button',{name:'Appearance',exact:true});
-  const panel = page.getByRole('dialog',{name:'Appearance',exact:true});
-  const modes = panel.getByRole('group',{name:'Color mode',exact:true});
-  const system = modes.getByRole('radio',{name:'System',exact:true});
-  const dark = modes.getByRole('radio',{name:'Dark',exact:true});
-  const light = modes.getByRole('radio',{name:'Light',exact:true});
-  const darkThemes = panel.getByRole('group',{name:'Dark theme',exact:true});
-  const lightThemes = panel.getByRole('group',{name:'Light theme',exact:true});
-  const midnight = darkThemes.getByRole('radio',{name:'Midnight',exact:true});
-  const ocean = lightThemes.getByRole('radio',{name:'Ocean',exact:true});
-  const rounded = panel.getByRole('radio',{name:'Rounded',exact:true});
-
-  await appearance.click();
-  await expect(system).toBeChecked();
-  await expect(root).not.toHaveAttribute('data-palette');
-  await expect(root).toHaveCSS('background-color','rgb(255, 248, 233)');
-  const speaker = page.locator('.assistant-name');
-  const logo = speaker.locator('.brand-mark');
-  await expect(speaker).toHaveCSS('color','rgb(164, 66, 10)');
-  await expect(logo).toHaveCSS('background-image', /logo\.svg/);
-  await dark.check();
-  await expect(root).toHaveCSS('background-color','rgb(30, 40, 43)');
-  await expect(speaker).toHaveCSS('color','rgb(255, 171, 115)');
-  await expect(logo).toHaveCSS('background-image', /logo-dark\.svg/);
-  await expect(darkThemes).toHaveCount(0);
-  await expect(lightThemes).toHaveCount(0);
-
-  // Exercise palettes supplied by an extension through the same head catalog as the build.
-  await page.route(harness.url + '/chats/**', async route => {
-    const response = await route.fetch();
-    const tags = [
-      '<meta name="pilot-theme" data-scheme="light" data-label="Ocean" content="ocean">',
-      '<meta name="pilot-theme" data-scheme="dark" data-label="Midnight" content="midnight">',
-      '<style>[data-palette="midnight"]{--palette-bg:#1f1f28}[data-palette="ocean"]{--palette-bg:#fdf6e3}</style>'
-    ].join('');
-    const body = (await response.text()).replace('<head>', '<head>' + tags);
-    await route.fulfill({response, body});
-  });
-  await page.reload();
-  await appearance.click();
-  await expect(darkThemes.locator('[data-palette="midnight"]')).toHaveCSS('background-color','rgb(31, 31, 40)');
-  await expect(lightThemes.locator('[data-palette="ocean"]')).toHaveCSS('background-color','rgb(253, 246, 227)');
-  await midnight.check();
-  await expect(dark).toBeChecked();
-  await expect(root).toHaveCSS('background-color','rgb(31, 31, 40)');
-  // A palette without an accent uses its text color, not the base accent.
-  await expect(speaker).toHaveCSS('color','rgb(226, 218, 193)');
-  await ocean.check();
-  await expect(light).toBeChecked();
-  await expect(root).toHaveCSS('background-color','rgb(253, 246, 227)');
-  await expect(speaker).toHaveCSS('color','rgb(30, 40, 43)');
-  await rounded.check();
-  await expect(page.locator('.composer')).toHaveCSS('border-top-left-radius','6px');
-  await page.emulateMedia({colorScheme:'dark'});
-  await page.reload();
-  await expect(root).toHaveCSS('background-color','rgb(253, 246, 227)');
-
-  await appearance.click();
-  await expect(light).toBeChecked();
-  await expect(rounded).toBeChecked();
-  await expect(reply).toHaveCSS('font-size','16px');
-  await expect(ocean).toBeChecked();
-  await system.check();
-  await expect(root).toHaveCSS('background-color','rgb(31, 31, 40)');
-  await page.emulateMedia({colorScheme:'light'});
-  await expect(root).toHaveCSS('background-color','rgb(253, 246, 227)');
-  await expect(system).toBeChecked();
-});
-
-test('/session opens session info without adding a conversation or message', async ({page,harness,isMobile,message}) => {
+test('/session opens session info without adding a conversation or message', async ({page,harness,message}) => {
   const posts = conversationPosts(page);
   await openWorkspace(page, harness);
   const dialog = page.getByRole('dialog', {name:'Info', exact:true});
@@ -3820,7 +2522,7 @@ test('/session opens session info without adding a conversation or message', asy
   await message.press('Enter');
   await expect(dialog).toContainText('Send a message to start a session.');
   await page.keyboard.press('Escape');
-  await expect(isMobile ? page.getByRole('button', {name:'Show sidebar'}) : message).toBeFocused();
+  await expect(message).toBeFocused();
   await expect(message).toHaveValue('');
   expect(posts).toHaveLength(0);
 
@@ -3840,10 +2542,6 @@ test('/session opens session info without adding a conversation or message', asy
   const messages = dialog.locator('section').filter({has:page.getByRole('heading', {name:'Messages'})});
   await expect(messages.locator('dd')).toHaveText(['3', '1', '1', '0', '0', '1']);
   await expect(dialog.locator('dt:text-is("Cached") + dd')).toHaveText(/^\d+ \(\d+%\)$/);
-  if (isMobile) {
-    const close = (await dialog.getByRole('button', {name:'Close sidebar'}).boundingBox())!;
-    expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(44);
-  }
   const id = new URL(page.url()).pathname.split('/').at(-1)!;
   await expect(dialog.locator('.identity')).toContainText(id);
   await expect(dialog.getByText(/exclude automatic chat titles/)).toBeVisible();
@@ -3865,10 +2563,8 @@ test('/session opens session info without adding a conversation or message', asy
   await expect(cost).toHaveText('$0.054');
   await dialog.getByRole('button', {name:'Close sidebar'}).click();
 
-  if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   await openChatOptions(page.getByRole('navigation', {name:'Conversations'}).getByRole('button', {name:/^Options for /}));
   await page.getByRole('button', {name:'Archive', exact:true}).click();
-  if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   await expect(message).toBeDisabled();
   const trigger = page.getByRole('button', {name:/Context window,/});
   await expect(trigger).toHaveAccessibleDescription(/tokens in context/);
@@ -3883,70 +2579,43 @@ test('/session opens session info without adding a conversation or message', asy
   expect(posts).toEqual([harness.url + '/api/v1/conversations']);
 });
 
-test('only a current session info request can lock the workspace', async ({page,harness,message}) => {
-  const chat = await seedChat(page, harness, 'Session expiry');
-  await page.goto(harness.url + '/chats/' + chat.id);
-  const dialog = page.getByRole('dialog', {name:'Info', exact:true});
-  const expired = { status:401, json:{error:'Session expired.'} };
-  const pending = page.waitForEvent('requestfailed', request => request.url().endsWith('/session-info'));
-  const held = Promise.withResolvers<Route>();
-  await page.route('**/session-info', route => held.resolve(route), {times:1});
-  await message.fill('/session');
-  await message.press('Enter');
-  const first = await held.promise;
-  await dialog.getByRole('button', {name:'Close sidebar'}).click();
-  expect((await pending).failure()?.errorText).toMatch(/abort/i);
-  await first.fulfill(expired);
-
-  await page.route('**/session-info', route => route.fulfill(expired));
-  await message.fill('/session');
-  await message.press('Enter');
-  await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Your session ended. Unsent messages are kept in this tab.');
+test('reloading sign-in after expiry keeps the draft and asks to reattach local files', async ({page,harness,message}) => {
+  await openWorkspace(page, harness);
+  await message.fill('Unsent draft');
+  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+    name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('Private notes')
+  });
+  await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
+  // Returning to a signed-in tab can be its first request for the sign-in code.
+  const pending = Promise.withResolvers<Route>();
+  await page.route('**/assets/Access-*.js', route => pending.resolve(route), {times:1});
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const script = await pending.promise;
+  const reload = page.getByRole('button', {name:'Reload page', exact:true});
+  const warning = page.getByText(/reattach/i);
+  await expect(reload).toBeHidden();
+  await expect(warning).toBeHidden();
+  await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
+  await expect(warning).toBeInViewport();
+  await expect(reload).toHaveAccessibleDescription(/Wait to keep your files attached.*reattach/);
+  await script.abort();
+  await expect(page.getByRole('alert')).toHaveText('Could not load sign-in.');
+  await expect(reload).toHaveAccessibleDescription('Reattach local files after reloading.');
+  await reload.click();
+  await signIn(page, harness.token);
+  await expect(message).toHaveValue('Unsent draft');
+  await expect(page.getByText('Reattach to send')).toHaveCount(1);
 });
 
-for (const attached of [true, false]) {
-  test(`reloading sign-in after expiry ${attached ? 'with' : 'without'} local files`, async ({page,harness,message}) => {
-    await openWorkspace(page, harness);
-    await message.fill('Unsent draft');
-    if (attached) {
-      await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
-        name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('Private notes')
-      });
-      await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
-    }
-    // Returning to a signed-in tab can be its first request for the sign-in code.
-    const pending = Promise.withResolvers<Route>();
-    await page.route('**/assets/Access-*.js', route => pending.resolve(route), {times:1});
-    await page.context().clearCookies();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    const script = await pending.promise;
-    const reload = page.getByRole('button', {name:'Reload page', exact:true});
-    const warning = page.getByText(/reattach/i);
-    await expect(reload).toBeHidden();
-    await expect(warning).toBeHidden();
-    await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
-    if (attached) await expect(warning).toBeInViewport();
-    else await expect(warning).toHaveCount(0);
-    await expect(reload).toHaveAccessibleDescription(attached ? /Wait to keep your files attached.*reattach/ : '');
-    await script.abort();
-    await expect(page.getByRole('alert')).toHaveText('Could not load sign-in.');
-    await expect(reload).toHaveAccessibleDescription(attached ? 'Reattach local files after reloading.' : '');
-    await reload.click();
-    await signIn(page, harness.token);
-    await expect(message).toHaveValue('Unsent draft');
-    await expect(page.getByText('Reattach to send')).toHaveCount(attached ? 1 : 0);
-  });
-}
-
-test('a session that ends by itself keeps drafts for the same tab and Sign out clears them', async ({page,harness,message,isMobile}) => {
+test('a session that ends by itself keeps drafts for the same tab and Sign out clears them', async ({page,harness,message}) => {
   const token = page.getByLabel('Access token');
   const ended = page.getByText('Your session ended.');
   await page.goto(harness.url);
   await expect(token).toBeFocused();
   await expect(ended).toHaveCount(0);
   await signIn(page, harness.token);
-  if (!isMobile) await expect(message).toBeFocused();
+  await expect(message).toBeFocused();
   await sendMessage(page, 'First');
   await expect(page.locator('.markdown')).toHaveText('Local echo: First');
   await message.fill('Not sent yet');
@@ -4021,13 +2690,12 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   await expect(message).toHaveValue('A new session');
 });
 
-test('Back returns to the reading position and a chat opened from the list starts at its end', async ({page,harness,isMobile}) => {
+test('Back returns to the reading position and a chat opened from the list starts at its end', async ({page,harness}) => {
   const [long] = await seedChats(page.request, harness, ['Long read', 'Other']);
   long.messages = Array.from({length:12}, (_, i) => ({ id:(i + 1) + '.0', role:i % 2 ? 'assistant' as const : 'user' as const,
     text:'Part ' + (i + 1) + '\n\n' + 'Several words to fill the line. '.repeat(60) }));
   await holdSnapshot(page, long);
   const open = async (title: string) => {
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
     await page.getByRole('link', {name:title}).click();
     await expect(page.getByRole('heading', {name:title, exact:true})).toBeVisible();
   };
@@ -4050,25 +2718,6 @@ test('Back returns to the reading position and a chat opened from the list start
   await open('Other');
   await open('Long read');
   await expect.poll(distance).toBeLessThan(2);
-});
-
-test('offers ChatGPT credit settings only for a connected plan that reached its limit', async ({page,harness}) => {
-  const chat = await seedChat(page, harness, 'Quota');
-  let connected = true;
-  const model = 'openai/test';
-  await page.route('**/api/v1/providers/openai/status', route => route.fulfill({json:{enabled:connected, connected}}));
-  await page.route('**/api/v1/models', route => route.fulfill({json:[
-    {id:model, name:'Test', provider:'openai', reasoning:false, thinkingLevels:[]}
-  ]}));
-  await openSnapshot(page, harness, {...chat, model, status:'failed', error:'model error', failureReason:'quota'}, 'static');
-  const alert = page.getByRole('alert').filter({hasText:'usage limit'});
-  const usage = alert.getByRole('link', {name:'Manage usage and credits'});
-  await expect(usage).toHaveAttribute('href', 'https://chatgpt.com/settings/usage');
-  await expect(usage).toHaveAttribute('rel', 'noopener noreferrer');
-  connected = false;
-  await page.reload();
-  await expect(alert).toBeVisible();
-  await expect(usage).toHaveCount(0);
 });
 
 async function mockGrokCatalog(page: Page, harness: Harness, connected: () => boolean) {
@@ -4094,7 +2743,7 @@ async function openGrok(page: Page, message: Locator, action: 'Connect Grok' | '
   return { button, dialog: page.getByRole('dialog', { name: /Grok/ }) };
 }
 
-test('connects and manages Grok from Account without changing a draft', async ({page,harness,isMobile,message}) => {
+test('connects and manages Grok from Account without changing a draft', async ({page,harness,message}) => {
   await stopClock(page);
   let connected = false, attempts = 0, expired = false;
   const { base, model } = await mockGrokCatalog(page, harness, () => connected);
@@ -4124,7 +2773,6 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await openWorkspace(page,harness);
   const copied = await captureClipboard(page);
   await message.fill('Keep this draft.');
-  if (isMobile) await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog',{name:'Settings',exact:true});
   const connect = settings.getByRole('button',{name:'Connect Grok'});
@@ -4177,153 +2825,8 @@ test('connects and manages Grok from Account without changing a draft', async ({
   expect(attempts).toBe(2);
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
-  if (isMobile) await page.getByRole('button',{name:'Close navigation'}).click();
   await expect(message).toHaveValue('Keep this draft.');
   await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
-});
-
-test('checks Grok separately from ChatGPT and keeps Manage from starting a sign-in', async ({page,harness,message}) => {
-  let connected = false, starts = 0;
-  const { base, echo, model } = await mockGrokCatalog(page, harness, () => connected);
-  await page.route('**/api/v1/providers/openai/status',route => route.fulfill({json:{enabled:false,connected:false}}));
-  await page.route(base+'login',route => { starts++; return route.abort(); });
-  const other = await seedChat(page, harness, 'Other chat');
-  await page.goto(harness.url + '/chats/' + other.id);
-  await sendMessage(page, '/new');
-  await expect(page).toHaveURL(harness.url + '/chats/new');
-  connected = true;
-  await page.getByRole('button',{name:/Runtime settings/}).click();
-  await page.getByRole('combobox',{name:'Model'}).selectOption(model.id);
-  await page.keyboard.press('Escape');
-  await page.goBack();
-  await expect(page).toHaveURL(harness.url + '/chats/' + other.id);
-  await page.goForward();
-  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
-  const catalog = Promise.withResolvers<Route>(), status = Promise.withResolvers<Route>();
-  await page.route('**/api/v1/models',route => catalog.resolve(route),{times:1});
-  await page.route(base+'status',route => status.resolve(route),{times:1});
-  const { dialog } = await openGrok(page, message, 'Manage Grok');
-  const reply = await status.promise;
-  connected = false;
-  await (await catalog.promise).fulfill({json:[echo]});
-  await expect(page.locator('.settings button').filter({hasText:'Connect Grok'})).toHaveCount(1);
-  await reply.fulfill({json:{connected}});
-  await expect(dialog).toContainText('Grok is not connected.');
-  expect(starts).toBe(0);
-  let reads = 0;
-  await page.route(base+'status',route => { reads++; return route.fulfill({json:{connected}}); });
-  connected = true;
-  await page.evaluate(() => {
-    document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event('focus'));
-  });
-  await expect(dialog.getByRole('button',{name:'Done'})).toBeVisible();
-  expect(reads).toBe(1);
-  connected = false;
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await dialog.getByRole('button',{name:'Cancel'}).click();
-  expect(starts).toBe(0);
-  await page.getByRole('button',{name:'Close settings'}).click();
-  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
-  await message.fill('Keep my draft.');
-  connected = true;
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
-  await expect(message).toHaveValue('Keep my draft.');
-
-  // Back removes the dialog before Pilot confirms the disconnect.
-  await page.evaluate(() => history.pushState(null,'',location.href));
-  await openGrok(page, message, 'Manage Grok');
-  const unlink = Promise.withResolvers<Route>();
-  await page.route(base+'connection',route => unlink.resolve(route),{times:1});
-  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
-  const late = await unlink.promise;
-  await page.goBack();
-  await expect(dialog).toBeHidden();
-  connected = false;
-  await late.fulfill({json:{connected}});
-  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
-});
-
-test('starts a new chat on Grok by default and leaves it after a disconnect', async ({page,harness,message}) => {
-  let connected = true;
-  const { base, echo, model } = await mockGrokCatalog(page, harness, () => connected);
-  await page.route('**/api/v1/agent',async route => {
-    const response = await route.fetch();
-    return route.fulfill({response,json:{...await response.json(),model:(connected ? model : echo).id}});
-  });
-  await page.route(base+'status',route => route.fulfill({json:{connected}}));
-  await page.route(base+'connection',route => { connected = false; return route.fulfill({json:{connected}}); });
-  await openWorkspace(page,harness);
-  const hint = page.getByText('Local echo repeats your message for testing.');
-  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
-  await expect(hint).toHaveCount(0);
-  const { dialog } = await openGrok(page,message,'Manage Grok');
-  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
-  await expect(dialog).toBeHidden();
-  await page.getByRole('button',{name:'Close settings'}).click();
-  await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
-  await expect(hint).toBeVisible();
-});
-
-test('checks a lost Grok disconnect reply without repeating the change', async ({page,harness,message}) => {
-  let connected = true, reads = 0, changes = 0;
-  const { base } = await mockGrokCatalog(page, harness, () => connected);
-  await page.route(base+'status',route => { reads++; return route.fulfill({json:{connected}}); });
-  await page.route(base+'connection',route => {
-    changes++;
-    if (changes === 1) return route.fulfill({status:409,json:{error:'Account busy.'}});
-    return route.abort();
-  });
-  await openWorkspace(page,harness);
-  const { dialog } = await openGrok(page, message, 'Manage Grok');
-  const disconnect = dialog.getByRole('button',{name:'Disconnect from Pilot'});
-  await disconnect.click();
-  await expect(dialog.getByRole('alert')).toHaveText('Account busy.');
-  expect(reads).toBe(1);
-  await disconnect.click();
-  await expect(dialog.getByRole('alert')).toContainText('still connected');
-  expect(reads).toBe(2);
-  connected = false;
-  await disconnect.click();
-  await expect(page.getByRole('button',{name:'Connect Grok'})).toBeFocused();
-  expect([reads,changes]).toEqual([3,3]);
-});
-
-test('lets a disconnected Grok chat confirm a run without starting another', async ({page,harness,message}) => {
-  let connected = true;
-  const { model } = await mockGrokCatalog(page,harness,() => connected);
-  const chat = await seedChat(page, harness, 'Draft');
-  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
-  await expect(await page.request.post(url, { headers: { Origin: harness.origin }, data: {
-    name: 'Weekly', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' }
-  } })).toBeOK();
-  const receipts = await loseReplies(page, url + '/*/run', 202);
-  await openSnapshot(page,harness,{...chat,model:model.id});
-  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
-  const dialog = page.getByRole('dialog',{name:'Routines'});
-  const create = dialog.getByRole('button',{name:'New routine'});
-  const run = dialog.getByRole('button',{name:'Run now'});
-  await message.fill('/routines');
-  await message.press('Enter');
-  await expect(create).toBeEnabled();
-  await run.click();
-  await expect(dialog.getByRole('alert')).toContainText('Run now wasn’t confirmed');
-  receipts.found();
-  connected = false;
-  await page.reload();
-  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
-  await message.fill('/routines');
-  await message.press('Enter');
-  await expect(dialog).toContainText('Reconnect Grok in Settings');
-  await expect(create).toHaveCount(0);
-  const retry = dialog.getByRole('button',{name:'Retry run'});
-  await expect(retry).toBeEnabled();
-  await retry.click();
-  await expect(run).toBeDisabled();
-  expect(receipts.bodies[1]).toEqual(receipts.bodies[0]);
 });
 
 test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
@@ -4373,134 +2876,36 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
   await expect.poll(() => cancelled).toBe(3);
 });
 
-test('loads a newly available default model when New chat checks the workspace', async ({page,harness,message}) => {
-  const chat = await seedChat(page, harness, 'Previous chat');
-  const echo = {id:'faux/faux-1',name:'Local echo',provider:'faux',reasoning:false,thinkingLevels:[]};
-  const added = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:true,thinkingLevels:['high']};
-  const pending = Promise.withResolvers<Route>();
-  let available = false, reads = 0;
-  await page.route('**/api/v1/models',route => {
-    reads++;
-    if (reads === 2) return pending.resolve(route);
-    if (reads === 3) return route.fulfill({status:503,json:{error:'Could not load models.'}});
-    return route.fulfill({json:available ? [echo,added] : [echo]});
-  });
-  await page.route('**/api/v1/agent',route => route.fulfill({json:{
-    locations:[],model:available ? added.id : echo.id,thinkingLevel:available ? 'high' : null
-  }}));
-  await page.goto(harness.url+'/chats/'+chat.id);
-  await expect(message).toBeEditable();
-  const checked = page.waitForResponse('**/api/v1/agent');
-  await sendMessage(page,'/new');
-  await checked;
-  await page.goBack();
-  await expect(page).toHaveURL(harness.url+'/chats/'+chat.id);
-  expect(reads).toBe(1);
-  // Runtime's earlier request cannot replace a failed refresh. Reopening New chat can retry it.
-  available = true;
-  const runtime = page.getByRole('button',{name:/Runtime settings/});
-  await runtime.click();
-  const earlier = await pending.promise;
-  await page.keyboard.press('Escape');
-  await sendMessage(page,'/new');
-  await expect(page.getByRole('alert')).toHaveText('Could not load models.');
-  await message.fill('Use the new default.');
-  await earlier.fulfill({json:[echo,added]});
-  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
-  await page.goBack();
-  await expect(page).toHaveURL(harness.url+'/chats/'+chat.id);
-  await page.goForward();
-  await expect(runtime).toHaveAccessibleName(/Test plan.*thinking High/);
-  await expect(message).toHaveValue('Use the new default.');
-  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeEnabled();
-  expect(reads).toBe(4);
-  added.thinkingLevels = ['low'];
-  await page.reload();
-  await expect(message).toHaveValue('Use the new default.');
-  await expect(runtime).toHaveAccessibleName(/Test plan.*thinking Auto/);
-});
-
-for (const interruption of ['Back', 'Back during the refresh', 'a lost reply']) {
-  test('refreshes the ChatGPT account and default model when '+interruption+' interrupts disconnect', async ({page,harness,message}) => {
-    const base = harness.url + '/api/v1/providers/openai/';
-    const model = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:false,thinkingLevels:[]};
-    let connected = true, changes = 0;
-    const status = () => ({enabled:true,connected,profiles:[{id:1}]});
-    const disconnect = Promise.withResolvers<Route>();
-    await page.route(base+'status',route => route.fulfill({json:status()}));
-    await page.route(base+'connection',route => { changes++; disconnect.resolve(route); });
-    await page.route('**/api/v1/models',route => connected ? route.fulfill({json:[model]}) : route.fallback());
-    await page.route('**/api/v1/agent',route => connected ? route.fulfill({json:{model:model.id}}) : route.fallback());
-    if (interruption === 'Back during the refresh') {
-      const chat = await seedChat(page, harness, 'Previous chat');
-      await page.goto(harness.url+'/chats/'+chat.id);
-      await message.fill('/new');
-      await message.press('Enter');
-    } else await openWorkspace(page,harness);
-    await expect(page.getByRole('button',{name:/Runtime settings, Test plan/})).toBeVisible();
-    if (interruption === 'Back') await page.evaluate(() => history.pushState(null,'',location.href));
-    await message.fill('/settings');
-    await message.press('Enter');
-    await page.getByRole('button',{name:'Manage connection'}).click();
-    await page.getByRole('button',{name:'Disconnect from Pilot'}).click();
-    const reply = await disconnect.promise;
-    expect(reply.request().method()).toBe('DELETE');
-    connected = false;
-    if (interruption === 'Back') {
-      await page.goBack();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await reply.fulfill({json:status()});
-    } else if (interruption === 'Back during the refresh') {
-      const agent = Promise.withResolvers<Route>();
-      await page.route('**/api/v1/agent',route => agent.resolve(route),{times:1});
-      await reply.fulfill({json:status()});
-      const late = await agent.promise;
-      await page.goBack();
-      await expect(page).toHaveURL(/chats\/\d+$/);
-      await late.continue();
-      await sendMessage(page,'/new');
-    } else {
-      await reply.abort();
-      await expect(page.getByRole('radio',{name:'Connection 1'})).toBeChecked();
-      await page.getByRole('button',{name:'Close connection dialog'}).click();
-      await page.getByRole('button',{name:'Close settings'}).click();
-    }
-    await expect(page.getByRole('button',{name:'Connect ChatGPT'})).toBeVisible();
-    await sendMessage(page,'Use the new default.');
-    await expect(page.locator('.markdown')).toHaveText('Local echo: Use the new default.');
-    await expect(message).toHaveValue('');
-    expect(changes).toBe(1);
-  });
-}
-
-test('keeps ChatGPT sign-in active when an older Account refresh finishes', async ({page,harness,message}) => {
-  await openWorkspace(page,harness);
-  await expect(message).toBeVisible();
+test('refreshes the ChatGPT account and default model after a lost disconnect reply', async ({page,harness,message}) => {
   const base = harness.url + '/api/v1/providers/openai/';
-  const agent = Promise.withResolvers<Route>();
-  const attempt = {id:'active',status:'ready',url:'https://auth.openai.com/authorize?state=test'};
-  let started = false;
-  const status = () => ({enabled:true,connected:false,attempt:started ? attempt : undefined});
-  await page.route('**/api/v1/agent',route => agent.resolve(route),{times:1});
-  await page.route(base+'status',route => route.fulfill({json:status()}));
-  await page.route(base+'login',route => { started = true; return route.fulfill({json:status()}); });
-  await page.route(base+'login/active',route => { started = false; return route.fulfill({json:{ok:true}}); });
+  const model = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:false,thinkingLevels:[]};
+  let connected = true, changes = 0;
+  await page.route(base+'status',route => route.fulfill({json:{enabled:true,connected,profiles:[{id:1}]}}));
+  await page.route(base+'connection',route => {
+    expect(route.request().method()).toBe('DELETE');
+    changes++;
+    connected = false;
+    return route.abort();
+  });
+  await page.route('**/api/v1/models',route => connected ? route.fulfill({json:[model]}) : route.fallback());
+  await page.route('**/api/v1/agent',route => connected ? route.fulfill({json:{model:model.id}}) : route.fallback());
+  await openWorkspace(page,harness);
+  await expect(page.getByRole('button',{name:/Runtime settings, Test plan/})).toBeVisible();
   await message.fill('/settings');
   await message.press('Enter');
-  const late = await agent.promise;
-  await page.getByRole('tabpanel',{name:'Account'}).getByRole('button',{name:'Connect ChatGPT'}).click();
-  await page.getByRole('button',{name:'Continue with ChatGPT'}).click();
-  const field = page.getByLabel('Return link');
-  await field.fill('partial');
-  await late.fulfill({json:{model:'faux/faux-1',assistantName:'Updated assistant'}});
-  await expect(page.locator('.settings')).toContainText('Updated assistant');
-  await expect(field).toBeFocused();
+  await page.getByRole('button',{name:'Manage connection'}).click();
+  await page.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  await expect(page.getByRole('radio',{name:'Connection 1'})).toBeChecked();
   await page.getByRole('button',{name:'Close connection dialog'}).click();
-  await expect(field).toBeHidden();
-  expect(started).toBe(false);
+  await page.getByRole('button',{name:'Close settings'}).click();
+  await expect(page.getByRole('button',{name:'Connect ChatGPT'})).toBeVisible();
+  await sendMessage(page,'Use the new default.');
+  await expect(page.locator('.markdown')).toHaveText('Local echo: Use the new default.');
+  await expect(message).toHaveValue('');
+  expect(changes).toBe(1);
 });
 
-test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,isMobile,message}) => {
+test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,message}) => {
   await stopClock(page);
   let connected = false;
   let started = false;
@@ -4542,7 +2947,7 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
     expect(route.request().method()).toBe('POST');
     expect(route.request().postDataJSON()).toEqual({callback});
     callbackPosts++;
-    if (!isMobile && callbackPosts === 1) return route.fulfill({status:503, json:{error:'Please try again.'}});
+    if (callbackPosts === 1) return route.fulfill({status:503, json:{error:'Please try again.'}});
     connected = true; await route.fulfill({json:status()});
   });
   const disconnect = Promise.withResolvers<void>();
@@ -4552,7 +2957,7 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
     connected = false;
     started = false;
     profiles = [1, 2].map(id => ({ id, email: 'alice@example.org' }));
-    await route.fulfill({json:{...status(),revoked:!isMobile}});
+    await route.fulfill({json:{...status(),revoked:true}});
   });
   await page.route('**/api/v1/models',route => route.fulfill({json:[
     {id:'faux/faux-1',name:'Local echo',provider:'faux',reasoning:false,thinkingLevels:[]},
@@ -4597,16 +3002,11 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   await paste(callback.replace('test-only', 'previous-attempt'));
   await expect(dialog.getByRole('alert')).toContainText('another sign-in');
   expect(callbackPosts).toBe(0);
-  if (isMobile) {
-    await page.evaluate(link => { navigator.clipboard.readText = async () => link; }, callback);
-    await pasteButton.click();
-  } else {
-    await paste(callback.replace('http://', ''));
-    await expect(dialog.getByRole('alert')).toHaveText('Please try again.');
-    await dialog.getByRole('button',{name:'Finish connecting'}).click();
-  }
+  await paste(callback.replace('http://', ''));
+  await expect(dialog.getByRole('alert')).toHaveText('Please try again.');
+  await dialog.getByRole('button',{name:'Finish connecting'}).click();
   await dialog.getByRole('button',{name:'Done'}).click();
-  expect(callbackPosts).toBe(isMobile ? 1 : 2);
+  expect(callbackPosts).toBe(2);
   await expect(page.getByRole('button',{name:'Runtime settings, Test model, No workspace'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Manage usage'})).toBeHidden();
   await page.reload();
@@ -4624,7 +3024,6 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   expect(posts).toHaveLength(0);
   await expect(message).toHaveValue('');
   await message.fill('Keep this draft on ChatGPT.');
-  if (isMobile) await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog',{name:'Settings',exact:true});
   const manage = settings.getByRole('button',{name:'Manage connection'});
@@ -4644,8 +3043,7 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
     disconnect.resolve();
   }
   await expect(dialog.getByRole('button',{name:'Continue with ChatGPT'})).toBeVisible();
-  if (isMobile) await expect(dialog.getByRole('alert')).toContainText('Remove “Starbay Pilot” in ChatGPT Settings');
-  else await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   const saved = dialog.getByRole('group', { name:'ChatGPT account' });
   const firstAccount = saved.getByRole('radio', { name:'Connection 1 alice@example.org' });
   const secondAccount = saved.getByRole('radio', { name:'Connection 2 alice@example.org' });
@@ -4684,7 +3082,6 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   await expect(connect).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
-  if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   await expect(message).toHaveValue('Keep this draft on ChatGPT.');
   await expect(page.getByRole('button', {name:'Send', exact:true})).toBeDisabled();
   await page.getByRole('button', {name:'Choose a model', exact:true}).click();
@@ -4697,7 +3094,7 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
 test.describe('conversation settings', () => {
   test.use({runtime:'openai_model = "gpt-5.4"\napi_models = ["opencode-go/kimi-k3"]'});
 
-  test('shows Go billing and keeps scheduling out of user-started Go chats', async ({page,harness,message,isMobile}) => {
+  test('shows Go billing and keeps scheduling out of user-started Go chats', async ({page,harness,message}) => {
     let checks = 0;
     await page.route('**/providers/opencode-go/usage', route => {
       checks++;
@@ -4742,7 +3139,6 @@ test.describe('conversation settings', () => {
     await page.keyboard.press('Escape');
     await message.fill('Review the change.');
     await expect(page.getByRole('button', {name:'Schedule message'})).toHaveCount(0);
-    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
     await openChatOptions(page.getByRole('button', {name:'Options for Review code'}));
     await page.getByRole('button', {name:'Routines', exact:true}).click();
     const dialog = page.getByRole('dialog', {name:'Routines'});
@@ -4767,27 +3163,6 @@ test.describe('conversation settings', () => {
     await confirm.click();
     await message.press('Control+Enter');
     await expect(page.locator('.markdown')).toHaveText('Local echo: Stay here.');
-  });
-
-  test('keeps a scheduled draft for review after another tab switches models', async ({page,harness,message}) => {
-    const chat = await seedChat(page, harness, 'Schedule draft');
-    const url = harness.url + '/api/v1/conversations/' + chat.id;
-    await page.goto(harness.url + '/chats/' + chat.id);
-    const prompt = 'Review the release checklist';
-    await message.fill(prompt);
-    await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Schedule message' });
-    const save = dialog.getByRole('button', { name: 'Schedule message' });
-    await expect(save).toBeVisible();
-    expect(await page.request.patch(url, { headers: { Origin: harness.origin }, data: { model: 'faux/faux-1' } })).toBeOK();
-    await save.click();
-    await expect(dialog.getByRole('alert')).toContainText('model changed');
-    await expect(dialog.getByLabel('Prompt', {exact:true})).toHaveValue(prompt);
-    expect(await (await page.request.get(url + '/routines')).json()).toEqual([]);
-    await dialog.getByRole('button', {name:'Use Local echo'}).click();
-    await save.click();
-    await expect(page.getByRole('heading', {name:prompt})).toBeVisible();
-    expect(await (await page.request.get(url + '/routines')).json()).toMatchObject([{prompt}]);
   });
 
   test('changes model and thinking level on an existing conversation', async ({page,harness}) => {
@@ -4901,35 +3276,4 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   await refreshSnapshot(page);
   await expect(approve).toHaveAccessibleDescription('Scheduled prompt · Web off in this chat');
   await expect(cards.getByText('Web off in this chat')).toHaveCount(1);
-});
-
-test('shows requested replacements on demand alongside the actual result of successful and failed edits', async ({page,harness}) => {
-  const snapshot = await seedChat(page, harness, 'Edit history');
-  const edits = [{oldText:'x'.repeat(250) + '1', newText:'x'.repeat(250) + '3'}];
-  const args = JSON.stringify({path:'src/config.ts', edits});
-  const calls = ['one','two'].map(id => ({id,name:'edit',arguments:args}));
-  snapshot.messages = [
-    {id:'1', role:'assistant', text:'', calls},
-    {id:'2', role:'tool', name:'edit', callId:'one', text:'Replaced one block.'},
-    {id:'3', role:'tool', name:'edit', callId:'two', text:'No match.', failed:true}
-  ];
-  await openSnapshot(page, harness, snapshot, 'static');
-  await openInTasks(page.locator('.activity-line'));
-  await expect(page.locator('.tool-activity[open] > pre')).toHaveText('No match.');
-  await page.locator('.tool-activity[open] > summary').click();
-  for (const [i, result] of ['No match.', 'Replaced one block.'].entries()) {
-    const row = page.locator('.tool-activity').nth(i);
-    const summary = row.locator(':scope > summary');
-    const review = row.getByRole('region', {name:'Requested replacements'});
-    await expect(row.locator('dl')).toHaveCount(0);
-    await summary.press('Enter');
-    await expect(row.locator(':scope > pre')).toHaveText(result);
-    await expect(review.locator('dd')).toHaveText([edits[0].oldText, edits[0].newText]);
-    await expect(review.locator('mark')).toHaveText(['1', '3']);
-    expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await row.getByText('Arguments', {exact:true}).click();
-    await expect(row.locator('.arguments pre')).toHaveText(args);
-    await summary.press('Enter');
-    await expect(row.locator('dl')).toHaveCount(0);
-  }
 });

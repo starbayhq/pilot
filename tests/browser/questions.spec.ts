@@ -9,7 +9,7 @@ const format = { question: 'Which format should I prepare?', options: [
   { label: 'A short brief', description: 'One page for the team' }, { label: 'Full report', description: 'Includes the data' }
 ] };
 
-test('asks above the composer, revisits choices and sends once without losing a draft or its files', async ({ page, isMobile }) => {
+test('asks above the composer, revisits choices and sends once without losing a draft or its files', { tag: '@mobile' }, async ({ page, isMobile }) => {
   const questions = [format, { question: 'Who will read it?', options: [] }];
   const inputs: string[] = [];
   await withBrowserHost({ mockResponse: ctx => {
@@ -137,7 +137,7 @@ test('keeps an answer editable after a routine and a failed send, and lets a pla
   });
 });
 
-test('keeps the answer locked across navigation until the stream moves on', async ({ page, isMobile }) => {
+test('keeps the answer locked across navigation until the stream moves on', async ({ page }) => {
   let calls = 0;
   await withBrowserHost({ mockResponse: () => fauxAssistantMessage(fauxToolCall('ask_user', {
     questions: [{ question: ++calls === 1 ? 'What format?' : 'Which team?', options: [] }]
@@ -147,7 +147,6 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
     await openWorkspace(page, host);
     await send(page, 'Prepare the notes');
     await answer.fill('Brief');
-    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(page).toHaveURL(/chats\/new/);
     await page.goBack();
@@ -183,37 +182,5 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
     await page.unrouteAll({ behavior: 'wait' });
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(calls).toBe(2);
-  });
-});
-
-test('counts the open chat in the title when it starts to wait in a hidden tab', { tag: '@desktop' }, async ({ page }) => {
-  const release = Promise.withResolvers<void>();
-  await withBrowserHost({ mockResponse: async () => {
-    await release.promise;
-    return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [format] }), { stopReason: 'toolUse' });
-  } }, async host => {
-    try {
-      const now = Date.now();
-      await page.clock.install({ time: now - 60_000 });
-      await page.clock.pauseAt(now);
-      await openWorkspace(page, host);
-      await send(page, 'Export it');
-      await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible();
-      const visibility = (state: DocumentVisibilityState) => page.evaluate(value => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
-        Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' });
-        document.dispatchEvent(new Event('visibilitychange'));
-      }, state);
-      const asking = async () => (await (await page.request.get(host.url + 'api/v1/conversations/activity')).json()).asking.length;
-      await visibility('hidden');
-      release.resolve();
-      await expect.poll(asking).toBe(1);
-      await expect(page).toHaveTitle(/^Export it/);
-      await page.clock.fastForward(60_000);
-      await expect(page).toHaveTitle(/^\(1\) Export it/);
-      await visibility('visible');
-      await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
-      await expect(page).toHaveTitle(/^\(1\) Export it/);
-    } finally { release.resolve(); }
   });
 });

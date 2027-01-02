@@ -30,7 +30,7 @@ async function openNote(page: Page, harness: Harness) {
   };
 }
 
-test('Notes saves independent pin and text edits in either order, including typing during a save', async ({ page, harness, isMobile }) => {
+test('Notes saves independent pin and text edits in either order, including typing during a save', async ({ page, harness }) => {
   const { notes, editor, edit, url, saved, read, editElsewhere } = await openNote(page, harness);
   await editElsewhere({ version: 1, pinned: true });
   await page.route(url, async route => {
@@ -49,7 +49,6 @@ test('Notes saves independent pin and text edits in either order, including typi
   await expect(editor).toHaveValue('Other window');
   expect(await read()).toMatchObject({ version: 5, body: 'Other window', pinned: false });
 
-  if (isMobile) return; // The sheet covers Message on a phone.
   // The sidebar closes once a slow save ends. The owner can type in Message by then.
   const save = Promise.withResolvers<void>();
   await page.route(url, async route => { await save.promise; await route.fallback(); }, { times: 1 });
@@ -139,7 +138,7 @@ test('deleting during a stale pin save protects unseen text and still allows und
   await expect(notes.getByRole('option', { name: /Unseen edit/ })).toBeVisible();
 });
 
-test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness, isMobile }) => {
+test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness }) => {
   const { notes, editor, edit, url, saved, read } = await openNote(page, harness);
   const kept = () => page.evaluate(() => Object.entries(sessionStorage).filter(([, value]) => value.includes('Changed')).length);
   // Keep the cookie until the error is on screen. Without it, a poll could lock the page first.
@@ -156,14 +155,6 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   await expect(saved).toBeVisible();
   expect(await read()).toMatchObject({ version: 2, body: 'Changed offline' });
   expect(await kept()).toBe(0);
-  // On a phone the open note covers Settings, and must not cover the message that a link opens.
-  if (isMobile) {
-    const chat = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: {} });
-    await page.goto(harness.url + '/chats/' + (await chat.json()).id + '#message-1.0');
-    await page.getByRole('textbox', { name: 'Message', exact: true }).click();
-    await expect(notes).toBeHidden();
-    return;
-  }
 
   await page.route(url, route => route.abort());
   await edit('Changed in private');

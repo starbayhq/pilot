@@ -1,14 +1,14 @@
-import { captureClipboard, openInTasks, openWorkspace, send, silenceFirstStream } from './actions.ts';
+import { captureClipboard, openWorkspace, send, silenceFirstStream } from './actions.ts';
 import { expect, test } from '@playwright/test';
 import { lastMessage, waitForAbort } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
-import { obj, str } from '@earendil-works/pi-schema';
+import { obj } from '@earendil-works/pi-schema';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
-test('a second tap on Stop cannot send the draft underneath it', async ({ page, isMobile }) => {
+test('a second tap on Stop cannot send the draft underneath it', { tag: '@mobile' }, async ({ page, isMobile }) => {
   await withBrowserHost({ mockResponse: async (_, options) => {
     await waitForAbort(options?.signal);
     return fauxAssistantMessage('');
@@ -39,7 +39,7 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
   });
 });
 
-test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page, isMobile }) => {
+test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page }) => {
   const release = Promise.withResolvers<void>();
   const link = 'https://example.org/' + 'a'.repeat(120);
   await withBrowserHost({ mockResponse: async ctx => {
@@ -57,10 +57,8 @@ test('answers a side question while the response goes on, and keeps it out of th
       const dialog = page.getByRole('dialog', { name: 'Ask' });
       const question = dialog.getByLabel('Question', { exact: true });
       await expect(question).toBeFocused();
-      if (isMobile) expect((await question.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const suggest = dialog.getByRole('button', { name: 'Handover for a new chat' });
       await expect(suggest).toBeVisible();
-      if (isMobile) expect((await suggest.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await suggest.focus();
       await page.keyboard.down('Enter');
       await page.keyboard.down('Enter'); // Holding the key must not submit the suggestion.
@@ -117,7 +115,6 @@ test('answers a side question while the response goes on, and keeps it out of th
       await expect(question).toHaveValue('');
       await expect(dialog.getByRole('alert')).toBeHidden();
       const use = dialog.getByRole('button', { name: 'Use in new chat' });
-      if (isMobile) expect((await use.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await use.press('Enter');
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(host.url + 'chats/new');
@@ -133,7 +130,7 @@ test('answers a side question while the response goes on, and keeps it out of th
   });
 });
 
-test('keeps steers across reload and removes one without interrupting the response', async ({ page, isMobile }) => {
+test('keeps steers across reload and removes one without interrupting the response', async ({ page }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async ctx => {
     const input = contentText(ctx.messages.findLast(message => message.role === 'user')?.content ?? '');
@@ -148,8 +145,7 @@ test('keeps steers across reload and removes one without interrupting the respon
       await message.fill('Make it shorter.');
       const steer = page.getByRole('button', { name: 'Steer', exact: true });
       await expect(steer).toBeInViewport({ ratio: 1 });
-      if (isMobile) await steer.click();
-      else await message.press('Enter');
+      await message.press('Enter');
       const queued = page.getByText(/Queued.*Make it shorter\./);
       await expect(queued).toBeVisible();
       await message.fill('Use bullets.');
@@ -220,7 +216,7 @@ test('sends after the reply by button or Alt+Enter and lets another tab remove a
   });
 });
 
-test('marks an interrupted answer after a follow-up and reload', { tag: '@desktop' }, async ({ page }) => {
+test('marks an interrupted answer after a follow-up and reload', async ({ page }) => {
   let attempt = 0;
   await withBrowserHost({ mockResponse: () => ++attempt === 1
     ? fauxAssistantMessage('First words', { stopReason: 'error', errorMessage: 'Prompt is too long' })
@@ -239,7 +235,7 @@ test('marks an interrupted answer after a follow-up and reload', { tag: '@deskto
   });
 });
 
-test('offers another try when a request fails before any text and names an empty reply', { tag: '@desktop' }, async ({ page }) => {
+test('offers another try when a request fails before any text and names an empty reply', async ({ page }) => {
   let replies = 0;
   await withBrowserHost({ mockResponse: () => ++replies === 1
     ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: '429: private-provider-diagnostic' })
@@ -327,79 +323,8 @@ test('shows steering that a failed reply did not read and sends it with Resume',
   });
 });
 
-test('keeps parallel lookups in order in Tasks and stops queued reads', async ({ page }) => {
-  const urls = ['culture', 'science', 'travel', 'technology', 'business'].map(section => 'https://example.org/' + section);
-  const started: string[] = [];
-  const lookup = defineTool({
-    name: 'read_url', description: 'Read one page.', parameters: obj({ url: str() }), executionMode: 'parallel',
-    async execute({ url }, _api, ctx) {
-      started.push(url);
-      await new Promise(resolve => ctx.abortSignal!.addEventListener('abort', resolve, { once: true }));
-      return {};
-    }
-  });
-  await withBrowserHost({ extensions: [{ name: 'test.pages', tools: [lookup] }],
-    mockResponse: () => fauxAssistantMessage(urls.map(url => fauxToolCall(lookup.name, { url })), { stopReason: 'toolUse' })
-  }, async host => {
-    await page.clock.install();
-    await openWorkspace(page, host);
-    await send(page, 'Read these five sections for the morning digest.');
-    await expect.poll(() => started.length).toBe(3);
-    const line = page.locator('.activity-line');
-    await expect(line).toContainText('5 steps');
-    await openInTasks(line);
-    const rows = page.getByRole('tabpanel', { name: 'Tasks' }).locator('.tool-activity');
-    await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running'));
-    await page.clock.setSystemTime(Date.now() + 120_000);
-    await page.clock.fastForward(15_000);
-    await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running · 2 min'));
-    await expect(line.getByTitle('Running time')).toHaveText(/^2m \d+s$/);
-    await expect(rows.locator('.milestone strong')).toHaveText(urls.toReversed());
-    await page.getByRole('button', { name: 'Close sidebar' }).click();
-    await page.getByRole('button', { name: 'Stop response', exact: true }).click();
-    await expect(line).toContainText('5 failed');
-    await expect(line.getByTitle('Running time')).toHaveCount(0);
-    expect(started).toHaveLength(3);
-  });
-});
-
-test('labels calls skipped at the model output limit after a reload', { tag: '@desktop' }, async ({ page }) => {
-  let runs = 0, replies = 0;
-  const check = defineExtension({ name: 'test.check', tools: [defineTool({
-    name: 'check', description: 'Check the result.', parameters: obj({}),
-    async execute() { runs++; return {}; }
-  })] });
-  await withBrowserHost({
-    extensions: [check], agent: { instructions: '' },
-    // Pilot asks for a shorter call once before it leaves the reply to the user.
-    mockResponse: () => ++replies <= 2
-      ? fauxAssistantMessage([fauxToolCall('check', {}), fauxToolCall('check', {})], { stopReason: 'length' })
-      : fauxAssistantMessage('Continued.')
-  }, async host => {
-    await openWorkspace(page, host);
-    await send(page, 'Check both.');
-    const resume = page.getByRole('button', { name: 'Resume response' });
-    const notice = page.getByText('The model reached its output limit.').last();
-    await expect(resume).toBeVisible();
-    await expect(page.locator('footer').getByRole('status')).toHaveText('Reply cut short at the output limit');
-    await page.reload();
-    await expect(notice).toBeVisible();
-    const group = page.locator('.activity-line').last();
-    await expect(group).toContainText('2 not run');
-    await openInTasks(group);
-    await expect(page.locator('.tool-activity .status')).toHaveText(['not run', 'not run', 'not run', 'not run']);
-    await page.getByRole('button', { name: 'Close sidebar' }).click();
-    await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
-    await resume.click();
-    await expect(page.getByText('Continued.')).toBeVisible();
-    await expect(resume).toHaveCount(0);
-    await expect(group).toContainText('2 not run');
-    expect(runs).toBe(0);
-  });
-});
-
 for (const mode of ['blocking', 'background']) {
-  test(`restores ${mode} summary activity on reload and clears it when the task ends`, async ({ page, isMobile }) => {
+  test(`restores ${mode} summary activity on reload and clears it when the task ends`, async ({ page }) => {
     const blocking = mode === 'blocking';
     const setup = defineExtension({ name: 'test.compaction', tools: [defineTool({
       name: 'prepare_summary', description: 'Set summary thresholds for this test.', parameters: obj({}),
@@ -441,7 +366,7 @@ for (const mode of ['blocking', 'background']) {
         await expect(activity).toHaveCount(0);
         if (blocking) await expect(page.getByRole('alert')).toHaveText('Earlier messages could not be summarized. Try again or choose another model.');
         else await expect(page.getByRole('alert')).toHaveCount(0);
-        await page.setViewportSize(isMobile ? { width: 690, height: 280 } : { width: 930, height: 360 });
+        await page.setViewportSize({ width: 930, height: 360 });
         await page.getByRole('button', { name: /^Context window, .*last compaction failed/ }).click();
         const panel = page.getByRole('dialog', { name: 'Info' });
         await expect(panel).toBeInViewport({ ratio: 1 });
@@ -454,7 +379,7 @@ for (const mode of ['blocking', 'background']) {
   });
 }
 
-test('shows the scheduled provider retry and clears it while the next attempt is running', { tag: '@desktop' }, async ({ page }) => {
+test('shows the scheduled provider retry and clears it while the next attempt is running', async ({ page }) => {
   const fail = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   let calls = 0;

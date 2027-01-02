@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, signIn } from './actions.ts';
+import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, waitForApproval } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -97,8 +97,7 @@ async function setExtension(settings: Locator, name: string, enabled: boolean) {
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
 }
 
-test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness, isMobile }) => {
-  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness }) => {
   const folder = 'Pilot/Daily News/Hacker News', id = 'e5d7ea4c-38df-4412-b013-1b406120ca9d';
   const target = 'https://notes.example.com/mcp', logbookFolder = { id, folder };
   const { sent } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target, state: 'ready', tools: [
@@ -134,6 +133,7 @@ test('confirms a Logbook folder before approval and manages it for a server from
     actions.push('approved');
     return route.fulfill({ json: { ok: true } });
   });
+  await page.clock.install();
   await page.goto(harness.url + '/chats/' + snapshot.id);
   const card = page.getByRole('region', { name: 'Workspace approval' });
   const box = card.getByRole('checkbox', { name: /Don’t ask again/ }), approve = card.getByRole('button', { name: 'Approve' });
@@ -141,17 +141,17 @@ test('confirms a Logbook folder before approval and manages it for a server from
   await expect(card.locator('label code.exact')).toHaveText(folder);
   await box.check();
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expect(approve).toBeEnabled();
+  await waitForApproval(approve);
   await approve.click();
   await expect(card.getByRole('alert')).toContainText('canceled');
   expect(actions).toEqual(['options']);
   expect(sent).toEqual([]);
   await page.route('**/mcp/servers/logbook', route => route.fulfill({ status: 409, json: { error: 'Logbook changed.' } }), { times: 1 });
-  await expect(approve).toBeEnabled();
+  await waitForApproval(approve);
   await approve.click();
   await expect(card.getByRole('alert')).toHaveText('Logbook changed.');
   expect(actions).toEqual(['options', 'options', 'verify']);
-  await expect(approve).toBeEnabled();
+  await waitForApproval(approve);
   await approve.click();
   await expect.poll(() => actions).toEqual(['options', 'options', 'verify', 'options', 'verify', 'approved']);
 
@@ -264,7 +264,7 @@ test('connects Logbook without reloading and keeps Notes, also after its server 
   await expect(page.getByRole('link', { name: 'Logbook' })).toHaveCount(0);
 });
 
-test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
+test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness }) => {
   const { sent, approve, servers } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
     message: 'Logbook did not answer. Pilot keeps trying.', tools: [tool('search_notes')], offline: true }]);
   await page.clock.install({ time: Date.now() - 60_000 });
@@ -288,7 +288,6 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await settings.getByRole('button', { name: 'Close settings' }).click();
 
   // The quick switcher opens the field that takes anything.
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'Open quick switcher' }).click();
   await page.getByRole('combobox').fill('mcp');
   await page.getByRole('option', { name: 'Add an MCP server' }).click();
@@ -346,7 +345,6 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(add).toBeDisabled();
   await settings.getByLabel('Name').fill('logbook');
   await settings.getByLabel('API_KEY').fill('s3cret');
-  if (isMobile) expect((await settings.getByLabel('Name').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await add.click();
   await expect(settings.getByRole('alert')).toHaveText('This name is taken. Choose another one.');
   await settings.getByLabel('Name').fill('notes');
@@ -578,10 +576,9 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('alert')).toContainText('did not give Pilot a valid answer');
   await again.click();
   await answer.fill(' encrypted ');
-  const cancel = settings.getByRole('button', { name: 'Cancel' });
   let prompt = '';
   page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
-  await cancel.click();
+  await settings.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => prompt).toBe('Discard changes?');
   expect(calls(1)).toEqual(['POST discourse']);
   await expect(answer).toHaveValue(' encrypted ');
@@ -618,54 +615,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   await expect(settings.getByText(/Revoke Pilot’s key/)).toBeVisible();
 
-  // Accepting the discard ends the attempt before the list refreshes.
-  await setExtension(settings, 'Discourse', true);
-  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
-  await address.fill('old.example.com');
-  const failList = (route: Route) => route.abort();
-  await page.route('**/mcp/servers', failList);
-  await settings.getByRole('button', { name: 'Connect' }).click();
-  await answer.fill('unfinished');
-  await failDelete();
-  page.once('dialog', dialog => dialog.accept());
-  await cancel.click();
-  await expect(settings.getByRole('alert')).toHaveText('Could not reach Pilot.');
-  await expect(answer).toHaveValue('unfinished');
-  page.once('dialog', dialog => dialog.accept());
-  await cancel.click();
-  await expect(settings.getByText('No server yet.')).toBeVisible();
-  await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
-  await page.unroute('**/mcp/servers', failList);
-  expect(calls(2)).toEqual(['POST discourse', 'DELETE servers/discourse']);
-
-  // Cancel never reached Pilot, or a second tab connected under the same name after this form stopped polling.
-  for (const [ended, action] of [[false, cancel], [true, again], [true, cancel]] as const) {
-    await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
-    await address.fill('forum.example.com');
-    await settings.getByRole('button', { name: 'Connect' }).click();
-    await expect(link).toBeVisible();
-    if (ended) {
-      servers[0].state = 'failed';
-      await page.clock.fastForward(2000);
-      await expect(again).toBeVisible();
-    } else await failDelete();
-    approve('discourse');
-    await action.click();
-    await expect(settings.getByRole('alert')).toContainText('To disconnect discourse, choose Remove.');
-    await expect(forum.locator('summary')).toContainText('Ready');
-    if (ended && action === cancel) {
-      // A stale Remove button can outlive the local entry.
-      servers.shift();
-      await failDelete();
-    }
-    page.once('dialog', dialog => dialog.accept());
-    await forum.getByRole('button', { name: 'Remove' }).click();
-  }
-  await expect(forum).toHaveCount(0);
-  await expect(settings.getByRole('alert')).toHaveText(unconfirmed);
-  await expect(settings.getByRole('alert')).toBeInViewport();
-
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
+  await setExtension(settings, 'Discourse', true);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
@@ -698,31 +649,20 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum).not.toContainText('/admin/config/mcp/access');
   await expect(settings.getByRole('button', { name: 'Discourse', exact: true })).toHaveCount(0);
   await setExtension(settings, 'Discourse', true);
-  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
-  await address.fill('new.example.com/community');
-  await expect(settings.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
-  await address.fill('new.example.com/t/hello/53');
-  await expect(settings.getByText(/already connected/)).toContainText('discourse');
-  await expect(settings.getByRole('button', { name: 'Add another connection' })).toBeVisible();
-  await address.clear();
-  await settings.getByRole('button', { name: 'Cancel' }).click();
-  await forum.locator('summary').click();
   page.once('dialog', dialog => dialog.accept());
   await forum.getByRole('button', { name: 'Change access' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');
   await expect(forum).toHaveCount(0);
 });
 
-test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness, isMobile }) => {
+test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness }) => {
   let unavailable = true;
   const { servers, sent } = await standIn(page, [], body => unavailable ? { status: 503, json: { error: 'Try later.' } }
     : body?.clientId ? { json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }
     : { json: { clientRequired: true, redirectUrl: harness.url + '/api/v1/mcp/callback', hint: 'Ask a forum admin for a client ID.' } });
   await page.clock.install();
   await openWorkspace(page, harness);
-  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'Archived', exact: true }).click();
-  if (isMobile) await page.keyboard.press('Escape');
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await open(page);
   await setExtension(settings, 'Discourse', true);
@@ -783,60 +723,6 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await settings.getByRole('button', { name: 'Turn off' }).click(); // Playwright declines the discard.
   await expect(client).toHaveValue('mine');
   expect(await canLeave()).toBe(false);
-});
-
-test('late setup replies cannot discard a new draft or lock a new session', async ({ page, harness }) => {
-  const { sent } = await standIn(page);
-  await openWorkspace(page, harness);
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const button = (name: string) => settings.getByRole('button', { name, exact: true });
-  const loading = Promise.withResolvers<Route>();
-  await page.route('**/mcp/servers', route => loading.resolve(route), { times: 1 });
-  await open(page);
-  const oldList = await loading.promise;
-  await settings.getByRole('tab', { name: 'Account' }).click();
-  await button('Sign out').click();
-  await signIn(page, harness.token);
-  await open(page);
-  await setExtension(settings, 'Discourse', true);
-  await oldList.fulfill({ status: 401, json: { error: 'Expired.' } });
-  for (const status of [200, 401]) {
-    await button('Discourse').click();
-    await settings.getByLabel('Forum address').fill('manual-' + status + '.example.com');
-    await button('Connect').click();
-    await settings.getByLabel('Client ID').fill('mine');
-    const held = Promise.withResolvers<Route>(), path = '**/mcp/servers/*/sign-in';
-    await page.route(path, route => held.resolve(route), { times: 1 });
-    await button('Sign in').click();
-    const request = await held.promise;
-    page.once('dialog', dialog => dialog.accept());
-    await button('Back to servers').click();
-    await button('Add a server').click();
-    const paste = settings.getByLabel('Web address, command or JSON');
-    await paste.fill('https://docs.example/mcp');
-    const response = page.waitForResponse(path);
-    await request.fulfill({ status, json: status === 200 ? { url: 'https://forum.example/authorize' } : { error: 'Expired.' } });
-    await (await response).finished();
-    await button('Cancel').click(); // Playwright declines the discard.
-    await expect(paste).toHaveValue('https://docs.example/mcp');
-    await paste.clear();
-    await button('Cancel').click();
-  }
-
-  // The first add is already on its way. Closing Settings must stop the next one.
-  await button('Add a server').click();
-  await settings.getByLabel('Web address, command or JSON').fill('{"one":{"url":"https://one.example"},"two":{"url":"https://two.example"}}');
-  const held = Promise.withResolvers<Route>();
-  await page.route('**/mcp/servers', route => held.resolve(route), { times: 1 });
-  await button('Add 2 servers').click();
-  const first = await held.promise;
-  page.once('dialog', dialog => dialog.accept());
-  await button('Close settings').click();
-  await expect(settings).toHaveCount(0);
-  await first.fallback();
-  await open(page);
-  await expect(settings.locator('summary').filter({ hasText: 'one' })).toBeVisible();
-  expect(sent.filter(item => item.path === 'servers')).toHaveLength(1);
 });
 
 test('signs in to web servers that use another sign-in address or need a client, and shows the result on the way back', async ({ page, harness }) => {

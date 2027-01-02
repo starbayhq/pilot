@@ -24,6 +24,7 @@ async function about(page: Page, newest: object) {
 }
 
 test('updates from Settings, waits for the restart and loads the new page', async ({ page, harness }) => {
+  await page.clock.install();
   await openWorkspace(page, harness);
   const { region, pilot } = await about(page, found);
   await expect(region.getByRole('status')).toContainText('Pilot 1.10.0 is available.');
@@ -39,6 +40,8 @@ test('updates from Settings, waits for the restart and loads the new page', asyn
   await region.getByRole('button', { name: 'Update' }).click();
   await expect(region.getByRole('button', { name: 'Restarting…' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Close settings' })).toBeDisabled();
+  // The page asks once a second. Skip those waits until Pilot is back.
+  await expect.poll(async () => { await page.clock.fastForward(1000); return away; }).toBe(3);
   await reloaded;
   expect(pilot.updates).toEqual([{ version: '1.10.0' }]);
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');

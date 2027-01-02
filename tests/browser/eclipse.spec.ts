@@ -2,7 +2,7 @@ import { expect, type Route } from '@playwright/test';
 import { holdSnapshot, openSnapshot, openWorkspace, refreshSnapshot, send } from './actions.ts';
 import { test } from './harness.ts';
 
-test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
+test('keeps the new-chat readout and message box in view on short screens', { tag: '@mobile-only' }, async ({ page, harness }) => {
   await openWorkspace(page, harness);
   const home = page.locator('.eclipse-home');
   await expect(home.getByRole('button', { name: 'Enabled features' })).toBeVisible();
@@ -15,31 +15,7 @@ test('keeps the new-chat readout and message box in view on short screens', asyn
   }
 });
 
-test('keeps focus inside Enabled features and restores it without sending a draft', async ({ page, harness, message }) => {
-  await page.setViewportSize({ width: 320, height: 480 });
-  await openWorkspace(page, harness);
-  await message.fill('Unsent draft');
-  const trigger = page.getByRole('button', { name: 'Enabled features' });
-  await trigger.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Enabled features' });
-  await expect(dialog.getByRole('button', { name: 'Close features' })).toBeFocused();
-  // The dialog takes focus before the server's list makes it scrollable.
-  await expect.poll(() => dialog.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-  await page.keyboard.press('PageDown');
-  await expect.poll(() => dialog.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(message).not.toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(dialog.getByRole('heading', { name: 'Chat interface' })).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(trigger).toBeFocused();
-  await expect(message).toHaveValue('Unsent draft');
-});
-
-test('Eclipse starts in Starship Dawn and restores saved choices after a browser opt-out', async ({ page, harness, isMobile, message }) => {
+test('Eclipse starts in Starship Dawn and restores saved choices after a browser opt-out', async ({ page, harness, message }) => {
   const root = page.locator('html');
   const showSidebar = page.getByRole('button', { name: 'Show sidebar', exact: true });
   const home = page.getByRole('heading', { name: 'What are we working on?' });
@@ -49,7 +25,6 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
     if (request.url().includes('/api/v1/extensions')) requests.push(request.url());
   });
   async function toggle(enabled: boolean) {
-    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await expect(settings.getByRole('tab', { name: 'Skills' })).toBeVisible();
@@ -86,8 +61,8 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(modes.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
   await modes.getByRole('radio', { name: 'System', exact: true }).check();
   await expect(root).toHaveAttribute('data-mode', 'system');
-  await expect(root).toHaveAttribute('data-palette', isMobile ? 'eclipse-starship-dawn' : 'eclipse-starship-day');
-  await expect(root).toHaveCSS('background-color', isMobile ? 'rgb(30, 40, 43)' : 'rgb(255, 248, 233)');
+  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-day');
+  await expect(root).toHaveCSS('background-color', 'rgb(255, 248, 233)');
   await palette('Kanagawa').check();
   await appearance.getByText('Eclipse preferences').click();
   await appearance.getByRole('combobox', { name: 'UI font' }).selectOption('jetbrains');
@@ -246,30 +221,7 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);
 });
 
-test('unavailable palette selections fall back per scheme without resetting preferences', async ({ page, harness, message, isMobile }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('pilot.eclipse.appearance', JSON.stringify({ uiFont: 'fira', chatFont: 'fira', size: 'compact' }));
-    localStorage.setItem('pilot.appearance', JSON.stringify({
-      darkTheme: 'unavailable', lightTheme: 'eclipse-flexoki-light', mode: 'dark', corners: 'rounded'
-    }));
-  });
-  await openWorkspace(page, harness);
-  const root = page.locator('html');
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-dawn');
-  await expect(root).toHaveAttribute('data-light-theme', 'eclipse-flexoki-light');
-  await expect(root).toHaveAttribute('data-mode', 'dark');
-  await expect(root).toHaveAttribute('data-corners', 'rounded');
-  await expect(root).toHaveCSS('font-family', /Fira Code/);
-  await expect(message).toHaveCSS('font-family', /Fira Code/);
-  await expect(root).toHaveAttribute('data-eclipse-size', 'compact');
-  if (isMobile) {
-    await page.setViewportSize({ width: 844, height: 390 });
-    await expect(message).toHaveCSS('font-size', '16px');
-    await expect(page.getByRole('searchbox', { name: 'Search chats' })).toHaveCSS('font-size', '16px');
-  }
-});
-
-test('Eclipse saves, searches and inserts notes, including interactive Markdown tasks', async ({ page, harness, message, isMobile }) => {
+test('Eclipse saves, searches and inserts notes, including interactive Markdown tasks', { tag: '@mobile-only' }, async ({ page, harness, message }) => {
   await openWorkspace(page, harness);
   await message.fill('/new-note');
   await page.getByRole('option', { name: /\/new-note/ }).click();
@@ -296,10 +248,9 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await expect(notes.getByRole('region', { name: 'Note preview' })).toBeFocused();
   const insert = notes.getByRole('button', { name: 'Insert into message' });
   await insert.click();
-  if (isMobile) await expect(notes).toBeHidden();
+  await expect(notes).toBeHidden();
   await expect(message).toHaveValue('Review this\n\n# Packing list\n- [x] Check **tickets**\n- [ ] Bring passport');
   await expect(message).toBeFocused();
-  if (!isMobile) return;
 
   await send(page, 'Other chat');
   await page.locator('.transcript .markdown').waitFor();
@@ -346,35 +297,6 @@ test('opening Notes leaves room for chat and preserves the preferred sidebar wid
   await expect(sidebar).toHaveAttribute('aria-valuenow', preferred);
 });
 
-test('Notes preview wraps long code by default and remembers the choice without editing the note', async ({ page, harness, message, isMobile }) => {
-  await openWorkspace(page, harness);
-  await message.fill('/new-note');
-  await page.getByRole('option', { name: /\/new-note/ }).click();
-  const notes = page.getByRole('dialog', { name: 'Notes', exact: true });
-  const editor = notes.getByRole('textbox', { name: 'Note', exact: true });
-  const body = '# Example\n\n```sh\n  echo ' + 'abcdef'.repeat(30) + '\n```';
-  await editor.fill(body);
-  await notes.getByRole('button', { name: 'Preview' }).click();
-  const wrap = notes.getByRole('button', { name: 'Wrap code lines' });
-  const code = notes.locator('pre');
-  const overflows = () => code.evaluate(pre => pre.scrollWidth > pre.clientWidth);
-  await expect(wrap).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(overflows).toBe(false);
-  await wrap.click();
-  await expect.poll(overflows).toBe(true);
-  await expect(notes.getByText('Saved', { exact: true })).toBeVisible();
-  await page.reload();
-  // On a phone, notes would cover the chat, so they stay closed.
-  if (isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-  await expect(wrap).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(overflows).toBe(true);
-  await wrap.press('Space');
-  await expect.poll(overflows).toBe(false);
-  await notes.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(wrap).toHaveCount(0);
-  await expect(editor).toHaveValue(body);
-});
-
 test('quotes selected Markdown above the draft without sending or dropping attachments', async ({ page, harness, message }) => {
   await page.setViewportSize({ width: 320, height: 680 });
   await openWorkspace(page, harness);
@@ -406,32 +328,6 @@ test('quotes selected Markdown above the draft without sending or dropping attac
   await expect(page.locator('.transcript article.user')).toHaveCount(1);
 });
 
-test('restores Quote on return to a selection and discards the previous quote immediately', async ({ page, harness, message }) => {
-  await openWorkspace(page, harness);
-  await send(page, Array.from({ length: 60 }, (_, i) => 'Paragraph ' + i).join('\n\n'));
-  const paragraphs = page.locator('.transcript article .markdown p');
-  await expect(paragraphs).toHaveCount(60);
-  const selected = paragraphs.nth(30);
-  await selected.scrollIntoViewIfNeeded();
-  await selected.evaluate(node => getSelection()!.selectAllChildren(node));
-  const quote = page.getByRole('button', { name: 'Quote', exact: true });
-  await expect(quote).toBeVisible();
-  await selected.evaluate(node => {
-    const pane = node.closest('.transcript')!;
-    pane.scrollTop += node.getBoundingClientRect().top - pane.getBoundingClientRect().bottom - 10;
-  });
-  await expect(quote).toBeHidden();
-  await selected.scrollIntoViewIfNeeded();
-  await expect(quote).toBeVisible();
-  await paragraphs.nth(31).evaluate(node => {
-    getSelection()!.selectAllChildren(node);
-    document.dispatchEvent(new Event('selectionchange'));
-    document.querySelector<HTMLButtonElement>('.save-clip button')?.click();
-  });
-  await quote.click();
-  await expect(message).toHaveValue('> Paragraph 31\n\n');
-});
-
 test('saves one note on retry after a lost response and scrolling the selection out of view', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   await send(page, 'Example\n\n```text\nwide ' + 'x'.repeat(450) + '\n```');
@@ -454,7 +350,7 @@ test('saves one note on retry after a lost response and scrolling the selection 
   expect((await (await page.request.get(endpoint)).json()).total).toBe(1);
 });
 
-test('saving a selection preserves tables, code and the link to the source message', async ({ page, harness, isMobile }) => {
+test('saving a selection preserves tables, code and the link to the source message', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   const text = 'Remember this\n\n| Step | Command |\n| --- | --- |\n| Test | `pnpm test` |\n\n```bash\npnpm build  # Build the UI\n```';
   await send(page, text);
@@ -472,7 +368,7 @@ test('saving a selection preserves tables, code and the link to the source messa
   await expect(notes.getByRole('link')).toHaveAttribute('href', source);
   await notes.getByRole('link').click();
   await expect(page).toHaveURL(source);
-  await expect(notes).toBeVisible({ visible: !isMobile });
+  await expect(notes).toBeVisible();
 });
 
 test('saves a selection to Logbook or Notes when Pilot is connected to Logbook', async ({ page, harness, message }) => {
@@ -561,22 +457,6 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
 
 test.describe('when the host opts out of Notes', () => {
   test.use({ extensions: 'disabled = ["eclipse"]' });
-  test('opens Logbook with the commands for notes when Pilot is connected to it', async ({ page, harness, message }) => {
-    await page.route(harness.url + '/api/v1/extensions', route => route.fulfill({ json: ['mcp.logbook'] }));
-    await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/*', route => route.fulfill({ body: 'Logbook' }));
-    await openWorkspace(page, harness);
-    for (const [command, path] of [['/notes', 'open'], ['/new-note', 'new']] as const) {
-      const opened = page.context().waitForEvent('page');
-      await message.fill(command);
-      await expect(page.getByRole('option', { name: command })).toBeVisible();
-      await message.press('Enter');
-      const logbook = await opened;
-      await expect(logbook).toHaveURL(harness.url + '/api/v1/extensions/mcp.logbook/' + path);
-      await logbook.close();
-      await expect(message).toHaveValue('');
-    }
-  });
-
   test('keeps Eclipse appearance and home without Notes actions or requests', async ({ page, harness, message }) => {
     const requests: string[] = [];
     page.on('request', request => {

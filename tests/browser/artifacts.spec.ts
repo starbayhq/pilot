@@ -31,7 +31,7 @@ const html = `<!doctype html>
   fetch('./network-probe').then(() => show('network', 'Request succeeded')).catch(() => show('network', 'Network request blocked'));
 </script>`;
 
-test('publishes, previews and downloads an isolated web artifact', async ({ page, request, isMobile }) => {
+test('publishes, previews and downloads an isolated web artifact', { tag: '@mobile' }, async ({ page, request, isMobile }) => {
   await withBrowserHost({
     extensions: [webArtifactsExtension], agent: { model: 'faux/faux-1', instructions: '' },
     mockResponse: ctx => ctx.messages.some(message => message.role === 'toolResult')
@@ -180,7 +180,7 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
   });
 });
 
-test('shows a child task’s artifact and revises it from the parent chat', async ({ page, isMobile }) => {
+test('shows a child task’s artifact and revises it from the parent chat', async ({ page }) => {
   const counter = `<button onclick="this.textContent='Count 1'">Count 0</button>`;
   let revises = '';
   await withBrowserHost({
@@ -212,11 +212,9 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
     await page.reload();
     await expect(card.getByRole('button', { name: 'Open preview' })).toBeVisible();
-    if (!isMobile) {
-      if (!await panel.isVisible()) await page.getByRole('button', { name: 'Show sidebar' }).click();
-      await expect(panel.getByRole('button', { name: /Delegated counter/ })).toHaveCount(1);
-      await expect(panel.locator('iframe')).toHaveCount(0);
-    }
+    if (!await panel.isVisible()) await page.getByRole('button', { name: 'Show sidebar' }).click();
+    await expect(panel.getByRole('button', { name: /Delegated counter/ })).toHaveCount(1);
+    await expect(panel.locator('iframe')).toHaveCount(0);
 
     revises = /\/artifacts\/(\d+)\/download$/.exec((await card.getByRole('link', { name: 'Download HTML' }).getAttribute('href'))!)![1];
     await send(page, 'Make it blue.');
@@ -225,7 +223,7 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(revision).toBeVisible();
     await expect(revision.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(revision.locator('iframe')).toHaveCount(0);
-    if (!isMobile) await expect(panel.getByRole('button', { name: /Blue counter/ })).toBeVisible();
+    await expect(panel.getByRole('button', { name: /Blue counter/ })).toBeVisible();
     await revision.getByRole('button', { name: 'Open preview' }).click();
     const blue = preview.getByRole('button', { name: 'Count 0' });
     await expect(blue).toBeVisible();

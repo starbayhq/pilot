@@ -12,7 +12,7 @@ import { openWorkspace } from './actions.ts';
 
 const run = (command: string) => fauxAssistantMessage(fauxToolCall('bash', { command }), { stopReason: 'toolUse' });
 
-test('does a job in a separate copy, moves the changes over and deletes the copy', async ({ page, isMobile }) => {
+test('does a job in a separate copy, moves the changes over and deletes the copy', async ({ page }) => {
   test.skip(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.(), 'Local workspaces require an unprivileged Linux or macOS account.');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pilot-project-copies-')));
   const site = join(root, 'site'), dataDir = join(root, 'data'), plain = join(root, 'plain');
@@ -113,7 +113,6 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
       await expect.poll(() => git('worktree', 'list', '--porcelain')).not.toContain('site.worktrees');
       expect(await git('branch', '--format=%(refname:short)')).toBe('main');
       await expect(panel.locator('summary.activity-heading')).toHaveText([/greet\.txt/, /notes\.txt/, /bye\.txt/]);
-      if (isMobile) await page.keyboard.press('Escape');
       await message.fill('Thanks.');
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       await expect(page.getByText('Done.', { exact: true })).toBeVisible();

@@ -4,7 +4,7 @@ import { planExtension } from '@starbayhq/pilot-core/plan';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace, send } from './actions.ts';
 
-test('shows where the plan stands above the message box and all of it in Tasks', async ({ page, isMobile }) => {
+test('shows where the plan stands above the message box and all of it in Tasks', async ({ page }) => {
   const steps = ['Find the cause', 'Correct the setup', 'Run the specs'];
   const update = (at: number, explanation?: string) => fauxAssistantMessage([fauxToolCall('update_plan', { ...(explanation && { explanation }),
     steps: steps.map((step, i) => ({ step, status: i < at ? 'completed' : i === at ? 'in_progress' : 'pending' })) })], { stopReason: 'toolUse' });
@@ -26,7 +26,6 @@ test('shows where the plan stands above the message box and all of it in Tasks',
     await expect(line).toHaveText(/Step 1 of 3\s*Find the cause/);
     // The plan is not a step of its own.
     await expect(page.locator('.activity-line')).toHaveCount(0);
-    if (isMobile) expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const plan = page.getByRole('tabpanel', { name: 'Tasks' }).getByRole('region', { name: 'Plan' });
     await line.click();
     await expect(plan.getByRole('listitem').first()).toHaveText(/Find the cause\s*In progress/);

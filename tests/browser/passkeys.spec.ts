@@ -16,7 +16,7 @@ async function virtualAuthenticator(page: Page) {
   return () => cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
 }
 
-test('sets up, signs in, manages keys and recovers with host-issued codes', async ({ page, browser, isMobile }) => {
+test('sets up, signs in, manages keys and recovers with host-issued codes', async ({ page, browser }) => {
   const { port, origin, url } = await serverAddress('localhost');
   const dir = await mkdtemp(join(tmpdir(), 'pilot-passkey-browser-'));
   const api = url + '/api/v1';
@@ -47,7 +47,6 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await expect(device.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
   }
   async function settings() {
-    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     return page.getByRole('dialog', { name: 'Settings' });
   }

@@ -36,7 +36,7 @@ function project(replies: (ReturnType<typeof run> | Promise<ReturnType<typeof ru
   return { calls, options };
 }
 
-test('hands over a job, keeps at it until the check passes, and offers the changes for review', async ({ page, isMobile }) => {
+test('hands over a job, keeps at it until the check passes, and offers the changes for review', async ({ page }) => {
   const gate = Promise.withResolvers<ReturnType<typeof run>>();
   const { calls, options } = project([run('npm test'), say('All good.'), gate.promise, run('npm test'), say('Fixed the parser.'), say('You’re welcome.')]);
   await withBrowserHost(options, async host => {
@@ -67,11 +67,9 @@ test('hands over a job, keeps at it until the check passes, and offers the chang
     await expect(panel.locator('summary.activity-heading')).toHaveText([/fixed\.ts/]);
     await panel.getByRole('combobox').selectOption('chat');
     await expect(panel.locator('summary.activity-heading')).toHaveText([/earlier\.ts/]);
-    if (isMobile) await page.keyboard.press('Escape');
     await line.getByRole('button', { name: 'Review changes' }).click();
     await expect(panel.getByRole('combobox')).toHaveValue('reply');
     await expect(panel.locator('summary.activity-heading')).toHaveText([/fixed\.ts/]);
-    if (isMobile) await page.keyboard.press('Escape');
 
     // The next job in this project starts with the same check, but it asks for trust again.
     await message.fill('/job');

@@ -44,7 +44,7 @@ async function release(dir: string) {
   };
 }
 
-test('installs Pilot with one command, and the installed copy works @desktop', async ({ page }) => {
+test('installs Pilot with one command, and the installed copy works', async ({ page }) => {
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-release-'));
   await using pilot = await release(temp.path);
   const folder = join(pilot.home, 'pilot'), command = join(folder, 'pilot');
@@ -87,7 +87,7 @@ test('installs Pilot with one command, and the installed copy works @desktop', a
   } finally { await server.stop(); }
 });
 
-test('a ready-built copy has the parts that load from disk @desktop', async () => {
+test('a ready-built copy has the parts that load from disk', async () => {
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-release-'));
   await run('tar', ['-xzf', pack(temp.path), '-C', temp.path]);
   const [name] = (await readdir(temp.path)).filter(name => !name.endsWith('.gz'));
@@ -119,7 +119,7 @@ test('a ready-built copy has the parts that load from disk @desktop', async () =
     .rejects.toThrow('A ready-built Pilot can’t load extensions.modules. Make an add-on instead');
 });
 
-test('the installer updates its own folder, and leaves any other alone @desktop', async () => {
+test('the installer updates its own folder, and leaves any other alone', async () => {
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-release-'));
   await using pilot = await release(temp.path);
   const folder = join(pilot.home, 'pilot');

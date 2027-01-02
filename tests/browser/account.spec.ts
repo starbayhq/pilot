@@ -74,7 +74,7 @@ test('signs in another browser with a link from Settings, and shows a code for a
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 });
 
-test('turns on phone access and shows the code for the phone', async ({ page, harness }, testInfo) => {
+test('turns on phone access and shows the code for the phone', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   const here = new URL(page.url()).origin, there = 'https://laptop.tail1234.ts.net:1969';
   let phone = false, problem: string | undefined = 'Tailscale needs your permission first. Open https://login.tailscale.com/f/serve?node=abc and try again.';
@@ -95,14 +95,12 @@ test('turns on phone access and shows the code for the phone', async ({ page, ha
   await turnOn.click();
   await expect(account.getByRole('alert').locator('code')).toHaveText('sudo tailscale set --operator=me');
   await expect(account.getByRole('alert')).toHaveText(problem.replaceAll('`', ''));
-  await page.screenshot({ path: testInfo.outputPath('off.png') });
 
   problem = undefined;
   await turnOn.click();
   await expect(code).toBeVisible();
   await expect(account.getByRole('alert')).toHaveCount(0);
   await expect(account).toContainText('It signs in to laptop.tail1234.ts.net:1969 once, in the next ten minutes. The device needs Tailscale too');
-  await page.screenshot({ path: testInfo.outputPath('on.png') });
   await account.getByRole('button', { name: 'Turn off phone access' }).click();
   await expect(turnOn).toBeVisible();
   await expect(code).toHaveCount(0);

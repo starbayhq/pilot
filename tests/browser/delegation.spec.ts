@@ -7,7 +7,7 @@ import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj, str } from '@earendil-works/pi-schema';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
-test('shows why one parallel task failed and cancels only the chosen task', async ({ page, isMobile }) => {
+test('shows why one parallel task failed and cancels only the chosen task', async ({ page }) => {
   const started = new Set<string>();
   const release = Promise.withResolvers<void>();
   const extension = defineExtension({ name: 'test.parallel', tools: [defineTool({
@@ -57,15 +57,9 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       await failed.click();
       await expect(page.getByRole('region', { name: 'Check insurance transcript' })).toContainText('The provider’s usage limit was reached.');
       const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
-      if (isMobile) await page.goBack();
-      else await page.getByRole('button', { name: /Back/ }).click();
-      if (isMobile) {
-        await expect(failed).toBeFocused();
-        await page.getByRole('button', { name: 'Show sidebar' }).click();
-      }
+      await page.getByRole('button', { name: /Back/ }).click();
       await expect(tasks.getByRole('button', { name: /Compare pricing transcript/ })).toContainText('running · 2 min');
       const cancel = tasks.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true });
-      if (isMobile) expect((await cancel.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await cancel.click();
       await expect(tasks.getByRole('button', { name: /Compare pricing transcript/ })).toContainText('stopped');
       await page.getByRole('button', { name: 'Close sidebar' }).click();
@@ -87,20 +81,11 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       const transcript = page.getByRole('region', { name: 'Check availability transcript' });
       await expect(transcript.getByText('Check availability is finished.', { exact: true })).toBeVisible();
       const opened = await transcript.elementHandle();
-      if (!isMobile) {
-        await send(page, 'Also trains.');
-        await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Also trains']);
-        expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
-      }
-      if (isMobile) await page.goBack();
-      else await page.getByRole('button', { name: /Back/ }).click();
+      await send(page, 'Also trains.');
+      await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Also trains']);
+      expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
+      await page.getByRole('button', { name: /Back/ }).click();
       await expect(completed).toBeFocused();
-      if (isMobile) {
-        // Back from the transcript restores focus before the browser restores the sidebar entry.
-        await page.waitForFunction(() => history.state?.sheet);
-        await page.goBack();
-        await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeFocused();
-      }
       await expect(page.locator('.delegation')).toHaveCount(2);
     });
   } finally { release.resolve(); }

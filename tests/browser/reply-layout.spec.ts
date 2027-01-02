@@ -4,7 +4,7 @@ import { test } from './harness.ts';
 
 test.use({ inProcess: true });
 
-test('reads as one reply: one name, one column, and controls only where they belong', async ({ page, harness, message, isMobile }) => {
+test('reads as one reply: one name, one column, and controls only where they belong', { tag: '@mobile' }, async ({ page, harness, message, isMobile }) => {
   const chat = await seedChat(page, harness, 'Fix CI');
   const call = (id: string, description: string) => ({ id, name: 'bash', arguments: JSON.stringify({ command: 'x', description }) });
   const timestamp = Date.now();

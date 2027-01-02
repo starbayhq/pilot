@@ -1,7 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
-import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, waitForApproval } from './actions.ts';
+import { openSnapshot, refreshSnapshot, seedChat, waitForApproval } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -13,38 +12,7 @@ async function openIdleChat(page: Page, harness: Harness) {
   return harness.url + '/api/v1/conversations/' + id;
 }
 
-test('retries a lost message receipt even after restarting a slow upload', async ({ page, harness, message }) => {
-  const chat = await openIdleChat(page, harness);
-  await message.fill('Read this');
-  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
-    name: 'train.pdf', mimeType: 'application/pdf', buffer: pdf('BT /F1 8 Tf 1 50 Td (Timetable) Tj ET')
-  });
-  let uploads = 0;
-  await page.route('**/api/v1/uploads', async route => {
-    if (++uploads === 1) return route.abort();
-    await page.evaluate(() => {
-      const now = performance.now.bind(performance);
-      performance.now = () => now() + 50_000;
-    });
-    await route.continue();
-  });
-  const posts: string[] = [];
-  await page.route(chat + '/messages', async route => {
-    posts.push(route.request().postDataJSON().requestId);
-    if (posts.length > 1) return route.continue();
-    await expect(await route.fetch()).toBeOK();
-    await route.abort();
-  });
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => posts.length, { timeout: 15_000 }).toBe(2);
-  expect(posts[1]).toBe(posts[0]);
-  expect(uploads).toBe(2);
-  await expect(message).toBeEditable();
-  await expect(message).toHaveValue('');
-  await expect(page.locator('article.user')).toHaveCount(1);
-});
-
-test('Enter preserves archive prefixes and keeps routines active until /archive is complete', async ({ page, harness, message, isMobile }) => {
+test('Enter preserves archive prefixes and keeps routines active until /archive is complete', async ({ page, harness, message }) => {
   const chat = await openIdleChat(page, harness);
   const routines = chat + '/routines';
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
@@ -56,7 +24,7 @@ test('Enter preserves archive prefixes and keeps routines active until /archive 
   for (const prefix of ['/', '/a']) {
     await message.fill(prefix);
     await expect(archive).toBeVisible();
-    if (prefix === '/a' && !isMobile) await archive.hover();
+    if (prefix === '/a') await archive.hover();
     await message.press('Enter');
     await expect(archive).toBeHidden();
     await expect(message).toHaveValue(prefix);
@@ -79,7 +47,7 @@ test('Enter preserves archive prefixes and keeps routines active until /archive 
   expect(await (await page.request.get(routines)).json()).toMatchObject([{ state: 'paused' }]);
 });
 
-test('Enter runs an ordinary suggestion and explicit selection still archives', async ({ page, harness, message, isMobile }) => {
+test('Enter runs an ordinary suggestion and explicit selection still archives', async ({ page, harness, message }) => {
   await openIdleChat(page, harness);
   await message.fill('/ses');
   await message.press('Enter');
@@ -93,12 +61,9 @@ test('Enter runs an ordinary suggestion and explicit selection still archives', 
   await message.fill('/');
   const archive = page.getByRole('option', { name: /Archive conversation/ });
   await expect(archive).toHaveAttribute('aria-selected', 'false');
-  if (isMobile) await archive.tap();
-  else {
-    await message.press('ArrowDown');
-    await expect(archive).toHaveAttribute('aria-selected', 'true');
-    await message.press('Enter');
-  }
+  await message.press('ArrowDown');
+  await expect(archive).toHaveAttribute('aria-selected', 'true');
+  await message.press('Enter');
   await expect(message).toBeDisabled();
 });
 
@@ -106,7 +71,7 @@ async function openComposerChat(page: Page, harness: Harness, change: Partial<Co
   await openSnapshot(page, harness, { ...await seedChat(page, harness, 'Reports'), ...change }, 'static');
 }
 
-test('a tap that takes focus from Message still reaches its button', { tag: '@mobile' }, async ({ page, harness, message }) => {
+test('a tap that takes focus from Message still reaches its button', { tag: '@mobile-only' }, async ({ page, harness, message }) => {
   await page.clock.install();
   // A chat longer than the screen follows its end, which moves as the composer collapses.
   const text = 'A long reply.\n\n'.repeat(60);
@@ -187,25 +152,6 @@ test('lays out drafts, sent messages and replies by the direction of their own t
   expect(await dirWrites.evaluate(finish => finish())).toBe(0);
 });
 
-test('names the Stop button in full and describes waiting tools in words', async ({ page, harness, isMobile }) => {
-  const call = (id: string, name: string) => ({ id, name, arguments: '{}' });
-  await openComposerChat(page, harness, { status: 'running', runId: '7',
-    messages: [{ id: '1.0', role: 'user', text: 'Check both.' },
-      { id: '2.0', role: 'assistant', text: '', calls: [call('a', 'bash'), call('b', 'wait_delegate'), call('c', 'read')] }],
-    liveTools: [
-      { callId: 'a', name: 'bash', status: 'sleeping', output: '', approval: { taskId: '7', park: 1, arguments: '{}' } },
-      { callId: 'b', name: 'wait_delegate', status: 'sleeping', output: '' }, { callId: 'c', name: 'read', status: 'pending', output: '' }
-    ] });
-  const stop = page.getByRole('button', { name: 'Stop response' });
-  await expect(stop).toBeVisible();
-  if (!isMobile) expect(await stop.innerText()).toBe('Stop response');
-  await expect(page.locator('main footer .connection-status')).toHaveText('Replying…');
-  const group = page.locator('.activity-line');
-  await expect(group).toContainText('1 waiting for approval · 2 waiting');
-  await openInTasks(group);
-  await expect(page.locator('.tool-activity .status')).toHaveText(['waiting', 'waiting', 'waiting for approval']);
-});
-
 test('a press on Stop still counts after a tool round, but not for the next reply', async ({ page, harness }) => {
   const snapshot: ConversationSnapshot = { ...await seedChat(page, harness, 'Reports'), status: 'running', runId: '7', responseId: '5',
     messages: [{ id: '5.0', role: 'user', text: 'Check both.' }], partial: 'First step.' };
@@ -239,24 +185,4 @@ test('a press on Stop still counts after a tool round, but not for the next repl
   await refreshSnapshot(page);
   await expect(stop).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
-test('keeps the header buttons in place while the first message creates a chat', async ({ page, harness, message }) => {
-  await openWorkspace(page, harness);
-  const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
-  const position = async () => (await appearance.boundingBox())!.x;
-  const before = await position();
-  const release = Promise.withResolvers<void>();
-  await page.route('**/api/v1/conversations', async route => {
-    if (route.request().method() === 'POST') await release.promise;
-    await route.continue();
-  });
-  try {
-    await message.fill('First');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('Sending…')).toBeVisible();
-    expect(await position()).toBe(before);
-  } finally { release.resolve(); }
-  await expect(page.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
-  expect(await position()).toBe(before);
 });

@@ -15,6 +15,8 @@ pnpm test:all
 
 `pnpm test:all` rebuilds the server and web client, then runs `pnpm test` and `pnpm test:e2e` in parallel. Each browser case has its own context and temporary data. Both suites [size their worker pools](tests/workers.ts) from CPU and memory limits. To set a smaller limit, run each suite separately with `pnpm test --maxWorkers=4` and `pnpm test:e2e --workers=4` after building.
 
+Keep the browser suite small. Add a case there only when a unit test can’t show the behavior and its failure would hurt the user. A browser case runs once, on the desktop. If it depends on the phone’s layout, touch, on-screen keyboard or side panel, tag it `@mobile` to run it on both, or `@mobile-only` to run it on the phone alone.
+
 Aim to keep the full run under a minute. Keep cases independent so they can run in parallel. Wait for the event a test cares about. For deadlines and retries, advance [the runtime clock](tests/manual-clock.ts), Vitest timers or Playwright’s `page.clock` where possible.
 
 The [CI workflow](.github/workflows/ci.yml) checks only the website for changes confined to `website/` and only the app for changes confined to `packages/`, `tests/` and `scripts/`. Pull requests and pushes to `main` run both for mixed changes, shared files such as the root README or an uncertain diff. A manual run always checks both.
@@ -32,7 +34,7 @@ To check for order-dependent failures, use `pnpm test --sequence.shuffle.tests -
 
 For a quick check, run one file with `pnpm test packages/web/test/message-delivery.test.ts` or, after building, `pnpm test:e2e tests/browser/questions.spec.ts --project=desktop`.
 
-Run `pnpm spike` for just the crash recovery tests. Playwright drives the production client and server with desktop and mobile Chromium.
+Run `pnpm spike` for just the crash recovery tests. Playwright drives the production client and server with desktop Chromium, and with a phone profile for the tagged cases.
 
 To exercise the same browser tests on the subpath deployment, run `pnpm build --base=/ai/` before `pnpm test:e2e`. Stop Pilot before taking a filesystem backup. [Backup and restore](docs/backup.md)
 

@@ -37,13 +37,12 @@ test('allows one launch retry at a time and lets a slow conversation list finish
   });
 });
 
-test('keeps a missing dialog warning on screen without losing the draft', async ({ page, isMobile }) => {
+test('keeps a missing dialog warning on screen without losing the draft', async ({ page }) => {
   await withBrowserHost({}, async host => {
     await openWorkspace(page, host);
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('Check the timetable');
     await page.route('**/assets/Settings-*.js', route => route.fulfill({ status: 404 }));
-    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('alert')).toBeInViewport();
     await page.keyboard.press('Escape');

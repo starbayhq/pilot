@@ -87,7 +87,7 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   await expect(tab('Files')).toBeVisible();
 });
 
-test('shows and hides both sidebars with buttons and shortcuts', async ({ page, harness, message, isMobile }) => {
+test('shows and hides both sidebars with buttons and shortcuts', { tag: '@mobile' }, async ({ page, harness, message, isMobile }) => {
   await openWorkspace(page, harness);
   await expect(message).toBeVisible();
   const list = page.locator('#workspace-navigation'), panel = page.locator('#side-panel');
@@ -142,7 +142,7 @@ test('shows and hides both sidebars with buttons and shortcuts', async ({ page, 
   await expect(list).toBeVisible();
 });
 
-test('keeps the reader in place when a sidebar opens or closes', { tag: '@desktop' }, async ({ page, harness }) => {
+test('keeps the reader in place when a sidebar opens or closes', async ({ page, harness }) => {
   // Both sidebars together leave a narrow column, so lines wrap again above the message being read.
   await page.setViewportSize({ width: 1000, height: 700 });
   const chat = await seedChat(page, harness, 'Long');

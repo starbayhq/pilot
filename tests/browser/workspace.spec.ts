@@ -8,7 +8,7 @@ import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { obj, opt, str } from '@earendil-works/pi-schema';
 import { RuntimeError, type WorkspaceBinding, type WorkspaceLocations } from '@starbayhq/pilot-core';
-import type { ConversationSnapshot, ProjectChanges, WorkspaceLocation, WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+import type { ProjectChanges, WorkspaceLocation, WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { manualClock } from '../manual-clock.ts';
 
@@ -189,7 +189,7 @@ test('approves an isolated command and saves the per-chat YOLO setting', async (
   });
 });
 
-test('decides only the request that was on screen and moves focus on to the next one', async ({ page, isMobile }) => {
+test('decides only the request that was on screen and moves focus on to the next one', { tag: '@mobile' }, async ({ page, isMobile }) => {
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   await withBrowserHost({
     extensions: [extension], agent, workspaceApproval,
@@ -319,33 +319,6 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
   });
 });
 
-test('says on the approval card that service logs can contain secrets', async ({ page }) => {
-  await page.clock.install();
-  await withBrowserHost({}, async host => {
-    const snapshot = await seedChat(page, host, 'Logs');
-    snapshot.status = 'running';
-    snapshot.liveTools = ['service_logs', 'mcp__mail__send'].map((name, index) => (
-      { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true,
-        ...(index && { serverUrl: 'https://mail.example/mcp' }) } }));
-    await openSnapshot(page, host, snapshot, 'static');
-    const cards = page.getByRole('region', { name: 'Workspace approval' });
-    await expect(cards).toHaveCount(2);
-    await expect(cards.first()).toContainText('Approve service_logs?');
-    await expect(cards.first()).toContainText('This reads logs on the computer that runs Pilot. They can contain secrets, '
-      + 'and the model provider receives what it returns. YOLO does not cover it.');
-    await expect(cards.last()).toContainText('https://mail.example/mcp');
-    await expect(cards.last()).toContainText('This tool works outside the project and may change data there. YOLO does not cover it.');
-    // A press on one card must not hold up its own decision through the other.
-    const sent: string[] = [];
-    await page.route('**/workspace-approvals/*', route => {
-      sent.push(route.request().url().split('/').at(-1)!);
-      return route.fulfill({ json: { ok: true } });
-    });
-    await decide(cards.last().getByRole('button', { name: 'Approve', exact: true }));
-    await expect.poll(() => sent).toEqual(['8']);
-  });
-});
-
 test('explains a stale approval and accepts a fresh decision when it asks again', async ({ page }) => {
   await page.clock.install();
   const { extension, agent, workspaceApproval } = workspaceTools();
@@ -394,7 +367,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
   });
 });
 
-test('shows a delegated task approval in the sidebar and parent chat without opening its transcript', async ({ page, isMobile }) => {
+test('shows a delegated task approval in the sidebar and parent chat without opening its transcript', { tag: '@mobile' }, async ({ page, isMobile }) => {
   await page.clock.install();
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   await withBrowserHost({
@@ -511,128 +484,6 @@ test('stopping the response leaves a delegated approval visible until the task i
   });
 });
 
-test('a delayed Cancel from one tab cannot stop the follow-up requested in another', async ({ page, context }) => {
-  await page.clock.install();
-  const options = locationFixture();
-  const settings = options.workspaceApproval.locations.settings();
-  settings.enabled = ['local'];
-  settings.defaultLocation = 'local';
-  let child = '';
-  await withBrowserHost({
-    ...options,
-    mockResponse: ctx => {
-      const last = lastMessage(ctx);
-      if (last?.role === 'toolResult') {
-        if (last.toolName === 'delegate') child = contentText(last.content).match(/Task (\d+)/)![1];
-        return fauxAssistantMessage('Done.');
-      }
-      const text = last?.role === 'user' ? contentText(last.content) : '';
-      const call = text.endsWith('First check') || text.endsWith('Second check') ? fauxToolCall('bash', { command: 'pwd' })
-        : child ? fauxToolCall('continue_delegate', { id: child, task: 'Second check' })
-        : fauxToolCall('delegate', { task: 'First check' });
-      return fauxAssistantMessage(call, { stopReason: 'toolUse' });
-    }
-  }, async host => {
-    await openWorkspace(page, host);
-    await send(page, 'Start.');
-    await expect(page.getByRole('region', { name: 'Workspace approval' })).toContainText('Pilot service user');
-    const other = await context.newPage();
-    await other.goto(page.url());
-    const release = Promise.withResolvers<void>();
-    const cancel = '**/delegations/*/cancel';
-    await page.route(cancel, async route => { await release.promise; await route.continue(); }, { times: 1 });
-    const first = page.getByRole('button', { name: 'Cancel task: First check' });
-    const second = page.getByRole('button', { name: 'Cancel task: Second check' });
-    try {
-      await first.click();
-      await expect(first).toBeDisabled();
-      await decide(other.getByRole('button', { name: 'Deny', exact: true }));
-      await expect(other.getByText('Delegated task “First check” finished.', { exact: true })).toBeVisible();
-      await send(other, 'Continue.');
-      await expect(second).toBeEnabled();
-    } finally { release.resolve(); }
-    await expect(page.getByRole('alert')).toContainText('This task has a new assignment');
-    await expect(other.getByRole('region', { name: 'Workspace approval' })).toBeVisible();
-    await second.click();
-    await expect(other.getByRole('button', { name: /^Second check transcript/ })).toContainText('stopped');
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    await other.close();
-  });
-});
-
-test('shows one card for a delegated task request whether or not its transcript is open', async ({ page, isMobile }) => {
-  await page.clock.install();
-  // The specialist's request stays visible after a restart that leaves the host without project tools.
-  const { agent } = workspaceTools();
-  await withBrowserHost({ agent }, async host => {
-    const parent = await seedChat(page, host, 'Delegated check');
-    const approval = { taskId: '27', park: 3, arguments: '{\n  "command": "pwd"\n}', stale: true as const };
-    const delegation = { conversationId: '98765', assignmentId: '97', title: 'Check the directory.', status: 'running' as const };
-    const child: ConversationSnapshot = { ...parent, id: delegation.conversationId, status: 'running',
-      messages: [{ id: '10', role: 'user', text: 'Check the directory.' }], liveTools: [{ name: 'bash', status: 'sleeping', output: '', approval }] };
-    parent.status = 'running';
-    // The parent's delegate slot carries the request, which also appears in the specialist's snapshot.
-    parent.liveTools = [];
-    parent.delegations = [{ ...delegation, status: 'waiting', approvals: [{ name: 'bash', approval }] }];
-    await streamSnapshot(page, parent);
-    await streamSnapshot(page, child);
-    let opened = false;
-    page.on('request', request => { if (request.url().endsWith('/conversations/' + child.id + '/events?delta=1')) opened = true; });
-    await page.route('**/conversations/' + child.id, route => route.fulfill({ json: child }));
-    const decisions: string[] = [];
-    await page.route('**/workspace-approvals/*', route => {
-      decisions.push(new URL(route.request().url()).pathname.replace(/^.*\/conversations\//, '') + ' ' + route.request().postData());
-      return route.fulfill({ json: { ok: true } });
-    });
-    await page.goto(host.url + 'chats/' + parent.id);
-    const cards = page.getByRole('region', { name: 'Workspace approval' });
-    const toggle = page.getByRole('button', { name: /^Check the directory. transcript/ });
-    await expect(toggle).toContainText('· waiting for approval');
-    await expect(cards).toHaveCount(1);
-    await expect(cards).toContainText('Approve bash in this workspace?');
-    await expect(cards).toContainText('The workspace has changed since this request, or is unavailable.');
-    await expect(page.getByRole('status').filter({ hasText: /^Check the directory. needs approval for bash\.$/ })).toBeAttached();
-    expect(opened).toBe(false);
-    await toggle.click();
-    const viewer = page.getByRole('region', { name: 'Check the directory. transcript' });
-    await expect(viewer).toContainText('Check the directory.');
-    await expect(page.locator('[aria-label="Workspace approval"]')).toHaveCount(1);
-    await expect(page.locator('.thread [aria-label="Workspace approval"]')).toContainText('The workspace has changed');
-    if (isMobile) {
-      await page.getByRole('button', { name: 'Review approval in chat' }).click();
-      await expect(cards).toBeFocused();
-    }
-    await decide(cards.getByRole('button', { name: 'Approve', exact: true }));
-    // The decision goes to the specialist's conversation and names the park on the parent's delegate slot.
-    await expect.poll(() => decisions).toEqual(['98765/workspace-approvals/27 {"allow":true,"park":3}']);
-    child.liveTools = [{ name: 'bash', status: 'running', output: '' }];
-    parent.delegations = [delegation];
-    await refreshSnapshot(page);
-    await expect(cards).toHaveCount(0);
-    await expect(toggle).toContainText('· running');
-    await expect(page.getByRole('status').filter({ hasText: /needs approval/ })).toHaveCount(0);
-  });
-});
-
-test('offers the YOLO setting when the host comes back with project access', async ({ page }) => {
-  const { extension, agent, workspaceApproval } = workspaceTools();
-  await withBrowserHost({ extensions: [extension], agent, workspaceApproval }, async host => {
-    const snapshot = await seedChat(page, host, 'Restarted host');
-    // Until the restart, the host reports no project access.
-    let restarted = false;
-    await page.route('**/api/v1/agent', route => restarted ? route.fallback()
-      : route.fulfill({ json: { model: agent.model } }));
-    // Each stream ends at once, so the browser keeps reconnecting, as it does while the host restarts.
-    await openSnapshot(page, host, snapshot);
-    await page.getByRole('button', { name: /^Runtime settings/ }).click();
-    const panel = page.getByRole('dialog', { name: 'Runtime settings' });
-    await expect(panel.getByLabel('Model')).toBeVisible();
-    await expect(panel.getByLabel('Workspace approvals')).toHaveCount(0);
-    restarted = true;
-    await expect(panel.getByLabel('Workspace approvals')).toBeVisible();
-  });
-});
-
 test('pins a chat to its project and starts the next one in the default project', async ({ page }) => {
   const { extension, agent, workspaceApproval } = workspaceTools();
   await withBrowserHost({ extensions: [extension], agent,
@@ -720,33 +571,6 @@ test('suggests scratch and lets a user name a project before sending the first m
     await project.fill('source');
     await expect(project).toHaveValue('source');
     expect(projects.map(p => p.id)).toEqual(['source', 'Discourse Dev']);
-  });
-});
-
-test('offers scratch directly alongside a chosen project before its directory exists', async ({ page }) => {
-  const { options, projects, settings, close, project } = projectPicker(page);
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    const suggestions = page.getByRole('dialog', { name: 'Runtime settings' }).locator('datalist option');
-    await settings.click();
-    await project.fill('source');
-    await close.click();
-    await page.reload();
-    await settings.click();
-    await expect(project).toHaveValue('source');
-    await expect(suggestions).toHaveText(['pilot-scratch', 'source']);
-    await project.fill('pilot-scratch');
-    expect(projects.map(p => p.id)).toEqual(['source']);
-    await close.click();
-    await send(page, 'Use the scratch project');
-    await expect(page).toHaveURL(/chats\/\d+/);
-    await expect(settings).toBeEnabled();
-    await send(page, '/new');
-    await page.reload();
-    await settings.click();
-    await expect(project).toHaveValue('pilot-scratch');
-    await expect(suggestions).toHaveText(['pilot-scratch', 'source']);
-    expect(projects.map(p => p.id)).toEqual(['source', 'pilot-scratch']);
   });
 });
 
@@ -870,54 +694,6 @@ test('opens an existing folder from the workspace picker and removes it in Setti
     await page.getByRole('button', { name: 'Close settings' }).click();
     await send(page, '/new');
     await expect(workspace).toHaveAccessibleName('Workspace, This machine · pilot-scratch');
-  });
-});
-
-test('keeps No workspace when /settings changes the default approval mode', async ({ page }) => {
-  const options = locationFixture();
-  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    const workspace = page.getByRole('button', { name: /^Workspace, / });
-    await workspace.click();
-    await page.getByRole('radio', { name: 'No workspace' }).check();
-    await page.getByRole('button', { name: 'Use workspace' }).click();
-    await expect(workspace).toHaveAccessibleName('Workspace, No workspace');
-    await send(page, '/settings');
-    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-    await page.getByLabel('Start new chats in YOLO mode').check();
-    await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText('Workspace settings saved.')).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
-    await send(page, 'Chat without project tools');
-    await expect(page).toHaveURL(/chats\/\d+$/);
-    const chat = await (await page.request.get(page.url().replace('/chats/', '/api/v1/conversations/'))).json();
-    expect(chat.location).toBe('none');
-    expect(chat.yolo).toBeUndefined();
-  });
-});
-
-test('keeps older new-chat destinations through /model without enabling the default workspace', async ({ page }) => {
-  const options = locationFixture();
-  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local', 'ssh'], defaultLocation: 'local' });
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    for (const destination of [{ location: 'none' }, { location: 'ssh', project: 'Reports' }, {}, undefined]) {
-      await page.evaluate(({ base, destination }) => {
-        sessionStorage.setItem('pilot.draft:v2:' + base + ':', JSON.stringify({
-          text: '', attachments: [], settings: destination && { model: 'faux/faux-1', thinkingLevel: null, ...destination }
-        }));
-      }, { base: new URL(host.url).pathname, destination });
-      await page.goto(host.url + 'chats/new');
-      await send(page, '/model');
-      await page.getByRole('button', { name: 'Close runtime settings' }).click();
-      await page.reload();
-      await send(page, 'Check my destination');
-      await expect(page).toHaveURL(/chats\/\d+$/);
-      const chat = await (await page.request.get(page.url().replace('/chats/', '/api/v1/conversations/'))).json();
-      expect(chat).toMatchObject({ location: 'none', ...destination });
-      expect(chat.yolo).toBeUndefined();
-    }
   });
 });
 
@@ -1166,53 +942,7 @@ test('uses the execution location for approval warnings in identically named pro
   });
 });
 
-test('labels Docker and explains shell network access in Settings and Runtime', async ({ page }) => {
-  const options = locationFixture();
-  const settings = options.workspaceApproval.locations.settings();
-  settings.locations.push({ id: 'docker', directory: '/workspace' });
-  settings.enabled = ['docker', 'local'];
-  settings.defaultLocation = 'docker';
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await send(page, '/settings');
-    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-    const preferences = page.getByRole('region', { name: 'Project workspace' });
-    const hint = 'Shell commands run without network access.';
-    await expect(preferences.getByRole('checkbox', { name: 'Docker', exact: true })).toHaveAccessibleDescription(new RegExp(hint));
-    await expect(preferences.getByText(hint, { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
-    await page.getByRole('button', { name: /^Runtime settings.*Docker/ }).click();
-    const panel = page.getByRole('dialog', { name: 'Runtime settings' });
-    const selector = panel.getByRole('combobox', { name: 'Location', exact: true });
-    await expect(selector.getByRole('option', { name: 'Docker', exact: true })).toHaveAttribute('value', 'docker');
-    await expect(panel.getByText(hint, { exact: true })).toBeVisible();
-    await expect(panel.getByText(/Local commands run/)).toHaveCount(0);
-    await selector.selectOption('local');
-    await expect(panel.getByText(hint, { exact: true })).toBeHidden();
-    await expect(panel.getByText(/Local commands run/)).toBeVisible();
-  });
-});
-
-test('keeps the Workspace tab available when an older server returns 404 and recovers on retry', async ({ page }) => {
-  await withBrowserHost(locationFixture(), async host => {
-    await openWorkspace(page, host);
-    await page.route('**/api/v1/settings/workspace', route => route.fulfill({
-      status: 404, json: { error: 'Unknown endpoint.' }
-    }), { times: 1 });
-    await send(page, '/settings');
-    await expect(page.getByRole('tab', { name: 'Account', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByText('Project workspace', { exact: true })).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-    const panel = page.getByRole('tabpanel', { name: 'Workspace' });
-    await expect(panel.getByRole('alert')).toContainText('Update or restart the Pilot server');
-    await panel.getByRole('button', { name: 'Retry workspace settings' }).click();
-    await expect(panel.getByLabel('This machine', { exact: true })).toBeVisible();
-    await expect(panel.getByLabel('SSH machine', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('alert')).toHaveCount(0);
-  });
-});
-
-test('pins the displayed location and project and keeps stale drafts on their original machine', async ({ page, context, isMobile }) => {
+test('pins the displayed location and project and keeps stale drafts on their original machine', async ({ page, context }) => {
   await withBrowserHost(locationFixture(), async host => {
     await openWorkspace(page, host);
     const chip = page.getByRole('button', { name: /^Runtime settings/ });
@@ -1237,7 +967,6 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await expect(ssh).toBeChecked();
     const location = preferences.getByLabel('Default for new chats');
     await expect(location).toHaveValue('local');
-    if (isMobile) expect((await location.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await save.click();
     await expect(preferences.getByRole('status')).toHaveText('Workspace settings saved.');
     await page.getByRole('button', { name: 'Close settings' }).click();
@@ -1303,39 +1032,6 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(page.getByText(/Restore the project or its access in Settings, or switch workspaces beside the chat title/)).toBeHidden();
     await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
-  });
-});
-
-test('an open chat sees its pinned workspace recover after a change outside the browser', async ({ page }) => {
-  const options = locationFixture();
-  const locations = options.workspaceApproval.locations;
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await send(page, '/settings');
-    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-    await page.getByRole('checkbox', { name: 'This machine', exact: true }).check();
-    await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText('Workspace settings saved.', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
-    const runtime = page.getByRole('button', { name: /^Runtime settings/ });
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · pilot-scratch');
-    await runtime.click();
-    await expect(page.getByRole('combobox', { name: 'Location', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close runtime settings' }).click();
-    await send(page, 'Use this checkout');
-    await expect(page).toHaveURL(/chats\/\d+$/);
-    const warning = page.getByText(/Restore the project or its access in Settings, or switch workspaces beside the chat title/);
-    const update = (enabled: WorkspaceLocation[]) => page.request.put(host.url + 'api/v1/settings/workspace', {
-      headers: { Origin: new URL(host.url).origin },
-      data: { revision: locations.settings().revision, enabled, defaultLocation: enabled[0] ?? null }
-    });
-    await expect(await update([])).toBeOK();
-    await expect(warning).toBeVisible();
-    await page.reload();
-    await expect(warning).toBeVisible();
-    await expect(await update(['local'])).toBeOK();
-    await expect(warning).toBeHidden();
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · pilot-scratch');
   });
 });
 
@@ -1429,33 +1125,6 @@ test('asks before Settings or Routines closes over unsaved changes and keeps foc
   });
 });
 
-test('keeps SSH setup under Advanced and explicitly creates chats with the workspace off', async ({ page }) => {
-  const options = locationFixture();
-  const settings = options.workspaceApproval.locations.settings();
-  const setup = 'Configure a pinned host key on the server and restart Pilot.';
-  settings.locations = settings.locations.map(row => row.id === 'ssh' ? { id: 'ssh', setup } : row);
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await send(page, '/settings');
-    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-    const preferences = page.getByRole('region', { name: 'Project workspace' });
-    await expect(preferences.getByRole('checkbox', { name: 'SSH machine', exact: true })).toHaveCount(0);
-    await expect(preferences.getByRole('checkbox', { name: 'This machine' })).not.toBeChecked();
-    await expect(preferences.getByLabel('Default for new chats')).toHaveCount(0);
-    await expect(preferences.getByText(setup)).toBeHidden();
-    await preferences.getByText('Advanced', { exact: true }).click();
-    await expect(preferences.getByText(setup)).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
-    await page.getByRole('button', { name: /^Runtime settings/ }).click();
-    await expect(page.getByRole('combobox', { name: 'Location', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close runtime settings' }).click();
-    const creation = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
-    await send(page, 'Chat without a workspace');
-    expect((await creation).postDataJSON()).toMatchObject({ location: 'none' });
-    await expect(page).toHaveURL(/chats\/\d+/);
-  });
-});
-
 test('retries an unavailable SSH workspace and retains the saved default after a failed change', async ({ page }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
@@ -1489,85 +1158,9 @@ test('retries an unavailable SSH workspace and retains the saved default after a
   });
 });
 
-test('recovers an SSH draft and its lost create reply after the default changes', async ({ page }) => {
-  const options = locationFixture();
-  const prefs = options.workspaceApproval.locations.settings();
-  prefs.enabled = ['local', 'ssh'];
-  prefs.defaultLocation = 'ssh';
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('SSH machine · pilot-scratch');
-    const headers = { Origin: new URL(host.url).origin };
-    const settings = { model: 'faux/faux-1', thinkingLevel: null, location: 'ssh' as const, project: 'Old checkout' };
-    const attempt = { ...settings, title: 'Continue the original checkout', requestId: crypto.randomUUID() };
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers, data: attempt });
-    await expect(created).toBeOK();
-    const original: ConversationSnapshot = await created.json();
-    const chatApi = host.url + 'api/v1/conversations/' + original.id;
-    await expect(await page.request.patch(chatApi, { headers, data: { yolo: true } })).toBeOK();
-    const stale = await page.request.post(host.url + 'api/v1/conversations', {
-      headers, data: { ...attempt, yolo: false, firstMessage: { text: attempt.title } }
-    });
-    expect(stale.status()).toBe(409);
-    expect((await (await page.request.get(chatApi)).json()).messages).toEqual([]);
-    await expect(await page.request.put(host.url + 'api/v1/settings/workspace', {
-      headers, data: { revision: prefs.revision, enabled: prefs.enabled, defaultLocation: 'local' }
-    })).toBeOK();
-    await page.evaluate(({base, settings, attempt}) => {
-      sessionStorage.setItem('pilot.draft:v2:' + base + ':', JSON.stringify({
-        text: attempt.title, attachments: [], settings, creation: attempt
-      }));
-    }, {base: new URL(host.url).pathname, settings, attempt});
-    await page.reload();
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('SSH machine · Old checkout');
-    const creation = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    expect((await creation).postDataJSON()).toMatchObject({ ...attempt, location: 'ssh' });
-    await expect(page).toHaveURL(host.url + 'chats/' + original.id);
-    await expect.poll(async () => (await (await page.request.get(chatApi)).json()).yolo).toBeUndefined();
-    // A reload before the message itself is accepted would keep it as a draft that blocks the next one.
-    const message = page.getByRole('textbox', { name: 'Message', exact: true });
-    await expect(message).toBeEditable();
-
-    // A separate chat here must not switch to the new default, or inherit automatic approvals.
-    const chosen = { ...settings, model: 'faux/reasoner', thinkingLevel: 'high' as const };
-    await page.route('**/api/v1/models', route => route.fulfill({ json: [
-      { id: chosen.model, name: 'Reasoner', provider: 'faux', reasoning: true, thinkingLevels: ['high'] }
-    ] }));
-    await streamSnapshot(page, { ...original, ...chosen, yolo: true, offline: true });
-    await page.reload();
-    const runtime = page.getByRole('button', { name: /^Runtime settings/ });
-    await expect(runtime).toHaveAccessibleName(/YOLO, web access off/);
-    await send(page, '/new');
-    await message.fill('Local draft');
-    await page.goBack();
-    await message.press('Control+k');
-    const here = page.getByRole('option', { name: 'New chat in this project /new-here' });
-    await expect(here).toBeVisible();
-    page.once('dialog', dialog => dialog.dismiss());
-    await here.click();
-    await page.goForward();
-    await expect(message).toHaveValue('Local draft');
-    await page.goBack();
-    page.once('dialog', dialog => dialog.accept());
-    await send(page, '/new-here');
-    await expect(page).toHaveURL(host.url + 'chats/new');
-    await expect(message).toHaveValue('');
-    await page.setViewportSize({ width: 550, height: 800 });
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toHaveText('SSH machine · Old checkout', { useInnerText: true });
-    await expect(runtime).toHaveAccessibleName(/Reasoner, SSH machine · Old checkout, thinking High, web access off$/);
-    options.workspaceApproval.locations.settings().enabled = ['local'];
-    const retry = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
-    await send(page, 'Stay on SSH');
-    expect((await retry).postDataJSON()).toMatchObject({ ...chosen, yolo: false, offline: true });
-    await expect(page.getByRole('alert')).toContainText('SSH machine is unavailable');
-    await expect(message).toHaveValue('Stay on SSH');
-  });
-});
-
-test('keeps composer and picker controls touch-sized on narrow screens and wide touchscreens', async ({ page, isMobile }) => {
-  // Exercise each condition independently with a narrow desktop and a wide mobile viewport.
-  await page.setViewportSize({ width: isMobile ? 1024 : 540, height: 900 });
+test('keeps composer and picker controls touch-sized on phones and wide touchscreens', { tag: '@mobile-only' }, async ({ page }) => {
+  // A touchscreen needs the same targets when it is as wide as a desktop.
+  await page.setViewportSize({ width: 1024, height: 900 });
   const options = locationFixture();
   const settings = options.workspaceApproval.locations.settings();
   settings.enabled = ['local'];
@@ -1607,7 +1200,7 @@ test('keeps composer and picker controls touch-sized on narrow screens and wide 
   });
 });
 
-test('switches workspaces in one conversation, keeps the draft and history and resets approvals', async ({ page, isMobile }) => {
+test('switches workspaces in one conversation, keeps the draft and history and resets approvals', { tag: '@mobile' }, async ({ page, isMobile }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
   prefs.enabled = ['docker', 'local'];
@@ -1751,7 +1344,7 @@ async function refreshChanges(page: Page, name = 'Refresh changes') {
   await page.clock.fastForward(2000);
 }
 
-test('opens Changes on this chat, switches to the last reply and reviews what it shows', async ({ page, isMobile }) => {
+test('opens Changes on this chat, switches to the last reply and reviews what it shows', async ({ page }) => {
   await page.clock.install();
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local', defaultYolo: true });
@@ -1788,7 +1381,6 @@ test('opens Changes on this chat, switches to the last reply and reviews what it
     await expect(files).toHaveText([/renamed\.ts/]);
     await page.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes from your last reply for/);
-    if (isMobile) await send(page, '/changes'); // The view stays as chosen.
     answer = { files: [], omitted: false };
     await refreshChanges(page);
     await expect(page.getByText('The files match the start of the last reply.')).toBeVisible();
@@ -1800,7 +1392,6 @@ test('opens Changes on this chat, switches to the last reply and reviews what it
     await page.getByRole('textbox', { name: 'Message' }).fill('');
     await page.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes made since this chat first changed a file for/);
-    if (isMobile) await send(page, '/changes');
     whole = { files: [], omitted: false };
     await refreshChanges(page);
     await expect(page.getByText(/The files match the copy Pilot saved/)).toBeVisible();
@@ -1817,7 +1408,7 @@ test('opens Changes on this chat, switches to the last reply and reviews what it
   });
 });
 
-test('undoes the last reply after asking, and says what it left alone', async ({ page, isMobile }) => {
+test('undoes the last reply after asking, and says what it left alone', async ({ page }) => {
   await page.clock.install();
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local', defaultYolo: true });
@@ -1836,7 +1427,6 @@ test('undoes the last reply after asking, and says what it left alone', async ({
     } };
   await page.addInitScript(() => localStorage.setItem('pilot.panel:' + location.pathname, JSON.stringify({ width: 320 })));
   await withBrowserHost(options, async host => {
-    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await openWorkspace(page, host);
     await send(page, 'Hello');
     await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
@@ -1878,67 +1468,8 @@ test('undoes the last reply after asking, and says what it left alone', async ({
     await expect(panel.getByRole('button', { name: 'Refresh changes' })).toBeFocused();
     await view.selectOption('In this chat');
     await expect(outcome).toHaveText('');
-    if (isMobile) await page.keyboard.press('Escape');
     await expect(page.getByRole('article').getByText(text)).toBeVisible();
     await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
-  });
-});
-
-test('keeps the menu, message and buttons of Changes apart in a narrow sidebar', async ({ page, isMobile }) => {
-  await page.clock.install();
-  const options = locationFixture();
-  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
-  let answer: ProjectChanges = { files: [], omitted: false, unavailable: true };
-  options.workspaceApproval.locations.binding('local')!.changes = async () => answer;
-  await page.addInitScript(() => localStorage.setItem('pilot.panel:' + location.pathname, JSON.stringify({ width: 320 })));
-  await withBrowserHost(options, async host => {
-    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
-    await openWorkspace(page, host);
-    await send(page, 'Hello');
-    await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
-    await send(page, '/changes');
-    const panel = page.getByRole('tabpanel', { name: 'Changes' });
-    const menu = panel.getByRole('combobox'), refresh = panel.getByRole('button', { name: 'Refresh changes' });
-    let width = 0;
-    const apart = async (other: Locator) => {
-      await expect(other).toBeVisible();
-      const [box, text, button, wrap] = await Promise.all([menu, other, refresh, panel.locator('.select-wrap')].map(async item => (await item.boundingBox())!));
-      expect(text.x >= box.x + box.width || text.y >= box.y + box.height).toBe(true);
-      expect(text.x + text.width <= button.x || text.y >= button.y + button.height).toBe(true);
-      // The arrow is placed from the wrap.
-      expect(Math.abs(box.width - wrap.width)).toBeLessThan(1);
-      // The menu never gives up space, so its label stays whole.
-      expect(box.width).toBeCloseTo(width ||= box.width);
-      expect(button.y).toBeLessThan(box.y + box.height);
-      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    };
-    await apart(panel.getByText('No changes yet'));
-    await expect(panel.getByRole('button', { name: 'Show since last commit' })).toHaveCount(0);
-    answer = { files: [], omitted: false };
-    await menu.selectOption('Since last commit');
-    width = 0;
-    await apart(panel.getByText('The files match the last commit.'));
-    answer = { files: [], omitted: true };
-    await refreshChanges(page);
-    await apart(panel.getByText(/Some changes are missing/));
-    await page.route('**/changes?*', route => route.fulfill({ status: 503, json: { error: 'Try later.' } }), { times: 1 });
-    await refreshChanges(page);
-    await apart(panel.getByText('Try later.'));
-    const path = 'src/components/settings/preferences/appearance/index.ts';
-    answer = { omitted: false, files: [
-      { path, plus: 2, minus: 0, binary: false, lines: [[0, 1, '+export {};'], [0, 0, '…'], [0, 14, '+// End']] },
-      { path: 'test.ts', plus: 1, minus: 1, binary: false, lines: [[1, 0, '-old'], [0, 1, '+new']] }
-    ] };
-    await refreshChanges(page, 'Try again');
-    await apart(panel.getByRole('button', { name: 'Ask for a review' }));
-    await expect(refresh).toBeFocused();
-    await expect(panel.getByText('2 files changed').locator('..')).toContainText(/\+3.*−1/);
-    const first = panel.locator('summary').first();
-    await expect(first.locator('code')).toHaveText(path);
-    await expect(first).not.toContainText('−0');
-    await first.press('Tab');
-    await page.keyboard.press('ArrowDown');
-    await expect(panel.getByRole('button', { name: 'Comment on new line 14' })).toBeFocused();
   });
 });
 
@@ -1990,48 +1521,7 @@ test('opens the published file first and checks for Git on opening without readi
   });
 });
 
-test('keeps a focused Changes tab until focus moves and shows it on an inconclusive check', async ({ page }) => {
-  const options = locationFixture();
-  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['ssh'], defaultLocation: 'ssh' });
-  const release = Promise.withResolvers<void>();
-  let probes = 0;
-  options.workspaceApproval.locations.binding('ssh')!.changes = async (_, probe) => {
-    if (!probe) throw Error('Unexpected diff');
-    await release.promise;
-    if (++probes === 2) throw Error('Unavailable');
-    return { files: [], omitted: probes === 3, noGit: true };
-  };
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await send(page, 'No activity');
-    await expect(page.getByText('Local echo: No activity', { exact: true })).toBeVisible();
-    const info = page.getByRole('tab', { name: 'Info' });
-    const changes = page.getByRole('tab', { name: 'Changes' });
-    const open = page.getByRole('button', { name: 'Show sidebar' });
-    const close = page.getByRole('button', { name: 'Close sidebar' });
-    const check = () => page.waitForResponse(/changes\?.*probe=1/);
-    const first = check();
-    await open.click();
-    await expect(info).toBeFocused();
-    await info.press('Home');
-    await expect(changes).toBeFocused();
-    release.resolve();
-    await first;
-    await expect(changes).toBeFocused();
-    await changes.press('ArrowRight');
-    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
-    await expect(changes).toHaveCount(0);
-    for (const expected of [503, 200]) {
-      await close.click();
-      const response = check();
-      await open.click();
-      expect((await response).status()).toBe(expected);
-      await expect(changes).toBeVisible();
-    }
-  });
-});
-
-test('keeps project changes beside the chat and refreshes after a command @desktop', async ({ page }) => {
+test('keeps project changes beside the chat and refreshes after a command', async ({ page }) => {
   await page.clock.install();
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
@@ -2102,48 +1592,5 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Changes' })).toHaveCount(0);
     await expect(page.getByRole('tab', { selected: true })).toHaveText('Info');
-  });
-});
-
-test('closes an outdated workspace confirmation when another session switches the chat', async ({ page }) => {
-  const options = locationFixture();
-  const settings = options.workspaceApproval.locations.settings();
-  settings.enabled = ['local', 'docker'];
-  settings.defaultLocation = 'docker';
-  await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    await send(page, 'Start in Docker');
-    await expect(page).toHaveURL(/chats\/\d+$/);
-    const id = page.url().split('/').pop();
-    const chip = page.getByRole('button', { name: /^Workspace, / });
-    await chip.click();
-    const dialog = page.getByRole('dialog', { name: 'Workspace', exact: true });
-    await dialog.getByRole('radio', { name: 'This machine' }).check();
-    await expect(dialog.getByRole('button', { name: 'Switch workspace' })).toBeEnabled();
-    const url = host.url + 'api/v1/conversations/' + id;
-    const headers = { Origin: new URL(host.url).origin };
-    expect(await page.request.patch(url, { headers, data: { location: 'none', workspaceRevision: 0 } })).toBeOK();
-    await expect(dialog).toBeHidden();
-    await expect(chip).toHaveAccessibleName('Workspace, No workspace');
-    await expect(page.getByText('Workspace changed from Docker to No workspace.')).toBeVisible();
-    const message = page.waitForRequest(req => req.method() === 'POST' && req.url() === url + '/messages');
-    await send(page, 'Continue without a workspace');
-    expect((await message).postDataJSON()).toMatchObject({ workspaceRevision: 1 });
-    await expect(page.getByText('Local echo: Continue without a workspace', { exact: true })).toBeVisible();
-    // Another session can remove the tab under the keyboard before it is selected.
-    expect(await page.request.patch(url, { headers, data: { location: 'docker', workspaceRevision: 1 } })).toBeOK();
-    await expect(chip).toContainText('Docker');
-    await page.keyboard.press('Control+.');
-    const info = page.getByRole('tab', { name: 'Info' });
-    await info.press('Enter');
-    await info.press('Home');
-    await expect(page.getByRole('tab', { name: 'Changes' })).toBeFocused();
-    expect(await page.request.patch(url, { headers, data: { location: 'none', workspaceRevision: 2 } })).toBeOK();
-    await expect(info).toBeFocused();
-    await expect(info).toHaveAttribute('tabindex', '0');
-    await page.keyboard.press('Control+.');
-    await chip.click();
-    await dialog.getByRole('button', { name: 'Manage workspaces' }).click();
-    await expect(page.getByRole('tab', { name: 'Workspace', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 });

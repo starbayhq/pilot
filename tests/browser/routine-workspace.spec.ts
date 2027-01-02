@@ -3,7 +3,7 @@ import { defineExtension } from '@earendil-works/pi-durable';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { authenticate, openWorkspace } from './actions.ts';
 
-test('pauses routine polling while hidden and ignores a late 401 on return', async ({ page, isMobile }) => {
+test('pauses routine polling while hidden and ignores a late 401 on return', async ({ page }) => {
   await withBrowserHost({}, async host => {
     const now = Date.now();
     await page.clock.install({ time: now - 60_000 });
@@ -27,7 +27,6 @@ test('pauses routine polling while hidden and ignores a late 401 on return', asy
       return requests;
     });
     const count = () => reads.evaluate(requests => requests.length);
-    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'All routines', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'All routines' });
     await expect(dialog.getByText(/No routines yet.*send a message.*\/routines.*chat’s options/)).toBeVisible();

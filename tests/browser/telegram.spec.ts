@@ -36,7 +36,7 @@ function fakeTelegram() {
   };
 }
 
-test('offers Telegram once during a long reply, and connects it from Settings', async ({ page, isMobile }) => {
+test('offers Telegram once during a long reply, and connects it from Settings', async ({ page }) => {
   const telegram = fakeTelegram();
   const release = Promise.withResolvers<void>();
   try {
@@ -52,7 +52,6 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       const setUp = page.getByRole('button', { name: 'Set up Telegram', exact: true });
       await expect(setUp).toBeHidden();
       await page.clock.fastForward(20_000);
-      if (isMobile) expect.soft((await setUp.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await setUp.click();
       const dialog = page.getByRole('dialog', { name: 'Telegram', exact: true });
       await dialog.getByLabel('Bot token').fill('not a token');
@@ -71,7 +70,6 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
       const setup = settings.getByRole('button', { name: 'Set up Telegram' });
       async function openSetup() {
-        if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await setup.click();
       }
@@ -80,7 +78,6 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await dialog.getByRole('button', { name: 'Continue' }).click();
       const open = dialog.getByRole('link', { name: 'Open @my_pilot_bot' });
       const first = (await open.getAttribute('href'))!;
-      if (isMobile) expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.reload();
       await openSetup();
       await expect(dialog.getByLabel('Bot token')).toBeVisible();
