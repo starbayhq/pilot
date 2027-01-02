@@ -8,9 +8,11 @@
   import ToolGroup from './ToolGroup.svelte';
   import TranscriptView from './TranscriptView.svelte';
 
-  let { id, name, live, failure }: {
+  let { id: task, name, live: ongoing, failure }: {
     id: string; name: string; live: boolean; failure?: string;
   } = $props();
+  // Every update of the chat passes these again. Only a different value should read the transcript again.
+  const id = $derived(task), live = $derived(ongoing);
   const handleUnauthorized = getUnauthorizedHandler();
   const transcript = new Transcript();
   let error = $state('');

@@ -315,7 +315,10 @@
   <!-- svelte-ignore a11y_no_static_element_interactions (Only holds the jump button still while a pointer is down.) -->
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
     onpointerdowncapture={() => pressedFollow = owner.follow}
-    ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity,.bubble')) void keepPlace(); }}
+    ontogglecapture={({ target }) => {
+      // Look after the step itself has heard this event, because only then it shows what is inside.
+      if (target instanceof Element && target.closest('.activity,.bubble')) target.addEventListener('toggle', keepPlace, { once: true });
+    }}
     bind:clientHeight={null, resizeTranscript} onscroll={() => {
       // A queued scroll from the previous location must not resume following during a jump. After a change of height,
       // the reader has not scrolled either. One can also arrive after the chat has closed.

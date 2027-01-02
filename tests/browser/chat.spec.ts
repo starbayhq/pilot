@@ -1509,13 +1509,6 @@ test('opens a live delegated transcript and keeps it readable after completion a
   let reads = 0;
   let loadFailure = true;
   await streamSnapshot(page, parent);
-  // Every snapshot of the parent opens the transcript again, which would add a read. Send only one before the failure was shown.
-  let opened = false;
-  await page.route('**/conversations/' + parent.id + '/events?delta=1', route => {
-    if (opened && loadFailure) return;
-    opened = true;
-    return route.fallback();
-  });
   await streamSnapshot(page, child);
   await page.route('**/conversations/' + child.id + '/events?delta=1', route =>
     loadFailure ? route.fulfill({status:503, body:'Restarting'}) : route.fallback());
@@ -1532,6 +1525,11 @@ test('opens a live delegated transcript and keeps it readable after completion a
   expect(reads).toBe(0);
   await toggle.click();
   await expect(transcript.getByRole('alert')).toContainText('Transcript temporarily unavailable.');
+  // News from the chat leaves the transcript alone.
+  parent.partial = 'Waiting for the review.';
+  await refreshSnapshot(page);
+  await expect(page.locator('.thread')).toContainText('Waiting for the review.');
+  expect(await transcript.getByRole('alert').count()).toBe(1);
   expect(reads).toBe(1);
   loadFailure = false;
   await transcript.getByRole('button', {name:'Retry'}).click();
@@ -1757,6 +1755,29 @@ test('opens steps in the chat, keeps the reader there and counts failures quietl
   await expect(steps).toHaveCount(0);
   await page.getByRole('button', {name:'Close sidebar'}).click();
   await expect(line).toBeFocused();
+});
+
+test('stops following a chat when its reader opens a step at the end', async ({page,harness}) => {
+  const snapshot = await seedChat(page, harness, 'Read the last step');
+  snapshot.status = 'running';
+  snapshot.messages = [{id:'1', role:'user', text:'Run the specs.'}, {id:'2', role:'assistant', text:'More detail. '.repeat(400), calls:
+    ['first', 'last'].map(id => ({id, name:'bash', arguments:JSON.stringify({description:'Run the ' + id})}))},
+    {id:'3', role:'tool', name:'bash', callId:'first', text:'Saved'}, {id:'4', role:'tool', name:'bash', callId:'last', text:toolLines(1, 80)}];
+  await openSnapshot(page, harness, snapshot);
+  const transcript = page.locator('.transcript'), latest = page.getByRole('button', {name:'Latest message'});
+  await page.locator('.activity-line').press('Enter');
+  const step = page.locator('.activity .tool-activity').last();
+  await expect(step.locator('summary')).toBeVisible();
+  await transcript.evaluate(el => el.scrollTo(0, el.scrollHeight));
+  await expect(latest).toBeHidden();
+  await step.locator('summary').press('Enter');
+  await expect(step.locator(':scope > pre')).toContainText('line 80');
+  const top = await scrollTop(transcript);
+  snapshot.partial = 'A long answer. '.repeat(200);
+  await refreshSnapshot(page);
+  await expect(transcript).toContainText('A long answer.');
+  await expect(latest).toBeVisible();
+  expect(await scrollTop(transcript)).toBe(top);
 });
 
 test('keeps the first step open and focused when another step joins it', async ({page,harness}) => {
