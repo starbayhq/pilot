@@ -84,7 +84,7 @@ The command copies the files, shows what they contain and asks. It runs none of 
 
 Files go to `addons/<id>/<version>/` in the data directory, where the version is a hash of the contents. `addons/addons.json` names the active version of each. A new version is therefore a new path, which Node and the browser load fresh, and an interrupted update leaves the previous version active.
 
-Pilot watches `addons.json`. New tools, instructions and hooks reach a chat with its next message. The page shows its part after a reload.
+Pilot watches `addons.json`. New tools, instructions and hooks reach a chat with its next message. The page shows its part at once after a change in Settings or in a chat, and with the next reload after the command.
 
 Pilot’s own add-ons are in the `addons` folder of its installation and run from there. They need no copy and no question, because their code came with Pilot, and they change only with an update of Pilot. Settings lists them under **Included with Pilot**. One with `"on": true` in its `addon.json` is on until the owner turns it off.
 

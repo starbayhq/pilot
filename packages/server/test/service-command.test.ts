@@ -78,7 +78,7 @@ it('runs Pilot in the background with systemd until it is turned off', async () 
   expect(await service('off')).toBe('Pilot does not run in the background.');
   expect(await service('on')).toBe(['Pilot runs in the background now, and starts when you log in.',
     'It stops when you log out. To keep it running after that, for example on a server, run: loginctl enable-linger',
-    'It does not get OPENAI_API_KEY from this terminal. Add keys in Settings → Account.', '', 'The link'].join('\n'));
+    'It does not get OPENAI_API_KEY from this terminal. Add keys in Settings → Providers.', '', 'The link'].join('\n'));
   expect(calls).toEqual(['systemctl daemon-reload', 'systemctl enable pilot.service', 'systemctl restart pilot.service', expect.stringMatching(/^loginctl show-user/)]);
   const unit = await readFile(file, 'utf8');
   expect(unit).toContain('Environment="PATH=/tools/bin:/usr/bin"\n');

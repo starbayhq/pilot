@@ -215,6 +215,6 @@ export async function runServiceCommand(args: readonly string[], file: ConfigFil
   if (command === 'restart') return 'Restarted Pilot.';
   const missing = keys.filter(key => process.env[key]);
   return ['Pilot runs in the background now, and starts when you log in.', await manager.note(),
-    missing.length ? `It does not get ${missing.join(', ')} from this terminal. Add keys in Settings → Account.` : undefined,
+    missing.length ? `It does not get ${missing.join(', ')} from this terminal. Add keys in Settings → Providers.` : undefined,
     '', await runSignInCommand(config)].filter(line => line !== undefined).join('\n');
 }

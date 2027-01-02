@@ -146,7 +146,8 @@
     <p>{addon.description}</p>
     <p class="note">
       {#if addon.code}This code becomes part of Pilot. It can read your chats, keys and files and act as you, and nothing limits it. Approve only what you have read or would trust.
-      {:else}It contains instructions for the model and no code of its own.{/if}
+      {:else if addon.skills}It contains instructions for the model and no code of its own.
+      {:else}It contains colors and no code.{/if}
       {#if addon.change}Files that aren’t shown here stay as they are.{/if}
       YOLO does not cover it.
     </p>

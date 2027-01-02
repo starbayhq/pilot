@@ -12,7 +12,8 @@ port = 1969
 data_dir = "./data"
 
 [agent]
-instructions = "./agents/chat.md"
+# A Markdown file with your own instructions for every chat. Without it, Pilot uses agents/chat.md, which comes with it.
+# instructions = "./my-instructions.md"
 # Optional default for new chats. The provider must be available at startup.
 # See docs/server.md#model-provider-extensions for a private gateway example.
 # model = "team/lab/chat"
@@ -37,7 +38,7 @@ max_concurrent_runs = 2
 # worker_max_turns = 200
 # OpenAI API mode replaces ChatGPT sign-in. Set OPENAI_API_KEY or enter the key in Settings → Providers.
 # openai_model = "gpt-4.1-mini"
-# Set DEEPSEEK_API_KEY in the server environment to enable a DeepSeek model.
+# Set DEEPSEEK_API_KEY or enter the key in Settings → Providers to enable a DeepSeek model.
 # deepseek_model = "deepseek-flash"
 # Settings → Providers can override these models. Keep keys out of TOML. For 1Password use e.g. OPENROUTER_API_KEY_REF.
 # api_models = [

@@ -27,7 +27,8 @@ export function requestedAddon(text: string) {
     if (typeof name !== 'string' || typeof description !== 'string' || !isFiles(files)) return;
     return { name: visibleArguments(name).arguments, description: visibleArguments(description).arguments, change: base !== undefined,
       // Files that a change leaves alone can hold code too.
-      code: base !== undefined || files.some(({ path }) => path === 'server.mjs' || path === 'web.js') };
+      code: base !== undefined || files.some(({ path }) => path === 'server.mjs' || path === 'web.js'),
+      skills: files.some(({ path }) => path.startsWith('skills/')) };
   } catch { /* Text that is not JSON has no heading of its own. */ }
 }
 

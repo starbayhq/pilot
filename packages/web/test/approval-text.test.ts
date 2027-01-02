@@ -24,7 +24,7 @@ it('shows each file of an add-on in full, and describes only a complete request'
     expect(readArguments(JSON.stringify({ files: other }))).toMatchObject([{ name: 'files', block: false }]);
     expect(requestedAddon(JSON.stringify({ ...request, files: other }))).toBeUndefined();
   }
-  expect(requestedAddon(JSON.stringify(request))).toEqual({ name: 'A\\u202e', description: 'Does a.', change: false, code: true });
+  expect(requestedAddon(JSON.stringify(request))).toEqual({ name: 'A\\u202e', description: 'Does a.', change: false, code: true, skills: false });
   const skills = { ...request, files: [{ path: 'skills/a/SKILL.md', text: 'Do a.' }] };
   expect(requestedAddon(JSON.stringify(skills))).toMatchObject({ change: false, code: false });
   // The files that stay can hold code.
