@@ -1051,12 +1051,17 @@ test('sidebar routines shows schedules across recent and archived chats and open
   await expect(all.getByRole('button', { name:'View in chat' })).toHaveCount(0);
   // A failed refresh shows its error and tries again without a click.
   let refusals = 0;
-  await page.route('**/conversations/' + second.id + '/routines', route => refusals++ ? route.fallback()
-    : route.fulfill({ status: 503, json: { error: 'Pilot is shutting down.' } }));
+  const refused = Promise.withResolvers<void>();
+  await page.route('**/conversations/' + second.id + '/routines', async route => {
+    if (!refusals++) return route.fulfill({ status: 503, json: { error: 'Pilot is shutting down.' } });
+    await refused.promise;
+    await route.fallback();
+  });
   await all.getByRole('button', { name:'Manage routines in Planning (archived)', exact:true }).click();
   await expect(page).toHaveURL(new RegExp('/chats/' + second.id));
   const scoped = page.getByRole('dialog', { name:'Routines', exact:true });
   await expect(scoped.getByRole('alert')).toContainText('Pilot is shutting down.');
+  refused.resolve();
   await expect(scoped.getByRole('button', {name:'Resume'})).toBeDisabled();
   await expect(scoped.getByRole('alert')).toBeHidden();
   await expect(scoped.getByRole('heading', {name:'Operations report'})).toHaveCount(0);

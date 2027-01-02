@@ -513,10 +513,14 @@ test('shows reconnecting by the composer and keeps the title on its own line', a
   const chat = await seedChat(page, harness, 'Status placement');
   const { messages } = chat;
   let attempts = 0;
-  const restored = Promise.withResolvers<void>();
+  const restored = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();
   await page.route('**/conversations/' + chat.id + '/events?delta=1', async route => {
     if (++attempts === 1) return route.fulfill({status:503, body:'Restarting'});
-    if (attempts > 2) return route.fallback();
+    if (attempts > 2) {
+      // The real chat has neither text.
+      await read.promise;
+      return route.fallback();
+    }
     await restored.promise;
     return route.fulfill({
       contentType:'text/event-stream',
@@ -535,6 +539,7 @@ test('shows reconnecting by the composer and keeps the title on its own line', a
   await expect(page.locator('main header').getByRole('status')).toHaveCount(0);
   await expect(page.getByText('Live update',{exact:true})).toBeVisible({timeout:10000});
   await expect(page.getByText('Saved message',{exact:true})).toBeVisible();
+  read.resolve();
   await expect(status).toHaveText('Ready');
   await expect(status).toHaveCSS('position', 'absolute');
   await expect(status).toHaveCSS('clip-path', 'inset(50%)');
@@ -1504,6 +1509,13 @@ test('opens a live delegated transcript and keeps it readable after completion a
   let reads = 0;
   let loadFailure = true;
   await streamSnapshot(page, parent);
+  // Every snapshot of the parent opens the transcript again, which would add a read. Send only one before the failure was shown.
+  let opened = false;
+  await page.route('**/conversations/' + parent.id + '/events?delta=1', route => {
+    if (opened && loadFailure) return;
+    opened = true;
+    return route.fallback();
+  });
   await streamSnapshot(page, child);
   await page.route('**/conversations/' + child.id + '/events?delta=1', route =>
     loadFailure ? route.fulfill({status:503, body:'Restarting'}) : route.fallback());
@@ -1701,6 +1713,8 @@ test('keeps successful commands on one line with their output and arguments avai
 });
 
 test('opens steps in the chat, keeps the reader there and counts failures quietly', async ({page,harness}) => {
+  // On a phone, “Reconnecting…” moves the chat, and a click can then scroll it to its end.
+  await stopClock(page);
   const snapshot = await seedChat(page, harness, 'Fix the specs');
   const step = (id: number, description: string, text: string, failed?: boolean): ConversationSnapshot['messages'] => [
     {id:String(id), role:'assistant', text:'', calls:[{id:'call-' + id, name:'bash', arguments:JSON.stringify({description})}]},
@@ -2401,7 +2415,7 @@ test('offers source links and a permalink when a saved reply has only citations'
   expect(await files.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await files.getByRole('button', {name:'‹ Files'}).click();
   await expect(files.getByRole('heading')).toHaveText('Sources');
-  expect(await urls()).toEqual([...sources.map(source => source.url), 'https://forum.example/t/42']);
+  await expect.poll(urls).toEqual([...sources.map(source => source.url), 'https://forum.example/t/42']);
   await expect(files.getByRole('link').last()).toContainText('Rye <b>bread</b>\\u202e');
   expect(reads).toBe(0);
   await files.getByRole('button', {name:'Look for older sources'}).click();
@@ -3926,8 +3940,7 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
 
   // The next request of any kind finds that the session has gone.
   await page.context().clearCookies();
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('option', {name:/Show session info/}).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(ended).toBeVisible();
   await expect(token).toBeFocused();
   await signIn(page, 'wrong-token');
@@ -4049,6 +4062,13 @@ async function mockGrokCatalog(page: Page, harness: Harness, connected: () => bo
   return { base, echo, model };
 }
 
+/** Only the test moves the time on. Otherwise a retry or a notice can come between two steps of it. */
+async function stopClock(page: Page) {
+  const now = Date.now();
+  await page.clock.install({ time: now - 60_000 });
+  await page.clock.pauseAt(now);
+}
+
 async function openGrok(page: Page, message: Locator, action: 'Connect Grok' | 'Manage Grok') {
   await message.fill('/settings');
   await message.press('Enter');
@@ -4058,7 +4078,7 @@ async function openGrok(page: Page, message: Locator, action: 'Connect Grok' | '
 }
 
 test('connects and manages Grok from Account without changing a draft', async ({page,harness,isMobile,message}) => {
-  await page.clock.install();
+  await stopClock(page);
   let connected = false, attempts = 0, expired = false;
   const { base, model } = await mockGrokCatalog(page, harness, () => connected);
   const userCode = 'W7KD-P4QM';
@@ -4098,6 +4118,9 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await connect.press('Enter');
   const dialog = page.getByRole('dialog',{name:/Grok/});
   const copy = dialog.getByRole('button',{name:'Copy code'});
+  const requested = dialog.getByText('Getting a sign-in code…');
+  await expect(requested).toBeVisible();
+  await page.clock.fastForward(1000);
   await expect(copy).toBeFocused();
   await expect(copy).toHaveAccessibleDescription(userCode);
   await expect(dialog.getByText(/Anyone using this Pilot/)).toBeVisible();
@@ -4114,6 +4137,8 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await expect(dialog.getByRole('alert')).toContainText('expired');
   await expect(dialog.getByText(userCode)).toHaveCount(0);
   await dialog.getByRole('button',{name:'Try again'}).click();
+  await expect(requested).toBeVisible();
+  await page.clock.fastForward(1000);
   await expect(copy).toBeVisible();
   connected = true;
   await page.clock.fastForward(1000);
@@ -4459,7 +4484,7 @@ test('keeps ChatGPT sign-in active when an older Account refresh finishes', asyn
 });
 
 test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,isMobile,message}) => {
-  await page.clock.install();
+  await stopClock(page);
   let connected = false;
   let started = false;
   let failNextPoll = true;

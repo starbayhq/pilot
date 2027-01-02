@@ -49,6 +49,15 @@ async function setVisibility(page: Page, state: DocumentVisibilityState) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, state);
 }
+/** Ends setOffline(true). A computer without a network stays offline even then, so tell the page that the connection is back. */
+async function reconnect(page: Page) {
+  await page.context().setOffline(false);
+  await page.evaluate(() => {
+    if (navigator.onLine) return;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    window.dispatchEvent(new Event('online'));
+  });
+}
 /** Returning to the page asks for the activity at once. */
 async function refresh(page: Page) {
   await setVisibility(page, 'hidden');
@@ -104,7 +113,7 @@ test('checks for replies on reconnect after closing the chat list offline @mobil
     await page.keyboard.press('Escape');
     await expect(list(page)).toBeHidden();
     await device(page, host).start('Report', 'Work');
-    await page.context().setOffline(false);
+    await reconnect(page);
     await expect(page).toHaveTitle(/^\(1\) /);
   });
 });
@@ -266,7 +275,7 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     await page.context().setOffline(true);
     await setVisibility(page, 'visible');
     await expect(page.getByText('Reconnecting…')).toBeAttached();
-    await page.context().setOffline(false);
+    await reconnect(page);
     await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
     if (isMobile) await (await poll.promise).abort();
     await expect(page).toHaveTitle(/^\(1\) /);
@@ -385,7 +394,11 @@ function sshMachine() {
   } } };
   return { machine, options };
 }
-const soon = (ms = 700) => ({ kind: 'once', timezone: 'UTC', localTime: new Date(Date.now() + ms).toISOString().slice(0, -1) });
+/** Adds a one-off that is due soon. One that reaches Pilot after its time is refused, and then gets a new time. */
+async function addOneOff(page: Page, { url }: Host, chat: string, name: string, prompt: string) {
+  await expect.poll(async () => (await page.request.post(`${url}api/v1/conversations/${chat}/routines`, { headers: { Origin: new URL(url).origin }, data: {
+    name, prompt, schedule: { kind: 'once', timezone: 'UTC', localTime: new Date(Date.now() + 700).toISOString().slice(0, -1) } } })).status()).toBe(201);
+}
 
 test('lists a routine that could not start, and says why in its chat', async ({ page, isMobile }) => {
   const { machine, options } = sshMachine();
@@ -404,16 +417,14 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     machine.online = false;
     await page.goto(host.url + 'chats/' + other);
     await expect(page.getByRole('heading', { level: 1, name: 'Other' })).toBeVisible();
-    await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: {
-      name: 'Morning', prompt: 'Check the trains.', schedule: soon() } })).toBeOK();
+    await addOneOff(page, host, trains, 'Morning', 'Check the trains.');
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
     // Below it come a reply that was cut off and a long one, which fills the page. The list then leads to what is above.
     const { activity } = device(page, host);
     machine.online = true;
-    for (const [name, prompt, schedule] of [['Noon', 'Cut', soon()], ['Evening', 'Long', soon(900)]] as const) {
-      await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: { name, prompt, schedule } })).toBeOK();
-    }
+    await addOneOff(page, host, trains, 'Noon', 'Cut');
+    await addOneOff(page, host, trains, 'Evening', 'Long');
     await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${trains}`)).json()).messages.at(-1).text).toContain('Line 80');
     await page.goto(host.url + 'chats/' + trains);
     await expect(page.getByText('Line 80')).toBeInViewport();
@@ -507,14 +518,12 @@ test('takes a routine that could not start as read while another reply is still 
       const headers = { Origin: new URL(host.url).origin };
       const other = device(page, host);
       const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Trains', location: 'ssh' } })).json();
-      const routine = async (name: string, prompt: string) => expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`,
-        { headers, data: { name, prompt, schedule: soon() } })).toBeOK();
       machine.online = false;
-      await routine('Morning', 'Check the trains.');
+      await addOneOff(page, host, id, 'Morning', 'Check the trains.');
       await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failures: [expect.any(String)] }]);
       // The machine is back, and the next routine is at work when the owner looks.
       machine.online = true;
-      await routine('Evening', 'Work, then Fail');
+      await addOneOff(page, host, id, 'Evening', 'Work, then Fail');
       await expect.poll(async () => (await other.activity()).running.length).toBe(1);
       const read = page.waitForResponse('**/conversations/read');
       await page.goto(host.url + 'chats/' + id);
@@ -551,9 +560,7 @@ test('still asks a question that many failed routines have pushed out of the cha
     const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Plan', location: 'ssh' } })).json();
     await other.say(id, 'Ask');
     machine.online = false;
-    const schedule = soon(3000);
-    await Promise.all(Array.from({ length: 26 }, async (_, i) => expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`,
-      { headers, data: { name: 'Routine ' + i, prompt: 'Check.', schedule } })).toBeOK()));
+    await Promise.all(Array.from({ length: 26 }, (_, i) => addOneOff(page, host, id, 'Routine ' + i, 'Check.')));
     // One that is still due would run once the machine is back.
     await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${id}/routines`)).json() as Routine[])
       .filter(routine => routine.lastRun?.status === 'failed').length, { timeout: 15_000 }).toBe(26);

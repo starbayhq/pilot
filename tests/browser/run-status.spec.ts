@@ -23,7 +23,12 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
     const box = (await stop.boundingBox())!;
     const x = box.x + box.width - 16, y = box.y + box.height / 2;
     const tap = () => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    // Pilot ignores a second tap within 350 ms. On a stopped clock, a busy computer can't be too late with it.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 60_000);
     await tap();
+    await page.clock.runFor(100);
     const sendButton = page.getByRole('button', { name: 'Send', exact: true });
     await expect(sendButton).toBeEnabled();
     await tap();
