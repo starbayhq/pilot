@@ -69,7 +69,7 @@ const agent = {
   locations: [{ id: 'local', projects, canCreateProjects: true, folders: [{ name: 'pantry', directory: '/home/you/code/pantry' }] }],
   routineServiceChecks: true
 };
-// The add-ons that come with this Pilot, as its server lists them. They bring nine palettes, the welcome screen, Notes and Discourse.
+// The add-ons that come with this Pilot, as its server lists them. They bring nine palettes, the welcome screen and Notes.
 const addonFiles = join(repo, 'addons'), themeFiles = join(addonFiles, 'palettes/themes');
 const themes = await Promise.all((await readdir(themeFiles)).map(async file => (
   { id: 'palettes.' + file.replace('.json', ''), ...JSON.parse(await readFile(join(themeFiles, file), 'utf8')) })));
@@ -99,60 +99,6 @@ const answers = {
         [12, 12, '   prices = await fetchPrices();'], [13, 13, ' });'], [14, 14, ' ']
       ]
     }]
-  }
-};
-
-const settings = {
-  ...answers, addons: addons.map(addon => addon.id === 'discourse' ? { ...addon, on: true, web: true } : addon),
-  'mcp/servers': { servers: [] }, 'login-start': {}
-};
-const connected = {
-  ...settings, 'mcp/servers': { servers: [{
-    name: 'discourse', source: 'settings', kind: 'web', target: 'https://forum.example/mcp', scope: 'mcp:profile:read mcp:content:read', state: 'ready',
-    tools: ['Search', 'Read topic'].map(title => ({ name: title, title, asks: false }))
-  }] }
-};
-
-/* The train trip, just before approval and after Pilot saves the plan. */
-const topic = 'Do I need a seat reservation?';
-const timetable = { id: 'timetable', name: 'Timetable.pdf', mimeType: 'application/pdf' };
-const save = { id: 'save', name: 'mcp__logbook__write', arguments: JSON.stringify({
-  path: 'Travel/Trip plan.md', content: 'Take the 08:15 to York. A seat reservation is optional.'
-}) };
-const trip = { ...rows[1], title: 'Plan a train trip', status: 'idle', partial: '', liveTools: [], contextWindow: chat.contextWindow, messages: [
-  { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18), attachments: [timetable] },
-  { id: '9.0', role: 'assistant', text: 'I saved the trip plan in Logbook.', timestamp: minutes(2) }
-] };
-const planning = {
-  ...trip, status: 'running', runId: '8',
-  messages: [
-    trip.messages[0],
-    { id: '2.0', role: 'assistant', text: '', searches: [{ id: 'train', status: 'completed', action: 'search', query: 'Leeds to York trains' }] },
-    ...toolMessages([
-      ['mcp__logbook__read', { paths: ['Travel/Packing list.md'] }, 'KXQZPA === "Travel/Packing list.md"\nRailcard, tickets and a water bottle.'],
-      ['mcp__discourse__discourse_search', { query: 'seat reservations' }, JSON.stringify([{ id: 42, title: topic }])],
-      ['mcp__discourse__discourse_read_topic', { topic_id: 42 }, JSON.stringify({ title: topic, posts: ['You can travel without one.'] })],
-      ['read_url', { url: 'https://rail.example.org/york' }, 'Leeds to York · Weekdays\nDepart 08:15 · Arrive 08:40\nSeat reservation optional.']
-    ], 3),
-    { id: '11.0', role: 'assistant', text: 'May I save the plan in Logbook?', calls: [save] }
-  ],
-  liveTools: [{ callId: save.id, name: save.name, status: 'sleeping', output: '', approval: { taskId: '10', park: 1, arguments: save.arguments } }]
-};
-const travel = {
-  ...common, extensions: [...common.extensions, 'mcp.logbook', 'mcp.discourse'],
-  models: [model], agent, conversations: [trip],
-  'conversations/activity': { waiting: [], running: [], asking: [], unread: [] },
-  [`conversations/${trip.id}/files`]: {
-    files: [
-      { messageId: '7.0', artifact: { id: '7', conversationId: trip.id, kind: 'file', title: 'Itinerary.pdf' }, timestamp: minutes(3) },
-      { messageId: '1.0', index: 0, attachment: timetable, timestamp: minutes(18) }
-    ],
-    links: [
-      ...[['Trip plan', true, 2], ['Packing list', false, 16]].map(([title, saved, ago]) => ({
-        url: 'https://notes.example.org/' + encodeURIComponent(title), title, heading: 'Notes in Logbook', folder: 'Travel', saved, timestamp: minutes(ago)
-      })),
-      { url: 'https://forum.example.org/t/42', title: topic, timestamp: minutes(15) }
-    ]
   }
 };
 
@@ -198,29 +144,16 @@ const pictures = [
     { file: `job/desktop-${palette.scheme}.webp`, palette, options: { ...desktop, viewport: { width: 680, height: 720 } }, job: true },
     { file: `job/phone-${palette.scheme}.webp`, palette, options: phone(780), job: true }
   ]),
-  ...[day, dawn].flatMap(palette => [
-    { file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: 'connect' },
-    { file: `mcp/connect-phone-${palette.scheme}.png`, palette, options: phone(780), forum: 'connect' },
-    { file: `mcp/ready-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 1400 } }, forum: 'ready' },
-    { file: `mcp/ready-phone-${palette.scheme}.png`, palette, options: phone(960), forum: 'ready' }
-  ]),
-  ...[day, dawn].flatMap(palette => ['files', 'tasks'].flatMap(tab => [
-    { file: `mcp/${tab}-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/' + tab },
-    { file: `mcp/${tab}-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/' + tab }
-  ])),
   { file: 'welcome.png', palette: dawn, options: gallery },
   { file: 'notes.png', palette: day, options: gallery, view: 'addon.notes' }
 ].filter(({ file }) => process.argv.length < 3 || process.argv.slice(2).some(word => file.includes(word)));
 
-async function take(browser, { file, palette, options, view, start, forum, job }) {
+async function take(browser, { file, palette, options, view, start, job }) {
   const page = await browser.newPage({ locale: 'en-US', colorScheme: palette.scheme, reducedMotion: 'reduce', serviceWorkers: 'block', ...options });
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => { throw error; });
   await page.clock.setFixedTime(now);
-  const sidebar = view === '/files' || view === '/tasks';
-  const snapshot = view === '/tasks' ? planning : sidebar ? trip : chat;
-  const responses = sidebar ? { ...travel, [`conversations/${trip.id}`]: snapshot }
-    : forum === 'ready' ? connected : forum ? settings : options === gallery ? home : answers;
+  const responses = options === gallery ? home : answers;
   await page.route('**/*', route => {
     const request = route.request();
     if (!request.url().startsWith(url) || request.method() !== 'GET') return route.abort();
@@ -236,10 +169,10 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   });
   // Starship Day and Starship Dawn are Pilot's own colors, so they have no ID.
   const theme = palette.id.startsWith('starship-') ? '' : 'palettes.' + palette.id;
-  await page.addInitScript(({ base, palette, theme, view, sidebar, last, snapshot }) => {
+  await page.addInitScript(({ base, palette, theme, view, last, snapshot }) => {
     const { scheme } = palette;
     localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: theme }));
-    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: sidebar ? 520 : 360 }));
+    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: 360 }));
     if (view === 'addon.notes') {
       localStorage.setItem(`pilot.notes:${base}:last`, last);
       localStorage.setItem(`pilot.notes:${base}:preview`, '1');
@@ -253,43 +186,13 @@ async function take(browser, { file, palette, options, view, start, forum, job }
       }
       close() {}
     };
-  }, { base, palette, theme, view, sidebar, last: note.id, snapshot });
+  }, { base, palette, theme, view, last: note.id, snapshot: chat });
 
-  await page.goto(url + 'chats/' + (options === gallery || job ? 'new' : snapshot.id));
+  await page.goto(url + 'chats/' + (options === gallery || job ? 'new' : chat.id));
   await expect(page.locator('html')).toHaveAttribute('data-scheme', palette.scheme);
   if (theme) await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
   else await expect(page.locator('html')).not.toHaveAttribute('data-palette');
-  if (forum) {
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');
-    await page.keyboard.press('Enter');
-    if (forum === 'ready') {
-      await page.getByRole('tab', { name: 'MCP' }).click();
-      await page.locator('details', { hasText: 'forum.example' }).locator('summary').click();
-      await expect(page.getByText('Read topic')).toBeVisible();
-      await page.locator('details', { hasText: 'forum.example' }).evaluate(el => el.scrollIntoView({ block: 'start' }));
-    } else {
-      await page.getByRole('tab', { name: 'Add-ons' }).click();
-      const connect = page.getByRole('button', { name: 'Connect', exact: true });
-      await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
-      await expect(page.getByText('Pilot connects to https://forum.example', { exact: true })).toBeVisible();
-      await expect(connect).toBeEnabled();
-      // Start at the switch. On a phone, keep the button in the frame instead.
-      if (options.isMobile) await connect.evaluate(el => el.scrollIntoView({ block: 'end' }));
-      else await page.locator('label', { has: page.getByRole('checkbox', { name: 'Discourse' }) }).evaluate(el => el.scrollIntoView({ block: 'start' }));
-    }
-  } else if (sidebar) {
-    if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-    const panel = page.locator('#side-panel');
-    if (view === '/files') {
-      await expect(panel.getByRole('heading', { name: 'Files in this chat' })).toBeVisible();
-      await expect(panel.getByRole('heading', { name: 'Notes in Logbook' })).toBeVisible();
-      await expect(panel.getByText(topic)).toBeInViewport();
-    } else {
-      await panel.locator('summary').filter({ hasText: 'rail.example.org' }).click();
-      await expect(panel.getByText('Arguments')).toBeVisible();
-      await expect(panel.getByText('Leeds to York trains')).toBeInViewport();
-    }
-  } else if (job) {
+  if (job) {
     await page.getByRole('button', { name: /^Workspace/ }).click();
     const picker = page.getByRole('dialog', { name: 'Workspace' });
     await picker.getByRole('combobox', { name: 'Project' }).fill('pantry');
@@ -320,10 +223,7 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   const path = join(out, file);
   await mkdir(dirname(path), { recursive: true });
   const screenshot = { animations: 'disabled', caret: 'hide' };
-  if (forum === 'ready' && !options.isMobile) await page.locator('details', { hasText: 'forum.example' }).screenshot({ ...screenshot, path });
-  else if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
-  else if (sidebar) await page.locator('#side-panel').screenshot({ ...screenshot, path });
-  else if (job) await sharp(await page.locator('form.message-form').screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
+  if (job) await sharp(await page.locator('form.message-form').screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
   else await sharp(await page.screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   await page.close();

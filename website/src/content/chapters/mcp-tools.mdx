@@ -1,4 +1,3 @@
-import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 <Lede>
 
@@ -58,11 +57,7 @@ In passkey mode, confirm additions, sign-ins and reading term-llm’s servers. C
 
 Use the service’s Streamable HTTP address, often ending in `/mcp`. If it redirects, enter the address that Pilot names. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
-Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. <Source file="packages/web/src/lib/McpSignIn.svelte" />
-
-<Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
-  <McpScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
-</Figure>
+Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the account and the permissions before you confirm. Discourse calls private messages “personal messages”. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
 If Pilot asks for a **Client ID**, register the redirect address it shows. A Discourse admin can do this at `/admin/config/mcp/clients/new` under **Custom → Set up**. Other services may also need a client secret. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="docs/server.md" /> <Source file="packages/server/src/app.ts" />
 

@@ -19,9 +19,9 @@ export const pilot = {
   checked: '2027-01-02',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: 'e4822d33a17f1517b4ac1740538a72526fa2f834',
+  commit: 'effcecd21f0bca8f5e64e148268bd286edfb7a37',
   /** The Pi packages in Pilot's pnpm catalog. */
-  pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
+  pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: 'effcecd21f0bca8f5e64e148268bd286edfb7a37' }
 } as const;
 
 /** One color for each place where something runs or is kept. See --layer-* in tokens.css. */

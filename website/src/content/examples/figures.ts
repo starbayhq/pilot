@@ -216,7 +216,7 @@ const clockRunning = { status: 'Running', messages: [clockQuestion], tools: [{ n
 const clockFinished = {
   status: 'Idle', messages: [
     clockQuestion,
-    { role: 'tool' as const, text: '2026-12-01T08:00:00.000Z' },
+    { role: 'tool' as const, text: 'Tuesday, 2026-12-01T08:00:00+00:00[UTC]' },
     { role: 'assistant' as const, text: 'It’s 08:00 UTC.' },
   ],
 };

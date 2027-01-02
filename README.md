@@ -33,8 +33,8 @@ a public page through Jina Reader.
 [You can turn both off](docs/server.md#configuration).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/new-chat.png">
-  <img src="docs/screenshots/new-chat-light.png" width="100%" alt="Pilot’s new chat screen with recent chats in the sidebar and a prompt to draft release notes from Git commits.">
+  <source media="(prefers-color-scheme: dark)" srcset="website/src/assets/screenshots/chat/starship-dawn.webp">
+  <img src="website/src/assets/screenshots/chat/starship-day.webp" width="100%" alt="A chat in Pilot about slow tests. Pilot found the slow file and changed it, the changed lines are open beside the chat, and it asks before it runs the tests again.">
 </picture>
 
 <p align="center">
@@ -162,7 +162,7 @@ Nord and Gruvbox, and a Markdown notebook beside the chat.
 
 | Starship Dawn, with the welcome screen | Starship Day, with a note open |
 | --- | --- |
-| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/addons/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](docs/screenshots/notes.png) |
+| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](website/src/assets/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](website/src/assets/screenshots/notes.png) |
 
 The notebook is there for quick notes. For notes you want to keep, we recommend
 [Logbook](https://logbook.starbayhq.com/). It stores them as Markdown files,

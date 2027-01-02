@@ -163,8 +163,6 @@ Eclipse shows a terminal-style summary in new chats. To hide just the summary, o
 
 ### Notes
 
-![A Markdown checklist open beside the workspace in Starship Day, with code wrapping enabled in Preview.](screenshots/notes.png)
-
 Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The first line becomes its title, and Pilot saves while you type. If your session ends before that, the text returns when you sign in again in the same tab. Write in Markdown and look at the result under **Preview**, where you can also check off tasks. In the editor, press **Ctrl+Enter** or **⌘Enter** on the line of a task. **Insert into message** puts the note into your draft.
 
 Select text in the chat or in tool output and choose **Quote** to put it above your draft, or **Save note** to keep it with a link to the message. The quick switcher finds notes by title, and the search field in Notes also looks inside them.

@@ -37,7 +37,8 @@ Write like an engineer describing software they enjoy using every day. Plain, co
 - **Say what something does before you say why it is good.** Better, let the reader decide whether it is good.
 - **Use ordinary words and short sentences.** One idea per paragraph, three to five sentences.
 - **Give the plain word first, then the term.** “Pilot saves your message before it answers. That step is called *admission*.” Then keep to that term.
-- **Use real names.** `data/durable.sqlite`, not “the database file”. Use the words on Pilot’s screen: chat, reply, workspace, routine, starter, extension, palette, note.
+- **Use real names.** `data/durable.sqlite`, not “the database file”. Use the words on Pilot’s screen: chat, reply, workspace, routine, starter, add-on, palette, note.
+- **Describe the screen in words.** Chapters have no screenshots, because those go stale without anyone noticing. Name the button or the page. Use a diagram or a figure that the site draws itself for how things fit together.
 - **Say why.** If you describe a check, say what would go wrong without it.
 - **Talk to one reader** as *you*. The one who answers is *Pilot* or *the agent*. Write *assistant* only for the message role with that name.
 

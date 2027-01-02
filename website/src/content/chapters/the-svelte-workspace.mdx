@@ -5,7 +5,6 @@ terms:
     definition: A Svelte 5 compiler instruction that marks things such as reactive state, computed values, effects, or component inputs.
 ---
 
-import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 export const workspace = {
   id: 'app', label: 'App.svelte', layer: 'browser', row: true,
@@ -268,10 +267,6 @@ Finished steps in a row share a chat line, even across rounds. The line says how
 **Open in Tasks** moves the steps to the panel beside the chat, where the newest comes first. <Source file="packages/web/src/lib/ActivityGroup.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 Open a step to see what the tool returned. Expand **Arguments** below to check the inputs. <Source file="packages/web/src/lib/ToolActivity.svelte" />
-
-<Figure caption="Pilot found the 08:15 train. Saving the plan in Logbook still needs your approval in chat.">
-  <McpScreenshot step="tasks" alt="Tasks shows an open timetable result above a forum topic, a forum search, a packing list and the web search for Leeds to York trains." />
-</Figure>
 
 Open **Tasks** directly for the plan, the running reply or the latest loaded reply with activity. Select a delegated task for its transcript. <Source file="packages/web/src/lib/SideTasks.svelte" />
 

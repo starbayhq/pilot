@@ -37,7 +37,7 @@ Open the [homepage](http://localhost:4321/) or [Pilot’s Handbook](http://local
 | `pnpm test` | Tests the built site in a browser. Run `pnpm exec playwright install chromium` once before |
 | `pnpm shoot /` | Takes pictures of a page in light and dark, on a desktop and on a phone |
 | `pnpm draw` | Regenerates the launch scene, handbook illustrations and closing scene in `src/assets/art/` |
-| `pnpm pictures` | Retakes the homepage pictures, the sidebar and the Discourse settings. Use `pnpm pictures mcp/files mcp/tasks` for just those tabs, or `pnpm pictures mcp/connect mcp/ready` for the settings. See [scripts/pictures.mjs](scripts/pictures.mjs) for setup |
+| `pnpm pictures` | Retakes every screenshot on the homepage and in Pilot’s README, in about half a minute. Use `pnpm pictures nord notes` for just those. See [scripts/pictures.mjs](scripts/pictures.mjs) for setup |
 | `pnpm source:sync` | Copies the version of Pilot that the handbook describes from this repository into `.source/`. Run `pnpm install --frozen-lockfile` in the folder above first |
 
 ## Publish on Cloudflare

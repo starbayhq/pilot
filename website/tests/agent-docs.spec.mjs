@@ -60,13 +60,6 @@ test('Markdown keeps usable examples, diagrams, deep dives, sources and API tabl
   expect(intro).toContain('It refuses a folder that it didn’t make');
   expect(intro).toContain(`${pilot.repo}/blob/${pilot.commit}/packages/server/src/host.ts`);
   expect(intro).toContain(origin + '/handbook/agent-and-models');
-  const shots = [...markdown('mcp-tools').matchAll(/!\[.+?\]\(([^)]+)\)/g)];
-  const pictures = readFileSync('src/content/chapters/mcp-tools.mdx', 'utf8').match(/<McpScreenshot\b/g) ?? [];
-  expect(shots).toHaveLength(pictures.length);
-  for (const [, src] of shots) {
-    expect(new URL(src).origin).toBe(origin);
-    expect(existsSync('dist' + new URL(src).pathname)).toBe(true);
-  }
   const api = markdown('http-api');
   expect(api).toMatch(/^\|.*POST \/conversations\/:id\/messages.*requestId.*202.*\|/m);
   expect(api).toMatch(/\| Route and contract \|\n\| --- \|\n\| `GET \/access`/);
