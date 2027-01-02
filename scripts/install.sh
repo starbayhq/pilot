@@ -145,7 +145,12 @@ main() {
     if said=$("$home/pilot" service on 2>&1); then
       printf '%s\n' "$said"
       link=$(printf '%s\n' "$said" | sed -n 's/^\(http[^ ]*#sign-in=[^ ]*\)$/\1/p')
-      if [ "$os" = darwin ]; then open "$link" || true
+      # Others on this computer can read the arguments of a program, and this link signs in.
+      first=1000
+      [ "$os" = linux ] || first=501
+      if ps -axo uid= 2>/dev/null | awk -v me="$(id -u)" -v first="$first" '$1 != me && $1 >= first && $1 < 60000 { found = 1 } END { exit !found }'; then
+        printf 'Open this link to sign in.\n'
+      elif [ "$os" = darwin ]; then open "$link" || true
       elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then xdg-open "$link" >/dev/null 2>&1 || true
       fi
     else
