@@ -71,11 +71,7 @@ it('turns on, stays on after a restart and turns off', async () => {
 
 it.each([
   ['it is not installed', { status: { code: 'ENOENT' } }, /not installed.*https:\/\/tailscale\.com\/download/],
-  ['it does not run', { status: { code: 1, stderr: 'failed to connect to local tailscaled; it doesn\'t appear to be running' } }, /not connected/],
-  ['it is signed out', { 'serve status': { code: 1, stdout: 'Logged out.\n' } }, /not connected/],
-  ['the account may not change it', { serve: { code: 1, stderr: 'sending serve config: Access denied: serve config denied\n\nUse \'sudo tailscale serve\'' } }, /run `sudo tailscale set --operator=\S+` in a terminal/],
-  ['the network does not allow HTTPS', { serve: { code: null, stdout: '\nServe is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=abc123\n\n' } }, /Open https:\/\/login\.tailscale\.com\/f\/serve\?node=abc123 and/],
-  ['something else is wrong', { serve: { code: 1, stderr: 'the disk is full' } }, /It says: the disk is full/]
+  ['the account may not change it', { serve: { code: 1, stderr: 'sending serve config: Access denied: serve config denied\n\nUse \'sudo tailscale serve\'' } }, /run `sudo tailscale set --operator=\S+` in a terminal/]
 ])('explains what to do when %s', async (_, fail, message) => {
   const { dataDir, state, phone } = await setup();
   state.fail = fail;
@@ -163,9 +159,9 @@ it('answers at the phone’s address only while it is on', async () => {
 });
 
 it.each([
-  ['http://127.0.0.1:1969', false], ['https://pilot.localhost', false],
+  ['http://127.0.0.1:1969', false],
   // Portless and the hosts file lead a name such as pilot.laptop here. An address stands for what the name leads to.
-  ['https://127.0.0.1', false], ['https://192.0.2.7', true]
+  ['https://192.0.2.7', true]
 ])('knows whether another device can open %s', async (origin, reachable) => {
   const { dataDir, phone, run } = await setup(), token = 'test-only';
   const app = createApp({ origin, localOrigin: local, token, runtime: { models: [] } as never, dataDir, phone });

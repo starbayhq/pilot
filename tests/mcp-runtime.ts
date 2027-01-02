@@ -7,7 +7,7 @@ import { afterEach, vi } from 'vitest';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 import { type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
-import { animations } from '../packages/server/test/image-fixtures.ts';
+import { animation } from '../packages/server/test/image-fixtures.ts';
 
 export const cleanup: (() => Promise<void>)[] = [];
 export async function open(servers: McpServer[], installed?: HostExtension[]) {
@@ -39,4 +39,4 @@ export function checkWithoutLimit() {
 
 export const limit = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
 
-export const picture = { type: 'image', mimeType: animations[0][1], data: animations[0][2] };
+export const picture = { type: 'image', mimeType: animation[1], data: animation[2] };

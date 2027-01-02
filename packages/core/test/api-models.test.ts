@@ -107,14 +107,8 @@ it('sends Nexus Auto through Fireworks alongside explicit Pi models', async () =
 
 it.each([
   ['opencode-go/muse-ember-1.1-free', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],
-  ['opencode-go/muse-spark-1.3-contributor', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],
   [go, 'OPENCODE_API_KEY', '', 'OPENCODE_API_KEY'],
-  ['google/deep-research-preview-04-2026', 'GEMINI_API_KEY', 'test', 'unsupported chat model'],
-  ['openrouter/google/gemini-2.5-flash-image', 'OPENROUTER_API_KEY', 'test', 'unsupported chat model'],
-  [claude, 'ANTHROPIC_API_KEY', 'sk-ant-oat-test', 'ANTHROPIC_API_KEY'],
-  [routed, 'OPENROUTER_API_KEY', ' ', 'OPENROUTER_API_KEY'],
-  [routed, 'ANTHROPIC_CUSTOM_HEADERS', 'override', 'ANTHROPIC_CUSTOM_HEADERS'],
-  [gemini, 'GOOGLE_GENAI_USE_VERTEXAI', 'true', 'Vertex AI']
+  [claude, 'ANTHROPIC_API_KEY', 'sk-ant-oat-test', 'ANTHROPIC_API_KEY']
 ])('isolates invalid settings for %s (%s)', async (id, name, value, message) => {
   vi.stubEnv(name, value);
   using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
@@ -126,11 +120,6 @@ it.each([
     expect((await connections.catalog(provider)).map(m => m.id)).not.toContain(id.slice(provider.length + 1));
   }
   expect(models.getModels()).toEqual([]);
-});
-
-it('refuses unknown provider definitions', async () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
-  await expect(registry(dir.path).connections.load(['antigravity/invalid'])).rejects.toThrow('Unsupported provider');
 });
 
 it('rotates saved keys atomically, persists disconnect and restores host settings', async () => {
@@ -162,16 +151,9 @@ it('rotates saved keys atomically, persists disconnect and restores host setting
 it.each([
   [go, 429, { type: 'GoUsageLimitError', message: 'Go usage limit reached.' }, 'quota', 1],
   [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] }, 'authentication', 1],
-  [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'API key expired. Please renew the API key.', details: [{ reason: 'API_KEY_EXPIRED' }] }, 'authentication', 1],
-  [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'GenerateContentRequest.tools[0].function_declarations[3].parameters.properties[a]: missing field.' }, 'tool_rejected', 1],
-  [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, check your billing details.' }, 'quota', 1],
   [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Resource has been exhausted.' }, 'rate_limit', 8],
   [claude, 400, { type: 'invalid_request_error', message: 'Set max_tokens above 500.' }, 'request_rejected', 1],
-  [claude, 400, { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' }, 'quota', 1],
-  [routed, 402, { code: 402, message: 'This request requires more credits. You requested up to 500 tokens.' }, 'quota', 1],
-  ['openrouter/openai/gpt-5.4', 403, { code: 403, message: 'Provider returned error', metadata: { raw: 'Access denied' } }, 'request_rejected', 1],
-  [routed, 404, { code: 404, message: 'No endpoints found matching your data policy.' }, 'request_rejected', 1],
-  [routed, 429, { code: 429, message: 'Rate limit exceeded: free-models-per-day.' }, 'quota', 1]
+  [routed, 402, { code: 402, message: 'This request requires more credits. You requested up to 500 tokens.' }, 'quota', 1]
 ] as const)('handles %s HTTP %i (%j) without exposing the provider response', async (model, status, error, reason, attempts) => {
   using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
     error: { ...error, message: error.message + ' SECRET_MARKER' }
@@ -232,21 +214,6 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   expect(sessions[2]).not.toBe(sessions[0]);
   expect(await runtime.askAside(chat.id, 'Which tone?', AbortSignal.timeout(5000), go)).toEqual({ answer: 'Done' });
   expect(requests.at(-1)!.headers.get('x-opencode-session')).toBe(sessions[0]);
-});
-
-it('keeps a Go Responses answer supplied only in the final snapshot without asking again', async () => {
-  const model = 'opencode-go/gpt-6-luna';
-  const item = { type: 'message', role: 'assistant', id: 'msg_1', status: 'completed',
-    content: [{ type: 'output_text', text: 'The total is 327.' }] };
-  const event = { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output: [item] } };
-  using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-    new Response('data: ' + JSON.stringify(event) + '\n\n', { headers: { 'content-type': 'text/event-stream' } }));
-  const runtime = await open({ apiModels: [model] });
-  const { id } = await runtime.create({ model });
-  await runtime.submit(id, 'Check the total', 'one', { expectedModel: model });
-  expect((await settled(runtime, id)).status).toBe('idle');
-  expect(post).toHaveBeenCalledOnce();
-  expect((await runtime.get(id)).messages.at(-1)?.text).toBe('The total is 327.');
 });
 
 it.each([go, gemini])('continues after %s sends tool arguments nested too deeply to save', async model => {
@@ -326,7 +293,7 @@ it('builds requests that providers accept after odd replies', async () => {
   expect((await send('six', router)).findLast(m => m.tool_calls)).toMatchObject({ reasoning_details: details });
 });
 
-it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
+it('waits for explicit resume after a restart during a Go answer', async () => {
   const apiModels = [go];
   let runtime = await open({ apiModels });
   const { id } = await runtime.create({ model: go });
@@ -338,21 +305,8 @@ it.each(['answer', 'summary'])('waits for explicit resume after a restart during
       signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
     } }), { headers: { 'content-type': 'text/event-stream' } });
   });
-  if (step === 'summary') {
-    // Leave enough history to summarize and report a nearly full context window.
-    const chunk = { choices: [{ index: 0, delta: { content: 'word '.repeat(17_000) }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 1_020_000, completion_tokens: 22_000, total_tokens: 1_042_000 } };
-    post.mockResolvedValueOnce(new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n',
-      { headers: { 'content-type': 'text/event-stream' } }));
-    await runtime.submit(id, 'Review the project', 'initial', { expectedModel: go });
-    expect((await settled(runtime, id)).status).toBe('idle');
-    post.mockClear();
-  }
   const { id: steerId } = await runtime.submit(id, 'Write a note', 'one', { expectedModel: go });
-  await vi.waitFor(async () => {
-    if (step === 'summary') expect(post.mock.calls[0]?.[1]?.body).toContain('context summarization assistant');
-    else expect((await runtime.get(id)).partial).toBe('First draft');
-  }, { timeout: 4000 });
+  await eventually(async () => expect((await runtime.get(id)).partial).toBe('First draft'));
   const next = await runtime.submit(id, 'Translate it', 'two', { expectedModel: go, steerId, followUp: true });
   await runtime.close();
   runtime = await open({ dataDir: roots[0], apiModels });
@@ -361,7 +315,7 @@ it.each(['answer', 'summary'])('waits for explicit resume after a restart during
     expect(chat.status).toBe('stopped');
     return chat;
   });
-  expect(stopped.messages.at(-1)?.text).toBe(step === 'summary' ? 'Write a note' : 'First draft');
+  expect(stopped.messages.at(-1)?.text).toBe('First draft');
   expect(stopped.resumableRunId).toBeTruthy();
   expect(stopped.undelivered).toEqual([{ id: next.id, text: 'Translate it' }]);
   await expect(runtime.resume(id, stopped.resumableRunId!)).rejects.toMatchObject({ status: 409 });

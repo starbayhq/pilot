@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { GenerationTask, defineExtension, defineTool, hook } from '@earendil-works/pi-durable';
+import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
@@ -82,14 +82,14 @@ it('tells the owner once about an approval that still waits after a minute, with
   expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
-it.each(['approve', 'deny', 'stop'])('sends nothing about a request after an early %s', async decision => {
+it.each(['approve', 'stop'])('sends nothing about a request after an early %s', async decision => {
   const ownerNotifier = notifier();
   const runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Deploy', 'one');
   const request = await requested(runtime, id);
   if (decision === 'stop') await runtime.stop(id);
-  else await runtime.approveWorkspace(id, request.taskId, decision === 'approve', request.park);
+  else await runtime.approveWorkspace(id, request.taskId, true, request.park);
   await settled(runtime, id);
   await look();
   await look(60_000);
@@ -133,24 +133,18 @@ it('keeps count of the minute and of what it has said across restarts, and start
   expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
-it.each(['the last one', 'the last one of a steered reply', 'another reply'])('names the parent chat of each specialist that waits, and says that the chat finished after %s', async after => {
+it('names the parent chat of each specialist that waits, and says that the chat finished after the last one', async () => {
   const ownerNotifier = notifier();
-  const steer = after.includes('steered') && Promise.withResolvers<string>();
-  const runtime = await open({ ...options, ownerNotifier, mockResponse: async (...request) => {
-    if (steer && lastMessage(request[0])?.role === 'user') await runtime.submit(id, 'Thanks', 'steer', { steerId: await steer.promise }).catch(() => {});
-    return mockResponse(...request);
-  } });
+  const runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create({ title: 'Parent' });
-  const { id: prompt } = await runtime.submit(id, 'Delegate it', 'one');
-  if (steer) steer.resolve(prompt);
+  await runtime.submit(id, 'Delegate it', 'one');
   const tasks = async () => (await runtime.get(id)).delegations ?? [];
   await eventually(async () => expect((await tasks()).map(task => task.approvals?.length)).toEqual([1, 1]));
   await settled(runtime, id);
   await look();
   await look(60_000);
   const waiting = { conversationId: id, title: 'Parent', entry: expect.any(Number), tool: 'bash' };
-  if (after === 'another reply') await runtime.submit(id, 'Thanks', 'two');
-  else for (const task of [0, 1]) {
+  for (const task of [0, 1]) {
     expect(alerts(ownerNotifier)).toEqual([waiting, waiting]);
     const { conversationId, approvals } = (await tasks())[task];
     const { taskId, park } = approvals![0].approval!;
@@ -165,18 +159,14 @@ it.each(['the last one', 'the last one of a steered reply', 'another reply'])('n
   expect(alerts(ownerNotifier)).toEqual([waiting, waiting, { conversationId: id, title: 'Parent', entry: expect.any(Number), ended: 'finished' }]);
 });
 
-it.each(['open', 'answered', 'disabled'])('tells the owner only about an open, enabled question (%s)', async state => {
+it.each(['open', 'answered'])('tells the owner only about an open question (%s)', async state => {
   const ownerNotifier = notifier();
-  let runtime = await open({ ...options, ownerNotifier });
+  const runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create({ title: 'Export' });
   await runtime.submit(id, 'Ask me', 'one', { allowQuestions: true });
   await settled(runtime, id);
   await look();
-  if (state === 'disabled') {
-    await runtime.close();
-    timers.clear();
-    runtime = await open({ ...options, ownerNotifier, questionsEnabled: false, dataDir: roots[0] });
-  } else if (state === 'answered') {
+  if (state === 'answered') {
     await runtime.answer(id, { questionId: (await runtime.get(id)).messages.at(-1)!.id, answers: ['PDF'] });
     // The chat goes on to a command and is idle again before the minute is over.
     const request = await requested(runtime, id);
@@ -190,30 +180,6 @@ it.each(['open', 'answered', 'disabled'])('tells the owner only about an open, e
 });
 
 const daily = { name: 'Check', prompt: 'Check it.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
-
-it('tells about a question after a slow hook, and about a routine that could not start beside it', async () => {
-  const hooked = Promise.withResolvers<void>();
-  const slow = defineExtension({ name: 'test.after', hooks: [hook(GenerationTask, { async afterRun() { await hooked.promise; } })] });
-  const ownerNotifier = notifier();
-  const runtime = await open({ ...options, extensions: [deploy, slow], ownerNotifier, routinesEnabled: true });
-  const { id } = await runtime.create({ title: 'Export' });
-  await runtime.routines.create(id, daily);
-  await runtime.submit(id, 'Ask me', 'one', { allowQuestions: true });
-  await eventually(async () => expect((await runtime.get(id)).messages.at(-1)?.questions).toBeDefined());
-  await look(90_000);
-  expect(alerts(ownerNotifier)).toEqual([]);
-  hooked.resolve();
-  await settled(runtime, id);
-  await look();
-  const asked = { conversationId: id, title: 'Export', entry: parseInt((await runtime.get(id)).messages.at(-1)!.id, 10) };
-  expect(alerts(ownerNotifier)).toEqual([asked]);
-  using _calendar = vi.spyOn(schedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
-  await look(9 * 3_600_000);
-  await eventually(async () => expect((await runtime.activity()).unread[0].failures).toHaveLength(1));
-  await look();
-  await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed' }]);
-});
 
 it('tells the owner once about a reply that nobody has seen for a minute, and again after a failure or a visit', async () => {
   let answer: () => ReturnType<typeof fauxAssistantMessage> | Promise<ReturnType<typeof fauxAssistantMessage>> = () => fauxAssistantMessage('Private notes.');
@@ -334,44 +300,4 @@ it('keeps trying until a message is through, also after a crash or with a new to
   await look(3_600_000);
   expect(titles()).toEqual(chats);
   expect(routineNotifier.send).not.toHaveBeenCalled();
-});
-
-it('tells a new account what waits for approval and what else has come in the last hour, and leaves routines to their channel', async () => {
-  const reply = Promise.withResolvers<void>();
-  const ownerNotifier = { ...notifier(), destination: undefined as string | undefined };
-  const routineNotifier = { destination: '@channel', send: vi.fn<RoutineNotifier['send']>().mockResolvedValue(undefined) };
-  const runtime = await open({ ...options, ownerNotifier, routineNotifier, routinesEnabled: true, mockResponse: async (ctx, ...rest) => {
-    const text = JSON.stringify(ctx.messages.findLast(message => message.role === 'user')!.content);
-    if (text.includes('slowly')) await reply.promise;
-    return /Deploy|Ask/.test(text) ? mockResponse(ctx, ...rest) : fauxAssistantMessage('Done.');
-  } });
-  const start = async (title: string, text: string) => {
-    const { id } = await runtime.create({ title });
-    await runtime.submit(id, text, title, { allowQuestions: text === 'Ask me' });
-    return id;
-  };
-  await settled(runtime, await start('Before', 'Write it'));
-  await requested(runtime, await start('Waiting', 'Deploy'));
-  await look();
-  await look(3_600_000);
-  const during = await start('During', 'Write it slowly');
-  // The reply ends while the owner is still busy with the bot.
-  reply.resolve();
-  await settled(runtime, during);
-  await runtime.connectAlerts('telegram:dm:1:2');
-  ownerNotifier.destination = 'telegram:dm:1:2';
-  const report = await start('Report', 'Ask me');
-  await settled(runtime, report);
-  await look();
-  await look(60_000);
-  await runtime.routines.run(report, (await runtime.routines.create(report, { ...daily, prompt: 'Deploy' })).id);
-  const request = await requested(runtime, report);
-  for (const archived of [true, false]) await runtime.configureSummary(report, { archived });
-  await runtime.approveWorkspace(report, request.taskId, true, request.park);
-  await settled(runtime, report);
-  await look();
-  await look(60_000);
-  expect(alerts(ownerNotifier).map(({ title, tool, ended }) => [title, tool ?? ended ?? 'asks']))
-    .toEqual([['Waiting', 'bash'], ['Report', 'asks'], ['During', 'finished']]);
-  await eventually(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
 });

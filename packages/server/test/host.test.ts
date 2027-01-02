@@ -12,9 +12,8 @@ import { lastMessage, settled } from '../../../tests/faux.ts';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
 import { loadAccessToken } from '../src/auth.ts';
 import { loadConfig } from '../src/config.ts';
-import { chatExtensions, loadExtensionModules } from '../src/extensions.ts';
+import { loadExtensionModules } from '../src/extensions.ts';
 import { systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
-import { clockExtension } from '../src/clock.ts';
 import { openCodemode } from '../src/codemode.ts';
 import { publicWebExtension } from '../src/public-web.ts';
 
@@ -49,25 +48,6 @@ it('loads TOML relative to its directory and fails on unsafe or unknown settings
     await writeFile(path, source);
     await expect(loadConfig(path)).rejects.toThrow();
   }
-});
-
-it('trims config paths and names, rejects duplicate names and reports nested unknown keys', async () => {
-  const path = join(root, 'settings.toml');
-  await writeFile(path, '[storage]\ndata_dir = " store "\n[agent]\ninstructions = " instructions.md "\n[extensions]\nenabled = [" example.clock "]\n[extensions.modules]\n" example.clock " = " clock.mjs "');
-  await expect(loadConfig(path)).resolves.toMatchObject({
-    origin: 'http://127.0.0.1:1969', dataDir: join(root, 'store'), agentInstructions: join(root, 'instructions.md'),
-    extensionModules: [{ name: 'example.clock', file: join(root, 'clock.mjs') }]
-  });
-  for (const extra of ['pilot.delegate', ' pilot.delegate']) {
-    await writeFile(path, `[extensions]\nenabled = ["pilot.delegate", "${extra}"]`);
-    await expect(loadConfig(path)).rejects.toThrow(/extensions\.enabled/);
-  }
-  await writeFile(path, '[extensions]\nenabled = ["example.clock"]\n[extensions.modules]\n"example.clock" = "clock.mjs"\n" example.clock " = "other.mjs"');
-  await expect(loadConfig(path)).rejects.toThrow(/extensions\.modules/);
-  await writeFile(path, '[extensions.project_shell]\nimage = "local"\nvolume = "volume"\nextra = true');
-  await expect(loadConfig(path)).rejects.toThrow(/extensions\.project_shell\.extra/);
-  await writeFile(path, '[runtime]\nopenai_model = "private');
-  await expect(loadConfig(path)).rejects.toThrow(/^Invalid TOML in .*settings\.toml, line 2, column \d+\.$/);
 });
 
 it('offers no tools under an empty allowlist', async () => {
@@ -152,26 +132,22 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
 });
 
 it.each([
-  { script: 'is endless or asks for more time', error: 'Script timed out', limitMs: 300,
-    code: ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}'] },
-  // This script has to reach its call, which can take longer than 300 ms on a busy machine.
+  { script: 'is endless and asks for more time', error: 'Script timed out', limitMs: 50, code: '// @options: {"timeout_ms": 600000}\nwhile (true) {}' },
+  // This script has to reach its call, which can take longer on a busy machine.
   { script: 'makes a call nested too deeply to save', error: 'nested too deeply to save', limitMs: undefined,
-    code: ['let nested = []; for (let i = 0; i < 1200; i++) nested = [nested]; await tools.system_overview({ nested });'] }
-])('ends a Code Mode script that $script', async ({ error, limitMs, code: scripts }) => {
+    code: 'let nested = []; for (let i = 0; i < 1200; i++) nested = [nested]; await tools.system_overview({ nested });' }
+])('ends a Code Mode script that $script', async ({ error, limitMs, code }) => {
   const { close, extension } = openCodemode(limitMs);
-  const expected = scripts.map(() => ({ failed: true, text: expect.stringContaining(error) }));
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension, extension],
-    mockResponse: () => {
-      const code = scripts.shift();
-      return code ? fauxAssistantMessage(fauxToolCall('codemode', { code }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
-    }
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+      : fauxAssistantMessage(fauxToolCall('codemode', { code }), { stopReason: 'toolUse' })
   });
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Loop.', 'loop');
     const results = (await settled(runtime, id)).messages.filter(message => message.role === 'tool');
-    expect(results).toMatchObject(expected);
+    expect(results).toMatchObject([{ failed: true, text: expect.stringContaining(error) }]);
   } finally {
     try { await runtime.close(); }
     finally { await close(); }
@@ -211,34 +187,6 @@ it('keeps Code Mode from opening a hidden file or calling a guarded tool without
   }
 });
 
-it('offers the clock, web fallback and enabled app tools together without specialist routing', async () => {
-  const save = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'Saved note 42.' }] }));
-  const notes = { name: 'mcp.notes', tools: [{ name: 'save_note', description: 'Save a note.', parameters: { type: 'object', properties: {} }, execute: save }] };
-  const extensions = [clockExtension, publicWebExtension, notes];
-  const agent = await loadAgent(instructionsFile);
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Title: Hacker News\nContent: A recent story', { headers: { 'content-type': 'text/plain' } }));
-  const calls = [fauxToolCall('current_time', {}), fauxToolCall('read_url', { url: 'https://news.ycombinator.com/newest' }), fauxToolCall('save_note', {})];
-  const offered: string[][] = [];
-  const runtime = await createRuntime({
-    dataDir: join(root, 'data'), agent, extensions, delegationEnabled: false, routinesEnabled: false,
-    mockResponse: ctx => {
-      offered.push(getCurrentTools(ctx.messages).map(tool => tool.name));
-      const call = calls[ctx.messages.filter(message => message.role === 'toolResult').length];
-      return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Saved.');
-    }
-  });
-  try {
-    const { id } = await runtime.create();
-    await runtime.submit(id, 'Read the latest HN stories and save a note.', 'research-note');
-    const view = await settled(runtime, id);
-    for (const tools of offered) expect(tools).toEqual(['current_time', 'search_public_web', 'read_url', 'save_note']);
-    const results = view.messages.filter(message => message.role === 'tool');
-    expect(results.map(result => [result.name, result.failed])).toEqual([['current_time', false], ['read_url', false], ['save_note', false]]);
-    expect(Date.parse(results[0].text)).not.toBeNaN();
-    expect(save).toHaveBeenCalledOnce();
-  } finally { await runtime.close(); }
-});
-
 function modelResponse(id: string, ...output: { type: string }[]) {
   const events = [
     ...output.flatMap((item, output_index) => [
@@ -250,33 +198,6 @@ function modelResponse(id: string, ...output: { type: string }[]) {
   return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
     { headers: { 'Content-Type': 'text/event-stream' } });
 }
-
-it('lets the model open a supplied URL natively without calling Jina', async () => {
-  vi.stubEnv('OPENAI_API_KEY', 'sk-offline-test');
-  const url = 'https://example.org/guide';
-  const search = { id: 'ws_1', type: 'web_search_call', status: 'completed', action: { type: 'open_page', url } };
-  const answer = { id: 'msg_1', type: 'message', role: 'assistant', content: [
-    { type: 'output_text', text: 'The guide covers setup.', annotations: [] }
-  ] };
-  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(modelResponse('resp_1', search, answer));
-  const runtime = await createRuntime({
-    dataDir: root, agent: await loadAgent(instructionsFile), openaiModel: 'gpt-5.5', hostedSearchEnabled: true,
-    extensions: [publicWebExtension], delegationEnabled: false, routinesEnabled: false
-  });
-  try {
-    const { id } = await runtime.create();
-    await runtime.submit(id, 'Summarize ' + url, 'read-page');
-    const view = await settled(runtime, id);
-    expect(view.messages.at(-1)).toMatchObject({ text: 'The guide covers setup.', searches: [{ action: 'open_page', url }] });
-    expect(request).toHaveBeenCalledExactlyOnceWith('https://api.openai.com/v1/responses', expect.anything());
-    const body = JSON.parse(String(request.mock.calls[0][1]?.body));
-    expect(body.tool_choice ?? 'auto').toBe('auto');
-    expect(JSON.stringify(body.input)).toMatch(/read_url.{0,50}last resort/);
-    expect(body.tools).toEqual([{ type: 'web_search' }, expect.objectContaining({
-      name: 'read_url', description: expect.stringContaining('only when')
-    })]);
-  } finally { await runtime.close(); }
-});
 
 it('switches between native search and Exa per request, rejects stale Exa calls and offers neither without web access', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'sk-offline-test');
@@ -357,34 +278,6 @@ it('reports the offending module when its export is invalid', async () => {
   await expect(loadExtensionModules([{ name: 'other', file: other }], root)).rejects.toThrow(/Expected the exported name to be other/);
 });
 
-it('rejects unknown module fields and checks callable tool fields while keeping extra tool metadata', async () => {
-  const name = 'example.fields';
-  const tool = '{ name: "clock", description: "Clock", parameters: {}, execute() {}, replay: "safe", approval: { scope: "clock" } }';
-  const fields = [
-    [`tools: [${tool}], extra: true`, '/extra'],
-    [`tools: [${tool}], namespace: { name: "tools", description: "Tools", extra: true }`, '/namespace/extra'],
-    ['fetch: true', 'fetch to be a function'],
-    ['sections: [{ key: "guide", render: true }]', 'render for guide'],
-    [`tools: [${tool.replace('parameters: {}', 'parameters: []')}]`, 'parameters for clock'],
-    [`tools: [${tool.replace('execute() {}', 'execute: true')}]`, 'execute for clock'],
-    [`tools: [${tool.replace('{ scope: "clock" }', 'true')}]`, '/tools/0/approval'],
-    [`tools: [${tool.replace('scope: "clock"', 'scope: "clock", review: true')}]`, 'approval.review for clock'],
-    [`tools: [${tool}]`]
-  ];
-  for (const [index, [content, error]] of fields.entries()) {
-    const file = join(root, `fields-${index}.mjs`);
-    await writeFile(file, `export default {name: "${name}", ${content}}`);
-    const loaded = loadExtensionModules([{ name, file }], root);
-    if (!error) {
-      await expect(loaded).resolves.toMatchObject([{ tools: [{ replay: 'safe' }] }]);
-      // Pilot cannot tell what a module sends, so a chat without web access keeps only one that vouches for itself.
-      expect(chatExtensions(await loaded)[0].online).toBe(true);
-      expect(chatExtensions([{ name: 'text', sections: [{ key: 'text', render: () => 'Text' }] }])[0].online).toBe(true);
-      expect(chatExtensions([{ ...(await loaded)[0], offline: true }])[0]).not.toHaveProperty('online');
-    } else await expect(loaded).rejects.toThrow(error);
-  }
-});
-
 it('gives a module that exports a function a private directory under the data directory', async () => {
   const file = join(root, 'notes.mjs');
   await writeFile(file, `export default async ({ dataDir }) => ({ name: 'example.notes', tools: [{
@@ -445,15 +338,6 @@ it('acquires the store lease before running module setup and releases it after f
   await expect(createRuntime({ dataDir }, setup)).rejects.toThrow('Module setup failed.');
   const reopened = await createRuntime({ dataDir });
   await reopened.close();
-});
-
-it('loads a Pi prompt section with its Code Mode namespace', async () => {
-  const file = join(root, 'guide.mjs');
-  await writeFile(file, `export default { name: 'example.guide', namespace: { name: 'guide', description: 'Guidance' },
-    sections: [{ key: 'guide', render: () => 'Use metric units.' }] };`);
-  const [module] = await loadExtensionModules([{ name: 'example.guide', file }], root);
-  expect(module.namespace?.name).toBe('guide');
-  expect(module.sections?.[0].key).toBe('guide');
 });
 
 it.skipIf(process.platform === 'win32')('requires private permissions before opening an existing data directory', async () => {

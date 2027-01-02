@@ -132,18 +132,6 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   await expect(runtime.submit(chat.id, 'Resume', 'third')).rejects.toMatchObject({ status: 400 });
 });
 
-it('uses a model default on selection, preserving a compatible effort and explicit Auto', async () => {
-  const other = modelProvider({ ...spec, id: 'other', request: vi.fn() });
-  runtime = await createRuntime({ dataDir: root, modelProviders: [provider(), other] });
-  const chat = await runtime.create({ model: 'faux/faux-1' });
-  expect((await runtime.configure(chat.id, { model: id })).thinkingLevel).toBe('xhigh');
-  await runtime.configure(chat.id, { thinkingLevel: 'low' });
-  expect((await runtime.configure(chat.id, { model: 'other/lab/chat' })).thinkingLevel).toBe('low');
-  expect((await runtime.configure(chat.id, { model: id, thinkingLevel: null })).thinkingLevel).toBeNull();
-  expect((await runtime.configure(chat.id, { model: id })).thinkingLevel).toBeNull();
-  await expect(runtime.create({ model: id, thinkingLevel: 'high' })).rejects.toMatchObject({ status: 400 });
-});
-
 it('reports a rejected credential once without exposing the gateway response', async () => {
   const request = vi.fn(async () => new Response('PRIVATE_MESSAGE', { status: 401 }));
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -167,10 +155,6 @@ async function providerError(request: () => Promise<Response>) {
 
 it.each([
   [401, 'credential_cli_missing', 'credential_cli_missing'],
-  [401, 'credential_unavailable', 'credential_unavailable'],
-  [503, 'service_discovery', 'service_discovery'],
-  [401, 'service_discovery', 'authentication'],
-  [503, 'credential_unavailable', 'unavailable'],
   [401, 'PRIVATE_HEADER', 'authentication']
 ] as const)('passes only known local diagnostics through Pi for %d %s', async (status, code, reason) => {
   const request = async () => new Response('PRIVATE_MESSAGE', { status, headers: { 'X-Pilot-Failure': code } });

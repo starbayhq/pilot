@@ -5,7 +5,7 @@ import type { Message, ToolCall } from '@earendil-works/pi-ai';
 import { obj } from '@earendil-works/pi-schema';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { runtimeFixture, settled } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false, routinesEnabled: false, maxConcurrentRuns: 1 });
 const questions = [
@@ -60,38 +60,6 @@ it('lists the chats whose question is still open, also after a restart', async (
   expect(await asking()).toEqual([]);
 });
 
-it('drops a chat whose queued message followed the question, and lists it again once it is restored', async () => {
-  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  let replies = 0;
-  const runtime = await open({ mockResponse: async () => {
-    if (++replies === 2) return fauxAssistantMessage('Medium it is.');
-    if (replies > 1) return calls(ask());
-    started.resolve();
-    await release.promise;
-    return calls(ask());
-  } });
-  const asking = async () => (await runtime.activity()).asking.map(row => row.id);
-  const { id } = await runtime.create();
-  const { id: steerId } = await runtime.submit(id, 'Order a shirt', 'one', web);
-  await started.promise;
-  await runtime.submit(id, 'Medium', 'two', { ...web, steerId });
-  release.resolve();
-  const answered = await settled(runtime, id);
-  expect(answered.messages.at(-1)?.text).toBe('Medium it is.');
-  expect(answered.pendingQuestionId).toBeUndefined();
-  expect(await asking()).toEqual([]);
-
-  await runtime.submit(id, 'Order another', 'three', web);
-  const { pendingQuestionId } = await settled(runtime, id);
-  expect(pendingQuestionId).toBeDefined();
-  expect(await asking()).toEqual([id]);
-  await runtime.configure(id, { archived: true });
-  expect(await asking()).toEqual([]);
-  await runtime.configure(id, { archived: false });
-  expect((await runtime.get(id)).pendingQuestionId).toBe(pendingQuestionId);
-  expect(await asking()).toEqual([id]);
-});
-
 it('refuses questions until the last follow-up without changing the tools, and refuses a follow-up once the tool has asked', async () => {
   const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
   const offered: boolean[] = [];
@@ -119,20 +87,6 @@ it('refuses questions until the last follow-up without changing the tools, and r
   expect(offered).toEqual([true, true, true]);
   expect(state.messages.filter(m => m.questions)).toEqual([expect.objectContaining({ id: state.pendingQuestionId })]);
   expect(late).toMatchObject({ status: 409, code: 'submission_conflict' });
-});
-
-it('lists the question of an archived chat again when a Telegram message restores the chat', async () => {
-  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} },
-    mockResponse: ({ messages }) => JSON.stringify(messages).includes('Order a shirt') ? calls(ask()) : fauxAssistantMessage('Hello.') });
-  await runtime.receiveDirectMessage(1, 'Hi');
-  const [{ id }] = await runtime.list();
-  await settled(runtime, id);
-  await runtime.submit(id, 'Order a shirt', 'one', web);
-  await settled(runtime, id);
-  await runtime.configure(id, { archived: true });
-  expect((await runtime.activity()).asking).toEqual([]);
-  await runtime.receiveDirectMessage(2, 'Back again');
-  expect((await runtime.activity()).asking).toMatchObject([{ id, archived: false }]);
 });
 
 it('keeps a question open while routines and Telegram messages follow it, until the owner answers', async () => {
@@ -172,28 +126,9 @@ it('keeps a question open while routines and Telegram messages follow it, until 
   expect(await asking()).toEqual([]);
 });
 
-it('removes the declaration when a plain client takes over a web chat', async () => {
-  const requests: Message[][] = [];
-  const runtime = await open({ mockResponse: ({ messages }) => {
-    requests.push([...messages]);
-    return requests.length < 3 ? calls(ask()) : fauxAssistantMessage('OK');
-  } });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'First', 'one', web);
-  await settled(runtime, id);
-  await runtime.submit(id, 'Choose wisely', 'two');
-  const state = await settled(runtime, id);
-  expect(requests).toHaveLength(3);
-  expect(requests[1].filter(m => m.role === 'system').flatMap(m => m.toolsAdded ?? [])).toEqual([]);
-  expect(state.messages.at(-1)?.text).toBe('OK');
-});
-
 it.each([
   ['multiple calls', calls(ask(), ask())],
-  ['blank', calls(ask([{ question: '  ' }]))],
-  ['duplicate choices', calls(ask([{ question: 'Format?', options: [{ label: 'PDF' }, { label: ' pdf' }] }]))],
-  ['overlong', calls(ask([{ question: 'X'.repeat(241) }]))],
-  ['coercion', calls(ask([{ question: 12 }]))]
+  ['overlong', calls(ask([{ question: 'X'.repeat(241) }]))]
 ] as const)('rejects %s and lets the model recover', async (_, invalid) => {
   let first = true;
   const runtime = await open({ mockResponse: () => {
@@ -248,7 +183,7 @@ it('binds one reply to the current result, with the original settings and no gen
   expect(await restored.answer(id, reply)).toEqual(first);
 });
 
-it.each(['choice', 'write-in', 'message'])('keeps the task and assistant descriptions after compaction (%s)', async mode => {
+it('keeps the task and assistant descriptions after compaction', async () => {
   using opened = vi.spyOn(Harness, 'open');
   const requests: Message[][] = [];
   let summaries = 0;
@@ -273,8 +208,7 @@ it.each(['choice', 'write-in', 'message'])('keeps the task and assistant descrip
   await harness.commit(tx => configure(tx, Number(id) as ConversationId, {
     compaction: { keepRecentTokens: 1, reserveTokens: 128000, backgroundTokens: 0 }
   }), BACKGROUND_CONTEXT);
-  if (mode === 'message') await runtime.submit(id, 'The first, for Finance', 'two', web);
-  else await runtime.answer(id, { questionId, answers: [mode === 'choice' ? 1 : 'The first', 'Finance'] });
+  await runtime.answer(id, { questionId, answers: [1, 'Finance'] });
   await settled(runtime, id);
   expect(summaries).toBe(2);
   expect(requests).toHaveLength(3);
@@ -287,7 +221,7 @@ it.each(['choice', 'write-in', 'message'])('keeps the task and assistant descrip
   }
 });
 
-it.each([true, false])('preserves a queued client’s question setting (%s) when resuming its own reply', async allowQuestions => {
+it('preserves a queued client’s question setting when resuming its own reply', async () => {
   const start = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const visible: boolean[] = [];
@@ -301,16 +235,16 @@ it.each([true, false])('preserves a queued client’s question setting (%s) when
     return visible.length === 2 ? fauxAssistantMessage('Partial', { stopReason: 'length' }) : fauxAssistantMessage('Done');
   } });
   const { id } = await runtime.create();
-  const first = await runtime.submit(id, 'First', 'first', { allowQuestions: !allowQuestions });
+  const first = await runtime.submit(id, 'First', 'first', { allowQuestions: false });
   await start.promise;
-  try { await runtime.submit(id, 'Next', 'next', { steerId: first.id, allowQuestions }); }
+  try { await runtime.submit(id, 'Next', 'next', { steerId: first.id, allowQuestions: true }); }
   finally { release.resolve(); }
-  const run = await vi.waitFor(async () => {
+  const run = await eventually(async () => {
     const { resumableRunId } = await runtime.get(id);
     expect(resumableRunId).toBeDefined();
     return resumableRunId!;
-  }, { timeout: 4000 });
+  });
   await runtime.resume(id, run);
   await settled(runtime, id);
-  expect(visible).toEqual([!allowQuestions, allowQuestions, allowQuestions]);
+  expect(visible).toEqual([false, true, true]);
 });

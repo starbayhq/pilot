@@ -10,6 +10,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
 
+vi.mock('node:timers/promises', async original => (await import('./fixtures/quick-polls.ts')).quickPolls(await original()));
+
 const origin = 'http://localhost', token = 'project-copies-test';
 const localTest = it.skipIf(!['linux', 'darwin'].includes(process.platform) || process.getuid?.() === 0);
 const { open: openWorkspace, run } = workspaceTools();
@@ -59,7 +61,7 @@ const move = async (name: string) => {
   const response = await request('POST', folder(name) + '/move');
   return [response.status, await response.json()];
 };
-const script = async (project: string, command: string) => run((await runtime.create({ project, yolo: true })).id, 'bash', { command });
+const script = ({ directory }: ProjectFolder, command: string) => promisify(execFile)('/bin/bash', ['-c', command], { cwd: directory });
 
 localTest('works on a copy, moves its changes into the original and deletes it', async () => {
   await writeFile(join(site, 'two.txt'), 'my own unfinished work\n');
@@ -74,7 +76,7 @@ localTest('works on a copy, moves its changes into the original and deletes it',
   await open();
   expect(runtime.workspaceSettings!.folders).toContainEqual(made);
 
-  await script(made.name, 'echo fixed > one.txt; git -c user.name=a -c user.email=a@example.org commit -qam fixed; echo new > "new file.txt"; echo x > ignored');
+  await script(made, 'echo fixed > one.txt; git -c user.name=a -c user.email=a@example.org commit -qam fixed; echo new > "new file.txt"; echo x > ignored');
   expect(await read(site, 'one.txt')).toBe('one\n');
   expect(await move(made.name)).toEqual([200, { files: 2 }]);
   expect(await Promise.all(['one.txt', 'two.txt', 'new file.txt', 'ignored'].map(name => read(site, name)))).toEqual(['fixed\n', 'my own unfinished work\n', 'new\n', undefined]);
@@ -95,7 +97,7 @@ localTest('works on a copy, moves its changes into the original and deletes it',
 localTest('moves nothing when the original has changed in the same place, and everything once the copy has caught up', async () => {
   const made = await copy('Rename');
   expect(await move(made.name)).toEqual([200, { files: 0 }]);
-  await script(made.name, 'echo mine > one.txt; echo new > new.txt');
+  await script(made, 'echo mine > one.txt; echo new > new.txt');
   await writeFile(join(site, 'one.txt'), 'theirs\n');
   const [status, { error }] = await move(made.name);
   expect(status).toBe(409);
@@ -104,7 +106,7 @@ localTest('moves nothing when the original has changed in the same place, and ev
 
   await git(site, 'commit', '-qam', 'theirs');
   const as = 'git -c user.name=a -c user.email=a@example.org';
-  await script(made.name, `git add -A; ${as} commit -qm mine; ${as} merge -q -X ours main`);
+  await script(made, `git add -A; ${as} commit -qm mine; ${as} merge -q -X ours main`);
   expect(await move(made.name)).toEqual([200, { files: 2 }]);
   expect([await read(site, 'one.txt'), await read(site, 'new.txt')]).toEqual(['mine\n', 'new\n']);
 });
@@ -112,21 +114,19 @@ localTest('moves nothing when the original has changed in the same place, and ev
 localTest('moves only what is new after an earlier move, whatever became of that one', async () => {
   const made = await copy('Steps');
   const files = async () => [await read(site, 'one.txt'), await read(site, 'two.txt'), await read(site, 'new.txt')];
-  await script(made.name, 'echo first > one.txt; echo new > new.txt');
+  await script(made, 'echo first > one.txt; echo new > new.txt');
   expect(await move(made.name)).toEqual([200, { files: 2 }]);
   expect(await move(made.name)).toEqual([200, { files: 0 }]);
-  // The same lines again, whether the first move is committed by now or not.
-  await script(made.name, 'echo second > one.txt');
-  expect(await move(made.name)).toEqual([200, { files: 1 }]);
+  // The same lines again, once the first move is committed.
   await git(site, 'add', '.');
   await git(site, 'commit', '-qm', 'moved');
-  await script(made.name, 'echo third > one.txt');
+  await script(made, 'echo third > one.txt');
   expect(await move(made.name)).toEqual([200, { files: 1 }]);
   expect(await files()).toEqual(['third\n', 'two\n', 'new\n']);
 
   // You went on with one of the files yourself. What is new elsewhere still arrives.
   await writeFile(join(site, 'one.txt'), 'yours\n');
-  await script(made.name, 'echo fourth > two.txt');
+  await script(made, 'echo fourth > two.txt');
   expect(await move(made.name)).toEqual([200, { files: 1 }]);
   expect(await files()).toEqual(['yours\n', 'fourth\n', 'new\n']);
   // After you threw everything away, it all comes back.
@@ -194,9 +194,4 @@ localTest('prepares a new copy with the command of its original, and stops it wi
 
   expect(await save('site', '')).toEqual([200, undefined]);
   expect((await copy('Plain')).copy).toEqual({ source: 'site', branch: 'pilot/plain' });
-  // It comes back with the folder.
-  await save('site', 'true');
-  await request('DELETE', folder('site'));
-  await runtime.openFolder(site);
-  expect(runtime.workspaceSettings!.folders!.find(item => item.name === 'site')!.setup).toBe('true');
 });

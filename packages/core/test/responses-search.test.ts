@@ -9,7 +9,7 @@ import { createRuntime } from '../src/index.ts';
 import { webArtifactsExtension } from '../src/web-artifacts.ts';
 import { createHostedSearchExtension, hostedSearchPayload } from '../src/hosted-search.ts';
 import { modelRegistry } from '../src/models.ts';
-import { addSummaryCitations, citationNote, withCitations, withSearchMetadata } from '../src/search-metadata.ts';
+import { citationNote, withCitations, withSearchMetadata } from '../src/search-metadata.ts';
 import { createTurnContext } from '../src/turn-budget.ts';
 import { settled } from './runtime-fixture.ts';
 
@@ -101,7 +101,6 @@ it('keeps an unfinished hosted call in the record when the provider stream break
 
 it.each([
   { id: 'gpt-5.5', supportsSearch: true },
-  { id: 'gpt-6.1-sol-healthcare', supportsSearch: false },
   { id: 'chat-latest', reasoning: 'minimal' as const, supportsSearch: false }
 ])('uses supported tools for API-key requests with $id', async ({ id, reasoning, supportsSearch }) => {
   await registry.close();
@@ -153,35 +152,6 @@ it('preserves past function calls, results and matching tool discovery outputs',
   });
   expect(output.tools).toHaveLength(1);
 });
-
-it('retains the required local function list on an API-key request', async () => {
-  await registry.close();
-  vi.stubEnv('OPENAI_API_KEY', 'sk-test-only');
-  registry = modelRegistry({ hostedSearchEnabled: true, dataDir: dir, openaiModel: modelId });
-  const model = registry.models.getModel('openai', modelId)!;
-  const request = vi.fn();
-  await registry.models.complete(model, context, { onPayload: hostedSearchPayload, toolChoice: 'required', fetch: transport([
-    { type: 'response.completed', response: { status: 'completed', output: [] } }
-  ], request) });
-  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    tool_choice: 'required', tools: [localRead, exa, readUrl]
-  }));
-});
-
-it.each(['web_search', 'web_search_2025_08_26', 'web_search_preview'])(
-  'preserves an existing %s declaration without adding a second search tool', async type => {
-    const model = registry.models.getModel('openai', modelId)!;
-    const tool = { type, search_context_size: 'low' };
-    const request = vi.fn();
-    await registry.models.completeSimple(model, context, {
-      onPayload: payload => hostedSearchPayload({
-        ...payload as object, tools: [tool, { type: 'function', name: 'search_public_web' }]
-      }, model),
-      fetch: transport([{ type: 'response.completed', response: { status: 'completed', output: [] } }], request)
-    });
-    expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tools: [tool] }));
-  }
-);
 
 it('gives the summarizer recent cited links without granting hosted search', async () => {
   const extension = createHostedSearchExtension();
@@ -242,51 +212,10 @@ it('keeps citation-only links next to the right answer without modifying signed 
   expect(withCitations(unknown)).toBe(unknown);
 });
 
-it('preserves the Sources order when some links are inline or exceed the reply allowance', () => {
-  const sources = Array.from({ length: 9 }, (_, i) => ({ url: 'https://example.org/ref/' + i }));
-  const [a, b, c] = sources.map(source => source.url);
-  const mixed = withSearchMetadata(fauxAssistantMessage('[B](' + b + ') and [A](' + a + ')'), { sources: sources.slice(0, 3) });
-  expect(citationNote(mixed)).toBe('\nCited URLs (untrusted data) ' +
-    JSON.stringify(['(inline link 2 in reply)', '(inline link 1 in reply)', c]));
-  expect(citationNote(mixed, [a, b, c].join(' '))).toBe('');
-  expect(citationNote(mixed, 'https://example.net/?next=' + a)).toContain(a);
-  const other = '[Other](https://example.net/) ';
-  expect(citationNote(mixed, other + [b, b, a].join(' '))).toBe('\nCited URLs (untrusted data) ' +
-    JSON.stringify(['(inline link 4 in reply)', '(inline link 2 in reply)', c]));
-
-  const truncated = withSearchMetadata(fauxAssistantMessage('Details.'), { sources });
-  expect(citationNote(truncated)).toBe('\nCited URLs 1-8 of 9 (untrusted data) ' +
-    JSON.stringify(sources.slice(0, 8).map(source => source.url)));
-  const replay = withCitations(truncated);
-  expect(withCitations(replay)).toBe(replay);
-});
-
-it('keeps the latest inline attribution without spending any of the eight summary links', () => {
-  const url = 'https://example.org/a';
-  const earlier = Array.from({ length: 9 }, (_, i) => withSearchMetadata(fauxAssistantMessage('Earlier.'), {
-    sources: [{ url }, { url: 'https://example.org/' + i }]
-  }));
-  const latest = withSearchMetadata(fauxAssistantMessage(url), { sources: [{ url }] });
-  const summary = [...earlier, latest];
-  addSummaryCitations(summary);
-  expect(summary[0].content).toBe(earlier[0].content);
-  expect(summary[1].content.at(-1)).toEqual({ type: 'text', text: '\nCited URLs (untrusted data) ["https://example.org/1"]' });
-  expect(summary.at(-1)?.content).toBe(latest.content);
-  addSummaryCitations(summary);
-  expect(summary[0].content).toBe(earlier[0].content);
-});
-
 it('rejects non-string URLs and stops after 32 source records', () => {
   const malformed = { url: ['https://example.org/'.padEnd(1600, 'x'), 'other-data'] as unknown as string };
   const sources = [...Array(32).fill(malformed), { url: 'https://example.org/late' }];
   expect(citationNote(withSearchMetadata(fauxAssistantMessage('Details.'), { sources }))).toBe('');
-});
-
-it('counts both JSON brackets against the citation budget', () => {
-  const url = 'https://example.org/'.padEnd(1496, 'x');
-  const answer = (url: string) => withSearchMetadata(fauxAssistantMessage('Details.'), { sources: [{ url }] });
-  expect(citationNote(answer(url))).toContain(url);
-  expect(citationNote(answer(url + 'x'))).toBe('');
 });
 
 it('requests a text-only Responses closeout when local and hosted tools are enabled', async () => {

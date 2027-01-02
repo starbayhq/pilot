@@ -3,25 +3,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createRuntime, type ConversationSnapshot, type PilotRuntime } from '@starbayhq/pilot-core';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
+
+vi.mock('node:timers/promises', async original => (await import('./fixtures/quick-polls.ts')).quickPolls(await original()));
 
 const localTest = it.skipIf(!['linux', 'darwin'].includes(process.platform) || process.getuid?.() === 0);
 const { open: openWorkspace, until, settled, start, run } = workspaceTools();
 let dataDir: string, runtime: PilotRuntime;
 
-beforeEach(async () => { dataDir = await mkdtemp(join(tmpdir(), 'pilot-wake-')); });
+beforeEach(async () => {
+  dataDir = await mkdtemp(join(tmpdir(), 'pilot-wake-'));
+  // Pilot looks every two seconds whether a job has ended that a chat waits for.
+  const { setTimeout } = globalThis;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms?: number) => setTimeout(callback, ms === 2000 ? 10 : ms)) as typeof setTimeout);
+});
 afterEach(async () => {
+  vi.restoreAllMocks();
   try { await runtime?.close(); }
-  finally { await rm(dataDir, { recursive: true, force: true }); }
+  finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5 }); }
 });
 async function open() {
   runtime = await openWorkspace(dataDir);
   if (!runtime.workspaceSettings!.enabled.length) await runtime.setWorkspaceSettings({ revision: 0, enabled: ['local'], defaultLocation: 'local' });
 }
 /** A command that ends once the test says so. */
-const command = (then = 'true') => `while [ ! -e go ]; do sleep 0.05; done; ${then}`;
+const command = (then = 'true') => `while [ ! -e go ]; do sleep 0.01; done; ${then}`;
 const finish = () => writeFile(join(dataDir, 'projects/pilot-scratch/go'), '');
 const launch = async (chat: string, then?: string) =>
   JSON.parse(await run(chat, 'bash_background', { command: command(then), description: 'Build', wake: true })) as { id: string; wake: string };

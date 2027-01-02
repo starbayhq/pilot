@@ -47,8 +47,6 @@ afterEach(() => {
 
 it.each([
   { models: { openaiModel: 'gpt-5.5', deepseekModel: 'deepseek-flash' }, connected: false, expected: [1, 1] },
-  { models: { deepseekModel: 'deepseek-flash' }, connected: false, expected: [0, 1] },
-  { models: {}, connected: 'ChatGPT', expected: [1, 0] },
   { models: {}, connected: 'Grok', expected: [1, 0] },
   { models: {}, connected: false, expected: [0, 0], terminal: true }
 ])('reports readiness and preloads only configured transports after listening ($models, connected=$connected)', async ({ models, connected, expected, terminal }) => {

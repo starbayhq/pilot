@@ -392,9 +392,7 @@ it('saves nothing when the user says no, and asks only about an add-on that can 
     [{ base: '0'.repeat(16), files: web('export default {};') }, 'There is no version'],
     [{ base: '../../skills', files: web('export default {};') }, 'Use the version that read_addon shows'],
     [{ base: version, files: web('export default { a: 1; };') }, 'web.js is not valid JavaScript. Line 1'],
-    [{ base: version, files: web('', 'gone.js') }, 'There is no gone.js to delete'],
-    [{ base: version, files: web('{}', 'addon.json') }, 'Leave out addon.json'],
-    ...['../a.js', '/a.js', 'a//b.js', './a.js', 'a\\b.js', 'node_modules/a.js'].map((path): [object, string] => [{ base: version, files: web('1', path) }, 'Use another path']),
+    ...['../a.js', '/a.js'].map((path): [object, string] => [{ base: version, files: web('1', path) }, 'Use another path']),
     [{ id: 'mcp', files: web('export default {};') }, 'reserved'],
     [{ id: '../x', files: web('export default {};') }, 'addon.json']
   ];

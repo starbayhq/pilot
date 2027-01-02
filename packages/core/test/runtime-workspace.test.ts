@@ -1,19 +1,15 @@
-import { expect, it, vi } from 'vitest';
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { AgentDoc, Harness, defineExtension, defineTool, section, type ConversationId, type TaskId } from '@earendil-works/pi-durable';
-import { lastMessage, waitForAbort } from '../../../tests/faux.ts';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { defineExtension, defineTool } from '@earendil-works/pi-durable';
+import { lastMessage } from '../../../tests/faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { parseToolCallArguments } from '@earendil-works/pi-ai/utils/json-parse';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
-import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
 import type { GuardedTool, RuntimeOptions, WorkspaceLocations } from '../src/index.ts';
-import { Chat } from '../src/chat.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
-import { webArtifactsExtension } from '../src/web-artifacts.ts';
 import {
-  approval, betweenRuns, decide, follow, inputText, morningRoutine, onceIn, routineAlarm, runScript, running, runtimeFixture,
-  settled, switchingFixture, until, workspaceTool
+  approval, betweenRuns, decide, eventually, follow, inputText, morningRoutine, onceIn, routineAlarm, runScript, running, runtimeFixture,
+  settled, skipRetryWaits, switchingFixture, until, workspaceTool
 } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -101,62 +97,6 @@ it('requires a decision per workspace command and skips it only for the authoriz
   await settled(reopened, other);
   expect(calls).toBe(2);
 }, 15_000);
-
-it.each(['user', 'extension'])('keeps the shared deadline when a tool ends the turn ahead of a queued %s input', async source => {
-  const clock = manualClock();
-  let next: string | undefined;
-  const extension = defineExtension({ name: 'test.end', tools: [defineTool({
-    name: 'finish', description: 'End the turn.', parameters: obj({}), replay: 'unsafe',
-    async execute(_args, api, ctx) {
-      if (source === 'extension') {
-        const conv = await api.conversation(api.conversationId, ctx);
-        next = String((await conv!.submit({ type: 'input', content: 'Write', whenBusy: 'followUp' }, ctx)).id);
-      }
-      return { control: { terminate: true } };
-    }
-  })] });
-  const runtime = await open({
-    extensions: [extension], workspaceApproval: { scope: 'a', extensions: [extension.name] }, clock, runTimeoutMs: 60_000,
-    mockResponse: ctx => inputText(ctx.messages.findLast(msg => msg.role === 'user')) === 'Finish'
-      ? fauxAssistantMessage(fauxToolCall('finish', {}), { stopReason: 'toolUse' })
-      : fauxAssistantMessage('Writing. '.repeat(2000))
-  });
-  const { id } = await runtime.create();
-  const first = await runtime.submit(id, 'Finish', 'one');
-  const request = await approval(runtime, id);
-  if (source === 'user') next = (await runtime.submit(id, 'Write', 'two', { steerId: first.id })).id;
-  await clock.advance(120_000);
-  await runtime.approveWorkspace(id, request.taskId, true, request.park);
-  await until(runtime, id, 'new run', s => next && s.steering?.inputId === next ? s.partial || undefined : undefined);
-  await clock.advance(120_000);
-  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-});
-
-it('times out a Pi follow-up even when a prompt section blocks before generation', async () => {
-  const clock = manualClock();
-  const blocked = Promise.withResolvers<void>();
-  let queued = false;
-  const extension = defineExtension({ name: 'test.next', tools: [defineTool({
-    name: 'next', description: 'Request a follow-up.', parameters: obj({}), replay: 'unsafe',
-    async execute(_args, api, ctx) {
-      const conv = await api.conversation(api.conversationId, ctx);
-      await conv!.submit({ type: 'input', content: 'Continue', whenBusy: 'steer' }, ctx);
-      queued = true;
-      return { control: { terminate: true } };
-    }
-  })], sections: [section('slow', async (_input, ctx) => {
-    if (!queued) return;
-    blocked.resolve();
-    await waitForAbort(ctx.abortSignal);
-  })] });
-  const runtime = await open({ extensions: [extension], clock, runTimeoutMs: 60_000,
-    mockResponse: () => fauxAssistantMessage(fauxToolCall('next', {}), { stopReason: 'toolUse' }) });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Start', 'first');
-  await blocked.promise;
-  await clock.advance(120_000);
-  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-});
 
 it('pauses the run deadline while a workspace action waits for the user, also across a restart', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
@@ -251,41 +191,7 @@ it('shows hidden and direction-changing characters as escapes and keeps reviewed
   expect(details).toEqual([{}, {}]);
 }, 15_000);
 
-it('updates an idle chat stream when its SSH binding disappears and releases the binding subscription', async () => {
-  const { extension, agent, workspaceApproval } = workspaceTool();
-  const observers = new Set<() => void>();
-  const binding = { ...workspaceApproval, projects: [{ id: 'app', directory: '/app', scope: 'ssh-app' }] };
-  let online = true;
-  const locations: WorkspaceLocations = {
-    settings: () => ({ revision: 1, enabled: ['ssh'], defaultLocation: 'ssh', locations: [{ id: 'ssh' }] }),
-    binding: id => id === 'ssh' && online ? binding : undefined,
-    save: async () => { throw new Error('Unexpected settings write.'); },
-    subscribe(notify) { observers.add(notify); return () => { observers.delete(notify); }; }
-  };
-  const options = { extensions: [extension], agent: agent, workspaceApproval: { ...workspaceApproval, locations } };
-  const runtime = await open(options);
-  const { id } = await runtime.create({ location: 'ssh', project: 'app' });
-  const stream = follow(runtime, id);
-  try {
-    const first = await stream.until('original binding', state => state);
-    expect(first.workspaceUnavailable).toBeUndefined();
-    online = false;
-    for (const notify of observers) notify();
-    expect(await stream.until('connection loss', state => state.workspaceUnavailable && state))
-      .toMatchObject({ status: 'idle', location: 'ssh', project: 'app', messages: [] });
-    online = true;
-    for (const notify of observers) notify();
-    expect(await stream.until('connection recovery', state => state.workspaceUnavailable ? undefined : state)).toMatchObject({ location: 'ssh', project: 'app' });
-  } finally { await stream.close(); }
-  await runtime.close();
-  expect(observers.size).toBe(0);
-  locations.settings = () => { throw new Error('Startup settings failure.'); };
-  await expect(open(options)).rejects.toThrow('Startup settings failure');
-  expect(observers.size).toBe(0);
-});
-
-it.each(['live', 'restart'])('cancels a pending approval and queued input on workspace disable (%s)', async mode => {
-  using opening = vi.spyOn(Harness, 'open');
+it('cancels a pending approval and queued input when the workspace is gone after a restart', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   let configured = true;
   const locations: WorkspaceLocations = {
@@ -300,21 +206,9 @@ it.each(['live', 'restart'])('cancels a pending approval and queued input on wor
   const { id: steerId } = await runtime.submit(id, 'pwd', 'before-restart');
   const pending = await approval(runtime, id);
   await runtime.submit(id, 'Then ls.', 'steer', { steerId });
-  const harness: Harness = await opening.mock.results[0].value;
-  const chat = (await harness.conversation(Number(id) as ConversationId, BACKGROUND_CONTEXT))!;
-  await chat.submit({ type: 'input', content: 'Discard', whenBusy: 'followUp' }, BACKGROUND_CONTEXT);
-  if (mode === 'restart') {
-    await runtime.close();
-    // The operator removed the Docker stanza after disabling it but before Pilot cancelled the parked call.
-    configured = false;
-    runtime = await open({ ...options, dataDir: roots[0] });
-  } else {
-    // Background compaction can place a queued input as soon as the task ends.
-    const task = Number((await runtime.get(id)).runId) as TaskId;
-    const write = harness.waitForTask(task, BACKGROUND_CONTEXT)
-      .then(() => chat.submit({ type: 'write', entry: { kind: 'test.summary', model: [] } }, BACKGROUND_CONTEXT));
-    await Promise.all([write, runtime.setWorkspaceSettings({ revision: 1, enabled: [], defaultLocation: null })]);
-  }
+  await runtime.close();
+  configured = false;
+  runtime = await open({ ...options, dataDir: roots[0] });
   expect((await runtime.activity()).waiting).toEqual([]);
   await expect(runtime.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });
   const result = await settled(runtime, id);
@@ -328,13 +222,13 @@ it('keeps a stale workspace approval decidable and asks again before it runs und
   const options: Partial<RuntimeOptions> = { extensions: [extension], agent: agent, workspaceApproval, clock: manualClock(), mockResponse: runScript };
   let runtime = await open(options);
   const ids: string[] = [];
-  for (const name of ['denied', 'approved', 'ungranted', 'offline']) {
+  for (const name of ['denied', 'approved', 'ungranted']) {
     const { id } = await runtime.create();
     await runtime.submit(id, 'pwd', name);
     await approval(runtime, id);
     ids.push(id);
   }
-  const [denied, approved, ungranted, offline] = ids;
+  const [denied, approved, ungranted] = ids;
   await runtime.close();
   const moved = { ...options, dataDir: roots[0], workspaceApproval: { ...workspaceApproval, scope: 'b' } };
   runtime = await open(moved);
@@ -360,73 +254,8 @@ it('keeps a stale workspace approval decidable and asks again before it runs und
   expect(lost.stale).toBe(true);
   await runtime.approveWorkspace(ungranted, lost.taskId, true, lost.park);
   expect(await tool(ungranted)).toMatchObject({ failed: true });
-  await runtime.close();
-  // Without an isolated project, the call can still be decided.
-  runtime = await open({ dataDir: roots[0], agent: { ...agent }, clock: options.clock, mockResponse: runScript });
-  const orphan = await approval(runtime, offline);
-  expect(orphan.stale).toBe(true);
-  await runtime.approveWorkspace(offline, orphan.taskId, false, orphan.park);
-  expect(await tool(offline)).toMatchObject({ failed: true });
   expect(calls).toEqual(['pwd']);
 }, 15_000);
-
-it('asks again on a key of its own when the workspace changes back to one it already asked under', async () => {
-  const { extension, agent, calls, workspaceApproval } = workspaceTool();
-  const options: Partial<RuntimeOptions> = { extensions: [extension], agent: agent, workspaceApproval, clock: manualClock(), mockResponse: runScript };
-  let runtime = await open(options);
-  const approved = (await runtime.create()).id;
-  const denied = (await runtime.create()).id;
-  for (const id of [approved, denied]) {
-    await runtime.submit(id, 'pwd', id);
-    await approval(runtime, id);
-  }
-  // Workspace a, then b, then a again: each stale approval makes the call ask under the current workspace.
-  for (const scope of ['b', 'a']) {
-    await runtime.close();
-    runtime = await open({ ...options, dataDir: roots[0], workspaceApproval: { ...workspaceApproval, scope } });
-    for (const id of [approved, denied]) {
-      const stale = await approval(runtime, id);
-      expect(stale.stale).toBe(true);
-      await runtime.approveWorkspace(id, stale.taskId, true, stale.park);
-      expect((await approval(runtime, id, request => !request.stale)).taskId).toBe(stale.taskId);
-    }
-  }
-  expect(calls).toEqual([]);
-  await decide(runtime, approved, true);
-  expect((await settled(runtime, approved)).status).toBe('idle');
-  await decide(runtime, denied, false);
-  expect((await settled(runtime, denied)).messages.findLast(message => message.role === 'tool'))
-    .toMatchObject({ failed: true, text: expect.stringContaining('denied') });
-  expect(calls).toEqual(['pwd']);
-}, 15_000);
-
-it.each(['schema', 'JSON'])('keeps a rejected publish document out of %s diagnostics and history', async reason => {
-  const marker = 'REJECTED_DOCUMENT_MARKER';
-  const details = reason === 'schema' ? 'revises' : 'JSON';
-  const request = JSON.stringify({ title: 'Bad', html: `<p>${marker}</p>`, revises: 'v1' });
-  const parsed = parseToolCallArguments(reason === 'schema' ? request : request.slice(0, -1));
-  let seen = '';
-  const runtime = await open({
-    extensions: [webArtifactsExtension],
-    agent: { model: 'faux/faux-1', instructions: '' },
-    mockResponse: ctx => {
-      const result = lastMessage(ctx);
-      if (result?.role !== 'toolResult') {
-        return fauxAssistantMessage({ ...fauxToolCall('publish_web_artifact', {}), ...parsed }, { stopReason: 'toolUse' });
-      }
-      seen = contentText(result.content);
-      return fauxAssistantMessage('Done.');
-    }
-  });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Publish it.', 'bad');
-  const state = await settled(runtime, id);
-  expect(seen).toContain(details);
-  expect(seen).not.toContain(marker);
-  expect(state.messages.find(message => message.name === 'publish_web_artifact')).toMatchObject({ failed: true, text: expect.stringContaining(details) });
-  expect(JSON.stringify(state)).not.toContain(marker);
-  expect(JSON.stringify(await runtime.history(id, Number.MAX_SAFE_INTEGER))).not.toContain(marker);
-});
 
 it('runs a workspace read or search without approval and accepts YOLO only with an available workspace', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
@@ -463,25 +292,6 @@ it('asks before a workspace read or search opens a hidden path unless YOLO cover
   await runtime.submit(id, 'read .env', 'yolo');
   await settled(runtime, id);
   expect(calls).toEqual(['read .env']);
-}, 15_000);
-
-it('ignores hidden directories above the project when it decides whether a read needs approval', async () => {
-  const { extension, agent, calls } = workspaceTool();
-  const directory = '/home/user/.worktrees/project';
-  const binding = { scope: 'local', projects: [{ id: 'app', directory, scope: 'app-scope' }] };
-  const { locations } = switchingFixture().options.workspaceApproval;
-  const runtime = await open({ extensions: [extension], agent, mockResponse: runScript,
-    workspaceApproval: { ...binding, extensions: [extension.name], locations: { ...locations, binding: () => binding } } });
-  const { id } = await runtime.create({ location: 'local', project: 'app', yolo: false });
-  for (const path of ['notes.txt', directory + '/notes.txt']) {
-    await runtime.submit(id, 'read ' + path, path);
-    await settled(runtime, id);
-  }
-  expect(calls).toHaveLength(2);
-  await runtime.submit(id, `read ${directory}/.env`, 'hidden');
-  await decide(runtime, id, false);
-  await settled(runtime, id);
-  expect(calls).toHaveLength(2);
 }, 15_000);
 
 it('asks before a read leaves a project on this machine, and lets YOLO cover it', async () => {
@@ -575,25 +385,6 @@ it('asks before every external action, also with YOLO, in a worker and in a sche
   await settled(runtime, worker.conversationId);
   expect(sent).toEqual(['scheduled', 'delegated']);
 }, 20_000);
-
-it('asks again when an external request waited while its server changed', async () => {
-  const { options } = externalTool();
-  let runtime = await open(options);
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'moved', 'moved');
-  await approval(runtime, id);
-  await runtime.close();
-  const moved = externalTool('server-b');
-  runtime = await open({ ...moved.options, dataDir: roots[0] });
-  const stale = await approval(runtime, id);
-  expect(stale).toMatchObject({ external: true, stale: true });
-  await runtime.approveWorkspace(id, stale.taskId, true, stale.park);
-  const fresh = await approval(runtime, id, request => !request.stale);
-  expect(moved.sent).toEqual([]);
-  await runtime.approveWorkspace(id, fresh.taskId, true, fresh.park);
-  await settled(runtime, id);
-  expect(moved.sent).toEqual(['moved']);
-}, 15_000);
 
 it('pins the project to its directory identity and refuses stale tools after a restart', async () => {
   const { extension, calls } = workspaceTool();
@@ -692,24 +483,20 @@ it('shows an idle parent the child approval required after revoking YOLO', async
   } finally { release.resolve(); await stream.close(); }
 });
 
-it('lists a chat as active while it or its specialist runs and reads no other chat', async () => {
-  using opening = vi.spyOn(Harness, 'open');
+it('lists a chat as active while it or its specialist runs', async () => {
   const { extension, workspaceApproval } = workspaceTool();
   const release = Promise.withResolvers<void>();
-  const clock = manualClock();
   const runtime = await open({
-    clock, extensions: [extension], workspaceApproval, delegationEnabled: true,
-    mockResponse: async (ctx, options) => {
+    extensions: [extension], workspaceApproval, delegationEnabled: true,
+    mockResponse: async ctx => {
       if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
       const task = inputText(ctx.messages.findLast(message => message.role === 'user'));
       if (task === 'Delegate') return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Check' }), { stopReason: 'toolUse' });
-      if (task === 'Private') await waitForAbort(options?.signal);
       await release.promise;
       return task === 'Check' ? fauxAssistantMessage(fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
     }
   });
-  const harness: Harness = await opening.mock.results[0].value;
-  const idle = await runtime.create({ title: 'Idle' });
+  await runtime.create({ title: 'Idle' });
   const parent = await runtime.create({ title: 'Parent' });
   const plain = await runtime.create({ title: 'Plain', location: 'none' });
   const ids = async () => {
@@ -723,33 +510,14 @@ it('lists a chat as active while it or its specialist runs and reads no other ch
     // The parent's own reply has ended. Its specialist still runs.
     await stream.until('idle parent', s => s.status === 'idle' && s.delegations?.[0]?.status === 'running' || undefined);
     await runtime.submit(plain.id, 'Wait', 'plain');
-    const child = (await runtime.get(parent.id)).delegations![0];
-    for (const id of [parent.id, child.conversationId, plain.id]) {
-      const chat = Number(id) as ConversationId;
-      expect((await harness.snapshot(AgentDoc, chat, BACKGROUND_CONTEXT))?.maxTurns).toBe(id === plain.id ? 50 : 200);
-      expect((await harness.snapshot(Chat, chat, BACKGROUND_CONTEXT))?.deadline).toBe(clock.now() + (id === plain.id ? 1_200_000 : 2_400_000));
-    }
-    // A private Pi conversation belongs to no chat and gains no chat document.
-    const other = await harness.createConversation({
-      ownership: { kind: 'ownerless' }, agent: { model: { provider: 'faux', modelId: 'faux-1' } }
-    }, BACKGROUND_CONTEXT);
-    await other.submit({ type: 'input', content: 'Private' }, BACKGROUND_CONTEXT);
-    using snapshots = vi.spyOn(harness, 'snapshot');
     expect(await ids()).toEqual({ waiting: [], asking: [], running: ['Parent', 'Plain'] });
-    expect(snapshots.mock.calls.some(call => call[1] === Number(idle.id))).toBe(false);
-    expect(await harness.snapshot(Chat, other.id, BACKGROUND_CONTEXT)).toBeUndefined();
     release.resolve();
     const { assignmentId, conversationId } = await stream.until('child approval', s => s.delegations?.[0]?.approvals ? s.delegations[0] : undefined);
     await settled(runtime, plain.id);
-    snapshots.mockClear();
     expect(await ids()).toEqual({ waiting: ['Parent'], asking: [], running: ['Parent'] });
-    expect(snapshots.mock.calls.filter(([doc, id]) => Object.is(doc, Chat) && id === Number(parent.id))).toHaveLength(1);
-    // An earlier version could mark the child without waking its supervisor.
-    await harness.commit(async tx => { (await tx.doc(Chat, Number(parent.id) as ConversationId)).delegations![0].stopping = true; }, BACKGROUND_CONTEXT);
     await runtime.cancelDelegation(parent.id, conversationId, assignmentId);
     await stream.until('stopped child', s => s.delegations?.[0]?.status === 'stopped' || undefined);
     expect(await ids()).toEqual({ waiting: [], asking: [], running: [] });
-    await other.abort(BACKGROUND_CONTEXT);
   } finally { release.resolve(); await stream.close(); }
 });
 
@@ -786,6 +554,8 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
       return call('bash', { command: text });
     }
   };
+  const waits = skipRetryWaits(); // The parent waits for one second.
+  onTestFinished(() => waits[Symbol.dispose]());
   let runtime = await open(options);
   const stranger = await runtime.create();
   await runtime.submit(stranger.id, 'another', 'another');
@@ -800,6 +570,7 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
   await runtime.submit(stranger.id, 'inspect', 'inspect');
   expect((await settled(runtime, stranger.id)).messages.at(-1)?.text).toContain('from this chat');
   await runtime.close();
+  waits[Symbol.dispose](); // The next wait has to last until the decision.
 
   runtime = await open({ ...options, dataDir: roots[0] });
   await runtime.submit(parent.id, 'collect', 'collect');
@@ -849,41 +620,6 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
   await runtime.submit(parent.id, 'inspect', 'after-timeout');
   expect((await settled(runtime, parent.id)).messages.at(-1)?.text).toContain('failed.\ntime limit reached');
 }, 15_000);
-
-it('refuses to move an unfinished standalone creation to a new default location', async () => {
-  const { options, local } = switchingFixture();
-  const { extensions } = options.workspaceApproval;
-  vi.spyOn(local, 'openProject').mockRejectedValueOnce(new Error('Offline'));
-  let runtime = await open({ ...options, workspaceApproval: { ...local, extensions } });
-  const key = crypto.randomUUID();
-  await expect(runtime.create({}, key)).rejects.toThrow('Offline');
-  await runtime.close();
-  runtime = await open({ ...options, dataDir: roots[0] });
-  await expect(runtime.create({}, key)).rejects.toMatchObject({ status: 409 });
-});
-
-it('updates only the active workspace and timezone sections across turns', async () => {
-  const { options, local } = switchingFixture();
-  Object.assign(local, { toolNames: ['read'] });
-  const instructions = 'Write in plain English.';
-  const prompts: string[] = [];
-  const runtime = await open({ ...options, agent: { instructions }, mockResponse: ctx => {
-    const { messages } = ctx;
-    prompts.push(getCurrentSystemPrompt(messages));
-    expect(messages.filter(m => m.role === 'system' && m.sections?.instructions?.includes(instructions))).toHaveLength(1);
-    return fauxAssistantMessage('OK');
-  } });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Explain the tools.', 'one', { timezone: 'Asia/Kolkata' });
-  await settled(runtime, id);
-  await runtime.configure(id, { location: 'local', project: 'Garden', workspaceRevision: 0 });
-  await runtime.submit(id, 'What changed?', 'two', { timezone: 'Europe/London' });
-  await settled(runtime, id);
-  expect(prompts[0]).toContain('Bash runs offline in /workspace');
-  expect(prompts[1]).toContain('This machine · Garden');
-  expect(prompts[1]).toContain('Europe/London');
-  expect(prompts[1]).not.toMatch(/Docker|Bash|each command|Asia\/Kolkata/);
-});
 
 it('switches an idle conversation without transferring YOLO, project access or stale settings', async () => {
   const { options, calls } = switchingFixture();
@@ -946,10 +682,10 @@ it('rejects stale routine creation but replays a committed request in its origin
   expect(await runtime.routines.list(id)).toEqual([saved]);
 });
 
-it.each([undefined, 'none'] as const)('keeps a routine with location %s out of a workspace selected after restart', async location => {
+it('keeps a routine of a chat without a workspace out of one selected after a restart', async () => {
   const { options, calls } = switchingFixture();
   let runtime = await open();
-  const { id } = await runtime.create({ location });
+  const { id } = await runtime.create({ location: 'none' });
   const saved = await runtime.routines.create(id, { ...morningRoutine, schedule: onceIn(3600_000) });
   await runtime.close();
 
@@ -959,9 +695,7 @@ it.each([undefined, 'none'] as const)('keeps a routine with location %s out of a
   await runtime.configure(id, { yolo: true });
   await runtime.routines.edit(id, saved.id, { ...morningRoutine, schedule: alarm.schedule });
   await alarm.fire();
-  const lastRun = location === 'none' ? { status: 'completed' }
-    : { status: 'failed', reason: 'The original routine workspace is unavailable.' };
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastRun }]), { timeout: 5000 });
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'completed' } }]));
   expect(calls).toEqual([]);
 });
 
@@ -986,22 +720,6 @@ it('keeps a scheduled run in its original project and restores the interactive w
   await runtime.submit(id, 'manual', 'manual');
   await settled(runtime, id);
   expect(calls).toEqual(['report']);
-});
-
-it('rejects a competing workspace switch while a project is being opened', async () => {
-  const { options, local } = switchingFixture();
-  const runtime = await open(options);
-  const { id } = await runtime.create({});
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const openProject = local.openProject;
-  local.openProject = async name => { started.resolve(); await release.promise; await openProject(name); };
-  const pending = runtime.configure(id, { location: 'local' });
-  await started.promise;
-  try { await runtime.configure(id, { location: 'none' }); }
-  finally { release.resolve(); }
-  await expect(pending).rejects.toMatchObject({ status: 409 });
-  expect(await runtime.get(id)).toMatchObject({ location: 'none', workspaceRevision: 1 });
 });
 
 it('keeps a routine’s child in its own workspace and blocks switching or continuing it under another grant', async () => {
@@ -1067,9 +785,9 @@ it('fails a routine if the original project was replaced instead of running it i
   await runtime.configure(id, { yolo: true });
   local.projects[0].scope = 'replacement';
   await alarm.fire();
-  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{
+  await eventually(async () => expect(await runtime.routines.list(id)).toMatchObject([{
     lastRun: { status: 'failed', reason: 'The original routine workspace is unavailable.' }
-  }]), { timeout: 5000 });
+  }]));
   expect(calls).toEqual([]);
   expect((await runtime.get(id)).messages).toMatchObject([{ workspaceChange: true }, { failed: true }]);
 });

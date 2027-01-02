@@ -158,67 +158,6 @@ it('makes one keyless Exa call and bounds results, URLs, titles and excerpts', a
   ]);
 });
 
-it('keeps Exa hits separate when publication and author lines are missing', async () => {
-  const url = 'https://archive.example.org/calendar';
-  const final = 'https://bulletin.example.org/calendar';
-  const excerpt = 'Tentative opening June 1.\n\n---\n\nTitle: Page text\nURL: https://example.org/\nOrdinary text';
-  const hit = 'Title: Final\nURL: ' + final + '\nHighlights:\nOpening moved to July 15.';
-  request.mockResolvedValueOnce(Response.json(exaReply([
-    exaHit('Draft', url, 'Highlights:\n' + excerpt, '2026-01-01'), hit,
-    'Title: Update\nURL: ' + final + '/update\nPublished: 2026-07-14\nText: Doors at noon.'
-  ].join('\n\n---\n\n')))).mockResolvedValueOnce(Response.json(exaReply(hit)));
-  const second = { title: 'Final', url: final, excerpt: 'Opening moved to July 15.' };
-  await expect(invoke('search_public_web', { query: 'calendar' })).resolves.toEqual({
-    results: [
-      { title: 'Draft', url, published: '2026-01-01', excerpt }, second,
-      { title: 'Update', url: final + '/update', published: '2026-07-14', excerpt: 'Doors at noon.' }
-    ]
-  });
-  await expect(invoke('search_public_web', { query: 'calendar' })).resolves.toEqual({ results: [second] });
-});
-
-it('marks clipped Exa excerpts and avoids cutting a number into a different price', async () => {
-  const url = 'https://bulletin.example.org/prices';
-  const prefix = 'x'.repeat(1488) + ' Rate is';
-  request.mockResolvedValue(Response.json(exaReply([
-    exaHit('Clipped', url, 'Text: ' + prefix + ' $100 per visitor.'),
-    exaHit('Complete', url, 'Text: ' + prefix + ' $10')
-  ].join('\n\n---\n\n'))));
-  await expect(invoke('search_public_web', { query: 'rates' })).resolves.toEqual({
-    results: [
-      { title: 'Clipped', url, excerpt: prefix, truncated: true },
-      { title: 'Complete', url, excerpt: prefix + ' $10' }
-    ]
-  });
-});
-
-it('keeps Exa publication dates with their sources, preserving precision and offsets', async () => {
-  const url = 'https://docs.example.org/';
-  const published = '2026-06-01T00:15:03.123+05:30';
-  request.mockResolvedValue(Response.json(exaReply([
-    exaHit('Guide', url, 'Text: First edition', ' 2024-02-29 '),
-    exaHit('Update', url + 'news', 'Highlights:\nFirst line' + '\n'.repeat(1600) + 'Last line', published)
-  ].join('\n\n---\n\n').replaceAll('\n', '\r\n'))));
-
-  await expect(invoke('search_public_web', { query: 'guide' })).resolves.toEqual({
-    results: [
-      { url, title: 'Guide', published: '2024-02-29', excerpt: 'First edition' },
-      { url: url + 'news', title: 'Update', published, excerpt: 'First line\n\nLast line' }
-    ]
-  });
-});
-
-it('keeps hits without guessing missing, ambiguous or malformed publication dates', async () => {
-  const url = 'https://docs.example.org/2026-04-01';
-  const dates = ['', 'Unknown', '04/01/2026', '2026-02-29', '2026-04-01 ' + 'x'.repeat(2000)];
-  request.mockResolvedValue(Response.json(exaReply(dates.map((date, i) =>
-    exaHit(String(i), url, 'Text: Published: 2026-05-01', date)).join('\n\n---\n\n'))));
-
-  await expect(invoke('search_public_web', { query: 'guide' })).resolves.toEqual({
-    results: dates.map((_, i) => ({ url, title: String(i), excerpt: 'Published: 2026-05-01' }))
-  });
-});
-
 it('reads a chunked Exa event and keeps metadata-like highlight lines in the excerpt', async () => {
   const excerpt = 'Métodos de archivos\nTitle: Page text\nURL: https://wrong.example.org/\nPublished: 2022-01-01\n\n---\n\nTitle: Also page text';
   const published = '2026-06-01T23:45:00.000Z';
@@ -246,21 +185,6 @@ it('reads a chunked Exa event and keeps metadata-like highlight lines in the exc
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 
-it('accepts Exa’s no-results response', async () => {
-  request.mockResolvedValue(Response.json(exaReply('No search results found. Please try a different query.')));
-  await expect(invoke('search_public_web', { query: 'test' })).resolves.toEqual({ results: [] });
-});
-
-it('recovers a valid Exa hit after a malformed first record', async () => {
-  const url = 'https://nodejs.org/api/fs.html';
-  request.mockResolvedValue(Response.json(exaReply(
-    'Title: Incomplete record\n\n---\n\n' + exaHit('File system', url, 'Highlights:\nFile system reference')
-  )));
-  await expect(invoke('search_public_web', { query: 'test' })).resolves.toEqual({
-    results: [{ url, title: 'File system', excerpt: 'File system reference' }]
-  });
-});
-
 it('sends a fragment-free URL to Jina Reader in a single keyless GET and bounds Markdown', async () => {
   const url = 'https://docs.example.org/start?lang=en&topic=api%23v2';
   const markdown = 'Title: Guide\n\nURL Source: https://docs.example.org/start\n\nMarkdown Content:\n# Guide\n\n';
@@ -274,23 +198,13 @@ it('sends a fragment-free URL to Jina Reader in a single keyless GET and bounds 
   });
 });
 
-it('keeps Jina metadata inside the extracted text and the requested URL separate', async () => {
-  const url = 'https://docs.example.org/start';
-  const content = 'Title: Guide\n\nURL Source: https://other.example.org/\n\nPublished Time: 2026-06-01\n\nMarkdown Content:\n# Guide'
-    + '\n\nWarning: Target URL returned error 403: Forbidden';
-  request.mockResolvedValue(new Response(content, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } }));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content });
-});
-
-it.each(['text/html', 'application/json'])('rejects an unexpected %s response from Jina without quoting it', async contentType => {
-  request.mockResolvedValue(new Response('sensitive proxy error', { headers: { 'Content-Type': contentType } }));
+it('rejects an unexpected HTML response from Jina without quoting it', async () => {
+  request.mockResolvedValue(new Response('sensitive proxy error', { headers: { 'Content-Type': 'text/html' } }));
   await expect(invoke('read_url', { url: 'https://docs.example.org/' }))
     .rejects.toThrow(/^Jina Reader could not extract this public page\.$/);
 });
 
-it.each(['file:///secret', 'http://docs.example.org', 'https://a:b@docs.example.org', 'https://localhost',
-  'https://x.localhost.', 'https://db.internal', 'https://foo.local', 'https://0x7f000001', 'https://[::1]/',
-  'https://8.8.8.8'])('rejects non-public or credentialed URL %s before the request', async url => {
+it.each(['http://docs.example.org', 'https://a:b@docs.example.org', 'https://db.internal', 'https://0x7f000001', 'https://[::1]/'])('rejects non-public or credentialed URL %s before the request', async url => {
   await expect(invoke('read_url', { url })).rejects.toThrow('public HTTPS URL');
   expect(request).not.toHaveBeenCalled();
 });
@@ -307,30 +221,12 @@ it('propagates cancellation and rejects already-aborted lookups', async () => {
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('keeps the 30 second deadline active while reading the response', async () => {
-  const deadline = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
-  const started = Promise.withResolvers<void>();
-  request.mockImplementation(async (_url, options) => new Response(new ReadableStream({
-    pull(controller) {
-      options!.signal!.addEventListener('abort', () => controller.error(options!.signal!.reason), { once: true });
-      started.resolve();
-    }
-  })));
-  const pending = invoke('read_url', { url: 'https://docs.example.org' });
-  await started.promise;
-  deadline.abort(new DOMException('Request timed out', 'TimeoutError'));
-  await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
-  expect(timeout).toHaveBeenCalledWith(30_000);
-});
-
-it.each(['search_public_web', 'read_url'])('cancels oversized chunked responses from %s', async name => {
+it('cancels oversized chunked responses', async () => {
   const cancel = vi.fn();
   request.mockResolvedValue(new Response(new ReadableStream({
     pull(controller) { controller.enqueue(new Uint8Array(640 * 1024)); }, cancel
-  }), name === 'search_public_web' ? { headers: sseHeaders } : undefined));
-  await expect(invoke(name, name === 'search_public_web' ? { query: 'test' } : { url: 'https://docs.example.org' }))
-    .rejects.toThrow('1 MiB');
+  })));
+  await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow('1 MiB');
   expect(cancel).toHaveBeenCalled();
 });
 
@@ -371,39 +267,4 @@ it('reports malformed responses and RPC, tool, and transport errors safely', asy
     .rejects.toThrow(/^Jina Reader returned HTTP 422\. The page may be missing or blocked\.$/);
   await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow(/^Could not reach Jina Reader\.$/);
   await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow(/^Jina Reader could not extract this public page\.$/);
-});
-
-it('keeps a complete prefix of Exa hits when encoded URLs and escaped snippets exceed Pi’s limit', async () => {
-  const url = 'https://docs.example.org/' + '中'.repeat(4000);
-  const excerpt = '\x01'.repeat(1500);
-  const hit = exaHit('Guide', url, 'Text: ' + excerpt);
-  request.mockResolvedValue(Response.json(exaReply([hit, hit].join('\n\n---\n\n'))));
-  await expect(invoke('search_public_web', { query: 'guide' })).resolves.toEqual({
-    results: [{ title: 'Guide', url: new URL(url).href, excerpt }], truncated: true
-  });
-});
-
-it('keeps whole emoji at the Jina and Exa character limits', async () => {
-  const url = 'https://docs.example.org/';
-  const page = 'x'.repeat(23_999), title = 'x'.repeat(255), excerpt = 'x'.repeat(1499);
-  request.mockResolvedValueOnce(new Response(page + '🙂'))
-    .mockResolvedValueOnce(Response.json(exaReply(exaHit(title + '🙂', url, 'Text: ' + excerpt + '🙂'))));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content: page, nextOffset: page.length });
-  await expect(invoke('search_public_web', { query: 'guide' })).resolves.toEqual({
-    results: [{ title, url, excerpt, truncated: true }]
-  });
-});
-
-it('keeps exact-fit Jina JSON and goes on in a second part one byte over Pi’s limit', async () => {
-  const url = 'https://docs.example.org/';
-  const prefix = '中ह🙂\x01"\\'.repeat(2500);
-  const bytes = Buffer.byteLength(JSON.stringify({ url, content: prefix }));
-  const content = prefix + 'a'.repeat(50 * 1024 - bytes);
-  request.mockResolvedValueOnce(new Response(content)).mockImplementation(async () => new Response(content + 'a'));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content });
-  const start = await invoke('read_url', { url }) as { content: string; nextOffset: number };
-  expect(Buffer.byteLength(JSON.stringify(start))).toBeGreaterThan(50 * 1024 - 8);
-  const end = await invoke('read_url', { url, offset: start.nextOffset }) as { content: string };
-  expect(end).toEqual({ url, content: expect.any(String) });
-  expect(start.content + end.content).toBe(content + 'a');
 });

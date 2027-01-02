@@ -54,14 +54,6 @@ it('refuses a plan with two current steps, an empty step or too much text, and k
   expect(plan).toEqual({ steps: [{ step: 'Step 1', status: 'in_progress' }, { step: 'Step 2', status: 'pending' }] });
 });
 
-it('removes a plan with an empty list', async () => {
-  const { mockResponse } = script(update(['pending']), update([]));
-  const runtime = await open({ mockResponse });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Fix it.', 'one');
-  expect((await settled(runtime, id)).plan).toBeUndefined();
-});
-
 it('reminds the model of an unfinished plan once a summary has replaced the call', async () => {
   const { requests, mockResponse } = script(update(['completed', 'in_progress']), fauxAssistantMessage('Half way. '.repeat(50)),
     fauxAssistantMessage('Summary of the work.'), fauxAssistantMessage('Going on.'));

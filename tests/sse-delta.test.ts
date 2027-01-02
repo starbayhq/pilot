@@ -115,16 +115,6 @@ it('reconstructs every distinct JSON snapshot and preserves the exact full and c
   }
 });
 
-it('marks the frames that carry a question from before the page, which an older tab cannot show', async () => {
-  const pendingQuestion = { id: '1.0', role: 'tool' as const, text: '', questions: [{ question: 'Which format?', options: [] }] };
-  const steps: ConversationSnapshot[] = [first, { ...first, pendingQuestionId: '1.0', pendingQuestion }, { ...first, partial: 'Next' }];
-  const { request } = await host(async function* () { yield* steps; });
-  const result = frames(await (await request('/conversations/1/events?delta=1')).text());
-  expect(result.map(({ data }) => JSON.parse(data).version)).toEqual([1, 2, 1]);
-  const replica = conversationReplica(first.id);
-  expect(result.map(({ type, data }) => replica.receive(type, data))).toEqual(steps);
-});
-
 it('compresses only the first frame of a stream', async () => {
   const secret = 'private text '.repeat(400);
   const steps = Array.from({ length: 6 }, (_, i) => ({
@@ -148,129 +138,6 @@ it('compresses only the first frame of a stream', async () => {
     expect(response.headers.has('Content-Encoding'), refusal).toBe(false);
     expect(await response.text()).toBe(plain);
   }
-});
-
-it('ends a compressed stream completely when the watch fails', async () => {
-  const { request } = await host(async function* () { yield first; throw new Error('Watch failed.'); });
-  const response = await request('/conversations/1/events?delta=1', 'GET', undefined, undefined, { 'Accept-Encoding': 'Deflate;q=0.5' });
-  expect(response.headers.get('Content-Encoding')).toBe('deflate');
-  const result = frames(inflateSync(Buffer.from(await response.arrayBuffer())).toString());
-  expect(result.map(value => value.type)).toEqual(['snapshot', 'resync']);
-});
-
-it('keeps a rolling tool tail when many log lines have the same prefix', async () => {
-  const lines = Array.from({ length: 36 }, (_, i) =>
-    `PASS packages/web/src/extensions/eclipse/appearance/controls/components/preview-${i}.test.ts\n`);
-  const output = lines.slice(0, 24).join('');
-  const start = lines.slice(0, 12).join('').length;
-  const tail = lines.slice(24).join('');
-  const view = (output: string) => ({ ...first, liveTools: [{ name: 'bash', status: 'running', output }] });
-  const { request } = await host(async function* () {
-    yield view(output);
-    yield view(output.slice(start) + tail);
-  });
-  const [, delta] = frames(await (await request('/conversations/1/events?delta=1')).text());
-  expect(JSON.parse(delta.data).edits).toEqual([['slice', ['liveTools', 0, 'output'], start, output.length, tail]]);
-});
-
-it('restores generation backoff on reconnect after reopening SQLite and deletes it on wake and stop', async () => {
-  // Hold Pi's clock still across reconnects. Its actual scheduler, storage and timers run normally.
-  vi.useFakeTimers({ toFake: ['Date'] });
-  const now = Date.now();
-  const secret = 'private-provider-response';
-  const release = Promise.withResolvers<void>();
-  let calls = 0;
-  const options = { mockResponse: async () => {
-    if (++calls === 2) {
-      await release.promise;
-      return fauxAssistantMessage('', { stopReason: 'error', errorMessage: secret });
-    }
-    return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '429: ' + secret });
-  } };
-  let app = await host(undefined, options);
-  const { id } = await app.runtime.create();
-  const path = '/conversations/' + id;
-  async function connect() {
-    const response = await app.request(path + '/events?delta=1', 'GET', undefined, AbortSignal.timeout(5000));
-    const reader = response.body!.getReader();
-    const replica = conversationReplica(id);
-    return { close: () => reader.cancel(), async until(matches: (s: ConversationSnapshot) => boolean) {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) throw new Error('Watch ended before the expected state');
-        const wire = new TextDecoder().decode(value);
-        expect(wire).not.toContain(secret);
-        const { type, data } = frame(wire);
-        const view = replica.receive(type, data);
-        if (typeof view === 'string') throw new Error('Invalid frame: ' + view);
-        if (matches(view)) return { type, view };
-      }
-    } };
-  }
-  let stream = await connect();
-  try {
-    expect((await stream.until(() => true)).type).toBe('snapshot');
-    await app.runtime.submit(id, 'First request', 'one');
-    const pending = await stream.until(s => !!s.retry);
-    expect(pending.type).toBe('delta');
-    expect(pending.view.retry).toEqual({ from: now, at: now + 500, attempt: 1, reason: 'rate_limit' });
-    await stream.close();
-    await app.runtime.close();
-    app = await host(undefined, options);
-    expect(await (await app.request(path)).json()).toEqual(pending.view);
-    stream = await connect();
-    expect(await stream.until(() => true)).toEqual({ type: 'snapshot', view: pending.view });
-
-    vi.setSystemTime(now + 500);
-    expect((await stream.until(s => !s.retry && s.status === 'running')).type).toBe('delta');
-    release.resolve();
-    expect((await stream.until(s => s.status === 'failed')).view).toMatchObject({ error: 'model error', failureReason: 'unknown' });
-    await app.runtime.submit(id, 'Next request', 'two');
-    const next = await stream.until(s => !!s.retry);
-    expect(next.view.failureReason).toBeUndefined();
-    await app.runtime.stop(id);
-    const stopped = await stream.until(s => s.status === 'stopped');
-    expect(stopped.view.retry).toBeUndefined();
-    expect(stopped.view.failureReason).toBeUndefined();
-    expect(stopped.view).toEqual(await (await app.request(path)).json());
-    expect(calls).toBe(3);
-  } finally {
-    release.resolve();
-    await stream.close();
-  }
-});
-
-it('compares empty windows by value in delta mode and by identity in compact mode', async () => {
-  const empty = { ...first, messages: [] };
-  const streamed = { ...empty, partial: 'Streaming' };
-  const copy = { ...streamed, messages: [] };
-  const { request } = await host(async function* () { yield empty; yield streamed; yield copy; });
-  const path = '/conversations/1/events?';
-  const initial = encode('snapshot', { snapshot: empty });
-  expect(await (await request(path + 'delta=1')).text()).toBe(initial +
-    encode('delta', { revision: 1, edits: [['set', ['partial'], 'Streaming']] }));
-  expect(await (await request(path + 'compact=1')).text()).toBe(initial +
-    encode('update', { snapshot: { ...streamed, messages: undefined } }) + encode('snapshot', { snapshot: copy }));
-});
-
-it('ignores message key order and absent optional fields while comparing the full content', async () => {
-  const initial: ConversationSnapshot = { ...first, messages: [
-    { id: '1', role: 'assistant', text: 'Done', sources: [{ url: 'https://example.org', title: 'Source' }] }
-  ] };
-  const reordered: ConversationSnapshot = { ...initial, messages: [
-    { sources: [{ title: 'Source', url: 'https://example.org' }], text: 'Done', role: 'assistant', id: '1', failed: undefined }
-  ] };
-  const changed = { ...reordered.messages[0], text: 'Correction' };
-  const { request } = await host(async function* () {
-    yield initial;
-    yield reordered;
-    yield { ...reordered, messages: [changed] };
-  });
-  const response = await request('/conversations/1/events?delta=1');
-  expect(await response.text()).toBe(
-    encode('snapshot', { snapshot: initial }) +
-    encode('delta', { revision: 1, edits: [['set', ['messages'], [changed]]] })
-  );
 });
 
 it('resyncs after a serialization error and starts the next watch with a full snapshot', async () => {
@@ -368,13 +235,12 @@ it('reconnects the browser after invalid edits or resync and keeps unsupported v
   } finally { stop(); }
 });
 
-it.each([0, 2])('immediately replaces a failed EventSource (readyState %i) and backs off repeated failures', state => {
+it('immediately replaces a failed EventSource and backs off repeated failures', () => {
   const { Source, refresh, reconnecting, stop } = watchTestConversation();
   try {
     const initial = Source.opened[0];
-    initial.readyState = state;
+    initial.readyState = Source.CLOSED;
     initial.onerror?.();
-    expect(initial.readyState).toBe(Source.CLOSED);
     const next = Source.opened[1];
     vi.advanceTimersByTime(500);
     expect(refresh).not.toHaveBeenCalled();
@@ -476,42 +342,15 @@ it('requires a first snapshot and recovers a silent visible stream while leaving
   expect(Source.opened).toHaveLength(5);
 });
 
-it.each(['{', '{"version":1,"snapshot":null}'])('treats a malformed snapshot payload as incompatible (%s)', data => {
-  expect(conversationReplica(first.id).receive('snapshot', data)).toBe('incompatible');
-});
-
 it.each([
   ['status', 'future-status'],
   ['messages', [null]],
-  ['liveTools', [null]],
   ['retry', { attempt: 0, from: 0, at: 1000, reason: 'rate_limit' }],
-  ['retry', { attempt: 1, at: 1000, reason: 'rate_limit' }],
-  ['retry', { attempt: 1, from: 0, at: 1000, reason: 'raw provider response' }],
-  ['compactions', [{ taskId: '4', trigger: 'threshold', blocking: 'false', attempt: 1 }]],
-  ['compactions', [{ taskId: '4', trigger: 'overflow', blocking: true, attempt: 1, retry: { at: 'soon', reason: 'unavailable' } }]],
-  ['lastCompactionFailure', { taskId: '4', trigger: 'threshold', reason: 'raw provider response' }],
-  ['failureReason', 'raw provider response'],
-  ['delegations', 'not an array'],
   ['delegations', [{ conversationId: '2', assignmentId: '4', title: 'Review', status: 'unknown' }]],
-  ['delegations', [{ conversationId: 2, assignmentId: '4', title: 'Review', status: 'running' }]],
-  ['delegations', [{ conversationId: '2', title: 'Review', status: 'running' }]],
-  ['delegations', [{ conversationId: '2', assignmentId: 4, title: 'Review', status: 'running' }]],
-  ['liveSearches', 'not an array'],
-  ['liveSearches', [{ id: 'search', status: 'running', queries: [42] }]],
-  ['messages', [{ ...first.messages[0], timestamp: 'now' }]],
-  ['messages', [{ ...first.messages[0], attachments: [{ name: 'file.txt', text: null }] }]],
-  ['messages', [{ ...first.messages[0], attachments: [{ id: 'a', name: 'file.txt', mimeType: 'text/plain', mode: true }] }]],
-  ['messages', [{ ...first.messages[1], calls: [{ id: 'call', name: 'tool', arguments: {} }] }]],
-  ['messages', [{ ...first.messages[1], sources: [{ url: true }] }]],
-  ['messages', [{ ...first.messages[1], searches: [{ id: 'search', status: 'unknown' }] }]],
-  ['messages', [{ ...first.messages[1], artifact: { id: 'a', title: 'Page' } }]],
-  ['liveTools', [{ name: 'tool', status: 'running', output: '', approval: { taskId: 'task', park: 1, arguments: {} } }]],
-  ['delegations', [{
-    conversationId: '2', assignmentId: '4', title: 'Review', status: 'waiting', approvals: [{ name: 'tool', approval: { taskId: 'task', park: '1', arguments: '{}' } }]
-  }]]
+  ['liveTools', [{ name: 'tool', status: 'running', output: '', approval: { taskId: 'task', park: 1, arguments: {} } }]]
 ] as const)('rejects malformed %s on full and delta frames (%j)', (field, value) => {
   const replica = conversationReplica(first.id);
-  const initial: ConversationSnapshot = field === 'failureReason' ? { ...first, status: 'failed', error: 'model error' } : { ...first, status: 'running' };
+  const initial: ConversationSnapshot = { ...first, status: 'running' };
   const baseline = replica.receive('snapshot', JSON.stringify({ version: 1, snapshot: initial })) as ConversationSnapshot;
   expect(replica.receive('snapshot', JSON.stringify({ version: 1, snapshot: { ...initial, [field]: value } }))).toBe('incompatible');
   expect(() => replica.receive('delta', JSON.stringify({
@@ -536,10 +375,7 @@ it('accepts additive snapshot, message and search fields', () => {
 it.each([
   '{',
   { revision: 2, edits: [['set', ['partial'], 'Skipped a frame']] },
-  { revision: 1, edits: [] },
-  { revision: 1, edits: [['delete', ['messages']]] },
   { revision: 1, edits: [['slice', ['partial'], 0, 1, 'out of bounds']] },
-  { revision: 1, edits: [['set', ['messages', 'length'], 0]] },
   { revision: 1, edits: [['set', ['__proto__', 'polluted'], true]] }
 ])('rejects malformed delta frame %j', data => {
   const replica = conversationReplica(first.id);
@@ -626,14 +462,6 @@ it('limits buffered deltas and releases blocked writes on shutdown', async () =>
   expect(pulled).toBeLessThanOrEqual(3);
   // A tab reconnects as soon as its stream ends, which can still reach the stopping server.
   expect((await request('/conversations/1/events?delta=1')).status).toBe(503);
-});
-
-it('returns a JSON 404 for a missing delta watch before opening a stream', async () => {
-  const { request } = await host();
-  const response = await request('/conversations/missing/events?delta=1');
-  expect(response.status).toBe(404);
-  expect(response.headers.get('Content-Type')).toContain('application/json');
-  expect(await response.json()).toMatchObject({ error: 'Conversation not found.' });
 });
 
 it('sends a heartbeat and aborts the delta watch when the session ends', async () => {

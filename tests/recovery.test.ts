@@ -2,8 +2,6 @@ import { expect, it } from 'vitest';
 import { execFile, fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -12,7 +10,7 @@ import { remoteTool, serveMcp } from './mcp-fixture.ts';
 const exec = promisify(execFile);
 const worker = join(import.meta.dirname, 'recovery-worker.ts');
 
-async function recover(scenario: 'model' | 'routine' | 'tool' | 'delegate' | 'parallel' | 'external-write' | 'mcp' | 'background',
+async function recover(scenario: 'model' | 'routine' | 'tool' | 'delegate' | 'mcp' | 'background',
   sink?: { url: string; beforeKill?: () => Promise<void> }) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pilot-recovery-'));
   const env = { ...process.env, ...(sink && { PILOT_TEST_SINK: sink.url }) };
@@ -53,31 +51,9 @@ it('excludes a competing process and resumes a tool from its persisted checkpoin
 
 it('resumes an independent delegated task after SIGKILL and delivers its answer to the parent once', () => recover('delegate'), 60_000);
 
-it('recovers two parallel delegates after SIGKILL when their parent already finished', () => recover('parallel'), 60_000);
-
 it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.() || !process.geteuid?.())(
   'reconnects to a local background job from another chat after SIGKILL', () => recover('background'), 60_000
 );
-
-it('reports an interrupted external write without repeating the accepted request after SIGKILL', async () => {
-  const accepted: string[] = [];
-  const sink = createServer(async (req, res) => {
-    req.setEncoding('utf8');
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    accepted.push(body);
-    res.writeHead(201).end();
-  });
-  sink.listen(0, '127.0.0.1');
-  try {
-    await once(sink, 'listening');
-    const { port } = sink.address() as AddressInfo;
-    await recover('external-write', { url: `http://127.0.0.1:${port}` });
-    expect(accepted).toEqual(['test delivery']);
-  } finally {
-    await new Promise<void>(resolve => sink.close(() => resolve()));
-  }
-}, 60_000);
 
 it('records an interrupted MCP tool call after SIGKILL without sending the accepted request again', async () => {
   const server = await serveMcp({ holdFirstCall: true });

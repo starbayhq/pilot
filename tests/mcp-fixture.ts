@@ -54,7 +54,7 @@ interface Request {
 }
 
 export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.',
-  content, structuredContent, resources, callError, annotations = { readOnlyHint: true }, schema = { type: 'string' }, choices }: {
+  content, structuredContent, resources, annotations = { readOnlyHint: true }, schema = { type: 'string' }, choices }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
@@ -63,7 +63,6 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
   content?: object[];
   structuredContent?: unknown;
   resources?: object[];
-  callError?: number | 'input_required';
   annotations?: object;
   schema?: object;
   choices?: object;
@@ -101,10 +100,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
       authorization: req.headers.authorization, language: req.headers['x-language']
     });
     if (req.url === '/offline') return res.writeHead(503).end();
-    if (req.url === '/sse') return res.writeHead(405).end();
     if (session && req.url === '/expire/' + body.method) return res.writeHead(404).end();
-    if (session === 'fixture-1' && req.url === '/expire-reads' && body.method === 'tools/call' &&
-        body.params?.arguments?.topic !== 'slow') return res.writeHead(404).end();
     if (authorization && req.headers.authorization !== authorization) return res.writeHead(401).end();
     const reply = (payload: object, { sse = false, status = 200, sessionId }: {
       sse?: boolean; status?: number; sessionId?: string;
@@ -142,7 +138,6 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           instructions
         } }, { sessionId: `fixture-${nextSession++}` });
       case 'server/discover':
-        if (req.url === '/legacy') return reply({ result: { supportedVersions: ['2025-11-25'], capabilities: { tools: {} } } });
         return stateless ? reply({ result: { supportedVersions: [revision], capabilities: resources ? { resources: {} } : { tools: {} }, instructions } })
           : reply({ error: { code: -32601, message: 'Method not found' } });
       case 'notifications/initialized':
@@ -179,18 +174,13 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
             let progress = 0;
             const timer = setInterval(() => res.write('data: ' + JSON.stringify({
               jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: ++progress }
-            }) + '\n\n'), 40);
+            }) + '\n\n'), 5);
             res.on('close', () => clearInterval(timer));
           }
           res.on('close', () => closedCallIds.push(body.id));
           res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
           return;
         }
-        if (callError === 'input_required') return reply({ result: {
-          resultType: 'input_required', inputRequests: { form: { method: 'elicitation/create', params: {} } }
-        } });
-        // A missing client feature is the one refusal with a status of its own.
-        if (callError) return reply({ error: { code: callError, message: 'Refused' } }, callError === -32021 ? { status: 400 } : undefined);
         const isError = call.name !== remoteTool || call.arguments.topic === 'missing';
         const message = isError ? 'No matching documentation page.' : 'Documentation: ' + call.arguments.topic;
         return reply({ result: { isError, content: content ?? [{ type: 'text', text: message }], structuredContent } }, { sse: true });

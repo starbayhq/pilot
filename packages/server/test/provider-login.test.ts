@@ -9,6 +9,8 @@ import { createApp } from '../src/app.ts';
 import { testIssuer } from '../../core/test/chatgpt-issuer.ts';
 import { providerLogin } from '../src/provider-login.ts';
 
+vi.mock('node:timers/promises', async original => (await import('./fixtures/quick-polls.ts')).quickPolls(await original()));
+
 const origin = 'https://pilot.example';
 const api = origin + '/api/v1';
 const provider = '/providers/openai';
@@ -22,10 +24,11 @@ const authCode = 'fixture-once-code';
 const issuer = 'https://auth.openai.com';
 const revoke = issuer + '/api/accounts/oauth/revoke';
 
+const idp = await testIssuer();
+
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), 'pilot-login-'));
   const shutdown = new AbortController();
-  const idp = await testIssuer();
   const tokens = { idToken: '' };
   const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);

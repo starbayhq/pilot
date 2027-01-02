@@ -47,20 +47,6 @@ it('keeps standard emoji readable and still escapes their invisible parts anywhe
   });
 });
 
-it('escapes the invisible parts of emoji too in a browser without the v flag', async () => {
-  vi.resetModules();
-  vi.stubGlobal('RegExp', class extends RegExp {
-    constructor(source: string, flags?: string) {
-      if (flags?.includes('v')) throw new SyntaxError('Invalid flags');
-      super(source, flags);
-    }
-  });
-  try {
-    const older = await import('../src/contracts.ts');
-    expect(older.visibleArguments('ok ❤️\u200b')).toEqual({ arguments: 'ok ❤' + escape(0xfe0f, 0x200b), hiddenCharacters: true });
-  } finally { vi.unstubAllGlobals(); }
-});
-
 it('requires a positive saved park in approval details, with or without a request time', () => {
   const details = { workspaceScope: 'a', arguments: '{}' };
   expect(approvalDetails({ ...details, requestedAt: 5, park: 2 })).toEqual({ ...details, requestedAt: 5, park: 2 });

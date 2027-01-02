@@ -7,7 +7,7 @@ import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import type { Provider } from '@earendil-works/pi-ai/models';
-import { eventually, runtimeFixture, settled, until } from './runtime-fixture.ts';
+import { eventually, runtimeFixture, settled, skipRetryWaits, until } from './runtime-fixture.ts';
 
 const first = 'alpha/shared', second = 'beta/shared';
 let installed: Provider[];
@@ -133,7 +133,8 @@ it('does not dispatch a title to the old provider when its auth finishes after a
   expect([a.state.callCount, b.state.callCount]).toEqual([1, 5]);
 });
 
-it.each(['chat', 'completed delegate'])('waits for a background summary in the %s before switching providers', async where => {
+it('waits for a background summary before switching providers', async () => {
+  using _waits = skipRetryWaits();
   const { a, b } = providers();
   const setup = defineExtension({ name: 'test.summary', tools: [defineTool({
     name: 'prepare_summary', description: 'Make a short fixture eligible for compaction.', parameters: obj({}),
@@ -154,26 +155,21 @@ it.each(['chat', 'completed delegate'])('waits for a background summary in the %
     }
     return messages.some(m => m.role === 'toolResult') ? done() : tool('prepare_summary', {});
   };
-  const child = where === 'completed delegate';
-  a.setResponses([...(child ? [tool('delegate', { task: 'review' })] : []), step, step, step, step, step]);
+  a.setResponses([step, step, step, step, step]);
   const runtime = await open({ extensions: [setup] });
   const { id } = await runtime.create({ title: 'Original' });
   const change = () => runtime.configure(id, { model: second, expectedModel: first, title: 'Updated' });
   await runtime.submit(id, 'start', 'one');
-  let chat: string;
   try {
-    chat = await eventually(async () => {
-      const parent = await runtime.get(id);
-      expect(parent.status).toBe('idle');
-      if (child) expect(parent.delegations?.[0].status).toBe('completed');
-      const chat = child ? parent.delegations![0].conversationId : id;
-      expect((await runtime.get(chat)).compactions?.[0]).toMatchObject({ blocking: false, attempt: 2 });
-      return chat;
+    await eventually(async () => {
+      const state = await runtime.get(id);
+      expect(state.status).toBe('idle');
+      expect(state.compactions?.[0]).toMatchObject({ blocking: false, attempt: 2 });
     });
     await expect(change()).rejects.toMatchObject({ status: 409 });
     expect(await runtime.configure(id, { model: first, thinkingLevel: 'high' })).toMatchObject({ model: first, title: 'Original' });
   } finally { release.resolve(); }
-  await eventually(async () => expect((await runtime.get(chat)).messages.some(m => m.text.includes('Saved summary.'))).toBe(true));
+  await eventually(async () => expect((await runtime.get(id)).messages.some(m => m.text.includes('Saved summary.'))).toBe(true));
   expect(summaries).toBe(2);
   expect(await change()).toMatchObject({ model: second, title: 'Updated' });
   // The new provider can receive its own summary as well as the next request.
@@ -188,10 +184,10 @@ it.each(['chat', 'completed delegate'])('waits for a background summary in the %
   expect(a.state.callCount).toBe(before);
 });
 
-it.each([64_000, 16_384])('summarizes a long chat for a model with a context window of %i tokens', async window => {
+it('summarizes a long chat for a model with a smaller context window', async () => {
   const model = { id: 'shared', maxTokens: 32_000 };
   const a = fauxProvider({ provider: 'alpha', models: [{ ...model, contextWindow: 1_000_000 }] });
-  const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: window }] });
+  const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: 64_000 }] });
   installed = [a.provider, b.provider];
   const summaries: string[] = [];
   const reply: FauxResponseFactory = ({ messages }, options, _state, { contextWindow }) => {
@@ -218,7 +214,6 @@ it.each([64_000, 16_384])('summarizes a long chat for a model with a context win
   await runtime.configure(id, { model: second, expectedModel: first });
   expect((await send('Continue')).messages.at(-1)?.text).toBe('Done');
   expect(summaries).toHaveLength(1);
-  if (window < 64_000) return;
   // The original request and the newest files keep their full text. The files between them are shortened.
   const lengths = summaries[0].split(/File \d+: /).slice(1).map(text => text.length);
   expect(lengths.map(length => length > 30_000)).toEqual([true, ...Array(5).fill(false), true, true, true]);

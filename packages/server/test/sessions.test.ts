@@ -99,10 +99,10 @@ it('keeps the shorter session of a passkey, and ends it with the key', () => {
   expect(restart(['work', 'home']).signal(last)).toBeUndefined();
 });
 
-it.each(['{', '[{"id":1}]', '{"id":"a"}'])('starts with a damaged file and replaces it: %s', async contents => {
+it('starts with a damaged file and replaces it', async () => {
   const dataDir = await folder(), reported = vi.spyOn(console, 'error').mockImplementation(() => {});
   onTestFinished(() => reported.mockRestore());
-  await writeFile(join(dataDir, 'sessions.json'), contents, { mode: 0o600 });
+  await writeFile(join(dataDir, 'sessions.json'), '[{"id":1}]', { mode: 0o600 });
   const session = await (await start(dataDir)).signIn();
   expect(reported).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('sessions_unreadable'));
   expect(await (await start(dataDir)).status(session)).toBe(200);

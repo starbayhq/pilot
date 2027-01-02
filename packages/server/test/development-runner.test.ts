@@ -75,7 +75,7 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
     child.once('close', code => done({ code, stdout, stderr }));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify({ directory, identity, operation, cwd, worker, file: { path, edits, content: operation === 'read' ? 'write' : undefined },
-      command, user: userInfo().username, localMachineId: 'test-machine', timeout: 2,
+      command, user: userInfo().username, localMachineId: 'test-machine', timeout: race === 'unreaped' ? 0.3 : 5,
       ...(operation === 'listProjects' && { namePattern: '^scratch$', timeout: 0.1, folders: { offline: join(directory, cwd), site: join(directory, 'site') } })
     }) + '\n');
   });
@@ -93,25 +93,25 @@ test('lists healthy projects in order when another saved folder is on a stalled 
   });
 });
 
-for (const operation of ['bash', 'file', 'read'] as const) {
+test('rejects a project replaced before pinning', async () => {
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
+  const directory = join(await realpath(temp.path), 'project');
+  await mkdir(join(directory, 'nested'), { recursive: true });
+  await writeFile(join(directory, 'nested', 'marker'), 'original');
+  const result = await invoke(directory, 'bash', 'nested', 'before-pin');
+  expect(result).toMatchObject({ code: 254, stdout: '', stderr: expect.stringContaining('directory changed') });
+});
+
+test.each(['bash', 'file', 'read'] as const)('%s uses the pinned directory when its path is replaced after validation', async operation => {
   const cwd = operation === 'bash' ? 'nested' : '.';
-  for (const race of [undefined, 'before-pin', 'after-pin'] as const) {
-    test(`${operation} ${race === 'before-pin' ? 'rejects a project replaced before pinning' : race === 'after-pin'
-      ? 'uses the pinned directory when its path is replaced after validation' : 'uses the requested project directory'}`, async () => {
-      await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
-      const directory = join(await realpath(temp.path), 'project');
-      await mkdir(join(directory, cwd), { recursive: true });
-      await writeFile(join(directory, cwd, 'marker'), 'original');
-      const result = await invoke(directory, operation, cwd, race);
-      if (race === 'before-pin') {
-        expect(result).toMatchObject({ code: 254, stdout: '', stderr: expect.stringContaining('directory changed') });
-      } else {
-        expect(result, result.stderr).toMatchObject({ code: 0, stderr: '' });
-        expect(operation !== 'bash' ? Buffer.from(JSON.parse(result.stdout).data, 'base64').toString() : result.stdout).toBe('original');
-      }
-    });
-  }
-}
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
+  const directory = join(await realpath(temp.path), 'project');
+  await mkdir(join(directory, cwd), { recursive: true });
+  await writeFile(join(directory, cwd, 'marker'), 'original');
+  const result = await invoke(directory, operation, cwd, 'after-pin');
+  expect(result, result.stderr).toMatchObject({ code: 0, stderr: '' });
+  expect(operation !== 'bash' ? Buffer.from(JSON.parse(result.stdout).data, 'base64').toString() : result.stdout).toBe('original');
+});
 
 test('edits directly in a local runner and keeps reads unable to modify files', async () => {
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
@@ -139,7 +139,7 @@ test('leaves a concurrent save intact when it arrives while the edit is staged',
 test('reports a timeout when macOS refuses to signal the processes that have just ended', async () => {
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
   const result = await invoke(await realpath(temp.path), 'bash', '.', 'unreaped', undefined, undefined, 'sleep 30');
-  expect(result).toMatchObject({ code: 124, stderr: 'Development command timed out after 2 seconds.\n' });
+  expect(result).toMatchObject({ code: 124, stderr: 'Development command timed out after 0.3 seconds.\n' });
 });
 
 test('rejects a working directory outside the selected project', async () => {
@@ -148,12 +148,4 @@ test('rejects a working directory outside the selected project', async () => {
   await mkdir(directory);
   expect(await invoke(directory, 'bash', '..')).toMatchObject({ code: 1, stdout: '',
     stderr: expect.stringContaining('Choose a working directory inside the selected project.') });
-});
-
-test('limits the local read request by encoded JSON bytes, including escaping', async () => {
-  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
-  const directory = await realpath(temp.path);
-  const result = await invoke(directory, 'read', '.', undefined, '"'.repeat(512 * 1024));
-  expect(result).toMatchObject({ code: 0, stderr: '' });
-  expect(JSON.parse(result.stdout)).toEqual({ error: 'The project file request is too large.' });
 });

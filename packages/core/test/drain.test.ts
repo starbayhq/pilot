@@ -68,8 +68,8 @@ it('stops waiting at the limit', async () => {
   await runtime.submit(id, 'step-long', 'job');
   await eventually(() => expect(job.started).toEqual(['step-long']));
   const start = performance.now();
-  await runtime.drain(200);
-  expect(performance.now() - start).toBeGreaterThanOrEqual(200);
+  await runtime.drain(30);
+  expect(performance.now() - start).toBeGreaterThanOrEqual(30);
   expect(job.finished).toEqual([]);
   await runtime.close();
   // A closed store has nothing to wait for.

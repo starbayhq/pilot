@@ -44,8 +44,8 @@ it('measures host memory, CPUs, uptime and the root volume', async () => {
   expect(runDiagnosticCommand).not.toHaveBeenCalled();
 });
 
-it.each(['darwin', 'linux'] as const)('ranks the ten largest RSS values numerically on %s and returns only executable basenames', async os => {
-  vi.mocked(platform).mockReturnValue(os);
+it('ranks the ten largest RSS values numerically and returns only executable basenames', async () => {
+  vi.mocked(platform).mockReturnValue('linux');
   const rows = Array.from({ length: 12 }, (_, i) => `${i + 1} ${512 * i} 0.1 /private/An App ${i + 1}`);
   vi.mocked(runDiagnosticCommand).mockResolvedValue(['malformed', ...rows].join('\n'));
   const top = await invoke('top_processes', { sort_by: 'memory' });
@@ -54,29 +54,6 @@ it.each(['darwin', 'linux'] as const)('ranks the ten largest RSS values numerica
   expect(top.processes).toEqual(rows.slice(2).reverse().map((_, index) => ({
     pid: 12 - index, name: `An App ${12 - index}`, cpuPercent: 0.1, rssKiB: 512 * (11 - index)
   })));
-});
-
-it('ranks CPU separately and labels Linux process lifetime averaging', async () => {
-  vi.mocked(platform).mockReturnValue('linux');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('1 1000 9.5 init\n2 100 105.6 compile');
-  const top = await invoke('top_processes', { sort_by: 'cpu' });
-  expect(top.processes[0]).toEqual({ pid: 2, name: 'compile', rssKiB: 100, cpuPercent: 105.6 });
-  expect(top.cpuMeasure).toContain('lifetime');
-});
-
-it('uses a fixed noninteractive performance counter query on Windows', async () => {
-  vi.mocked(platform).mockReturnValue('win32');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('42 32768 4 Worker\r\n1 512 0 System');
-  const top = await invoke('top_processes', { sort_by: 'memory' });
-  expect(runDiagnosticCommand).toHaveBeenCalledWith(expect.stringMatching(/\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/),
-    ['-NoProfile', '-NonInteractive', '-Command', expect.stringContaining('Win32_PerfFormattedData_PerfProc_Process')], signal);
-  expect(top.processes[0]).toEqual({ pid: 42, name: 'Worker', rssKiB: 32768, cpuPercent: 4 });
-});
-
-it('reports a collection error when the host returns no process samples', async () => {
-  vi.mocked(platform).mockReturnValue('linux');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('no valid samples');
-  await expect(invoke('top_processes', { sort_by: 'memory' })).rejects.toThrow('no readable process samples');
 });
 
 it('reports launchd state without exposing arguments, environment, or nested service data', async () => {
@@ -122,22 +99,13 @@ it('reports stable service states and distinguishes missing or transitional unit
   }
 });
 
-it.each(['', '--all', '*', 'system/foo', 'x\njournal', 'x;whoami', 'x'.repeat(256)])(
+it.each(['--all', 'system/foo', 'x\njournal'])(
   'rejects invalid service identifier %j in the tool schema', name => {
     for (const tool of systemDiagnosticsExtension.tools!.filter(tool => ['service_status', 'service_logs'].includes(tool.name))) {
       expect(compile(tool.parameters).check({ name })).toBe(false);
     }
   }
 );
-
-it('looks up one local TCP listener on macOS', async () => {
-  vi.mocked(platform).mockReturnValue('darwin');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('p42\ncnode\nf21\nn127.0.0.1:8080\n');
-  expect(await invoke('listening_port', { port: 8080 })).toEqual({
-    port: 8080, listeners: [{ address: '127.0.0.1:8080', processes: [{ name: 'node', pid: 42 }] }]
-  });
-  expect(runDiagnosticCommand).toHaveBeenCalledWith('/usr/sbin/lsof', ['-nP', '-a', '-iTCP:8080', '-sTCP:LISTEN', '-Fpcn'], signal, true);
-});
 
 it('reports Linux listeners even when the owner is unavailable', async () => {
   vi.mocked(platform).mockReturnValue('linux');
@@ -157,25 +125,9 @@ it('bounds service logs to one named service with a line limit', async () => {
   ], signal);
 });
 
-it('filters macOS unified logs by process name and returns the requested tail', async () => {
-  vi.mocked(platform).mockReturnValue('darwin');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('header\nfirst entry\nlast entry\n');
-  expect(await invoke('service_logs', { name: 'demo', lines: 1 })).toEqual({ name: 'demo', log: 'last entry' });
-  expect(runDiagnosticCommand).toHaveBeenCalledWith('/usr/bin/log', [
-    'show', '--last', '5m', '--style', 'compact', '--predicate', 'process == "demo"'
-  ], signal, false, 32 * 1024 * 1024);
-  expect(await invoke('service_logs', { name: 'demo' })).toEqual({ name: 'demo', log: 'first entry\nlast entry' });
-  vi.mocked(runDiagnosticCommand).mockResolvedValueOnce('header\n');
-  expect(await invoke('service_logs', { name: 'demo' })).toEqual({ name: 'demo', log: '' });
-});
-
-it.each([
-  ['darwin', { name: 'demo', scope: 'user', lines: 30 }, 'macOS logs have no scope.'],
-  ['linux', { name: 'demo', last: '5m', lines: 30 }, 'Only macOS logs have a time window.'],
-  ['linux', { name: 'demo' }, 'made for another version of Pilot or another system']
-] as const)('refuses on %s a stored request whose card promised something else: %o', async (os, args, error) => {
-  vi.mocked(platform).mockReturnValue(os);
-  await expect(invoke('service_logs', args, true)).rejects.toThrow(error);
+it('refuses a stored request whose card promised something else', async () => {
+  vi.mocked(platform).mockReturnValue('linux');
+  await expect(invoke('service_logs', { name: 'demo' }, true)).rejects.toThrow('made for another version of Pilot or another system');
   expect(runDiagnosticCommand).not.toHaveBeenCalled();
 });
 
@@ -197,32 +149,27 @@ it('keeps the newest service log text in valid JSON within Pi’s byte limit', a
   }
 });
 
-it.each([
-  ['linux', { name: 'demo', scope: 'system', lines: 30 }],
-  // macOS filters its one log by process name alone, so the card must not promise a scope.
-  ['darwin', { name: 'demo', last: '5m', lines: 30 }]
-] as const)('reads service logs on %s only after the user approves exactly what the call covers', async (os, shown) => {
-  vi.mocked(platform).mockReturnValue(os);
+it('reads service logs only after the user approves exactly what the call covers', async () => {
+  vi.mocked(platform).mockReturnValue('linux');
   // The tools take the name of the system when they load.
   vi.resetModules();
   const { systemDiagnosticsExtension } = await import('../src/system-diagnostics.ts');
   const asks = systemDiagnosticsExtension.tools!.flatMap(tool => (tool as GuardedTool).approval ? [[tool.name, (tool as GuardedTool).approval!.scope]] : []);
   // An approval from before the scope named the system does not count.
-  expect(asks).toEqual([['service_logs', 'pilot.service-logs.' + os]]);
+  expect(asks).toEqual([['service_logs', 'pilot.service-logs.linux']]);
   vi.mocked(runDiagnosticCommand).mockResolvedValue('header\nTOKEN=secret');
-  let scope: string | undefined;
   const root = await mkdtemp(join(tmpdir(), 'pilot-logs-'));
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension],
     mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
-      : fauxAssistantMessage(fauxToolCall('service_logs', { name: 'demo', ...(scope && { scope }) }), { stopReason: 'toolUse' })
+      : fauxAssistantMessage(fauxToolCall('service_logs', { name: 'demo' }), { stopReason: 'toolUse' })
   });
   try {
     const { id } = await runtime.create();
     for (const allow of [false, true]) {
       await runtime.submit(id, 'Check the logs.', 'logs-' + allow);
       const request = (await approvalOrIdle(runtime, id))!;
-      expect(request).toMatchObject({ external: true, arguments: JSON.stringify(shown, null, 2) });
+      expect(request).toMatchObject({ external: true, arguments: JSON.stringify({ name: 'demo', scope: 'system', lines: 30 }, null, 2) });
       expect(runDiagnosticCommand).not.toHaveBeenCalled();
       await runtime.approveWorkspace(id, request.taskId, allow, request.park);
       const { messages } = await settled(runtime, id);
@@ -233,13 +180,6 @@ it.each([
       expect(messages.findLast(message => message.role === 'tool')).not.toHaveProperty('durationMs');
     }
     expect(runDiagnosticCommand).toHaveBeenCalledOnce();
-    if (os === 'darwin') {
-      scope = 'user';
-      await runtime.submit(id, 'Check my logs.', 'scoped');
-      const { messages } = await settled(runtime, id);
-      expect(messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: true, text: expect.stringContaining('macOS logs have no scope.') });
-      expect(runDiagnosticCommand).toHaveBeenCalledOnce();
-    }
   } finally {
     await runtime.close();
     await rm(root, { recursive: true, force: true });

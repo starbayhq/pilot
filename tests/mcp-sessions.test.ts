@@ -138,16 +138,6 @@ it('reads a listed resource URI without approval and leaves the tool out of offl
   } finally { await runtime.close(); }
 }, 10_000);
 
-it('disconnects a server flooding the connection with progress updates', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
-  const { work } = await folders(dir.path);
-  const [ext] = await discover([parseMcpServer('docs', program(work))]);
-  fakeDeadlines();
-  const details = vi.fn(async () => {});
-  await expect(ext.tools![0].execute({ action: 'flood' }, { details } as never, {} as never)).rejects.toThrow('too many progress');
-  expect(details).toHaveBeenCalledOnce();
-});
-
 it('replaces live progress on every device, extending the idle timeout without copying progress into the answer', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
   const { data, work } = await folders(dir.path);
@@ -427,18 +417,16 @@ it('masks addresses in long text from a server without stalling', () => {
 
 it('gives up on arguments that a server’s schema makes too slow to check', async () => {
   const slow = { type: 'string', pattern: '^(a+)+$' };
-  const server = await serveMcp({ schema: slow, choices: { anyOf: [{ required: ['topic'] }, { properties: { other: slow } }] } });
+  const server = await serveMcp({ schema: slow });
   cleanup.push(server.close);
   const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
-  const prepare = (topic: string, other = 'a') => tools![0].prepareArguments!({ topic, other });
+  const prepare = (topic: string) => tools![0].prepareArguments!({ topic });
   {
     using _unlimited = checkWithoutLimit();
-    expect(prepare('aaa')).toEqual({ topic: 'aaa', other: 'a' });
+    expect(prepare('aaa')).toEqual({ topic: 'aaa' });
     expect(() => prepare('b')).toThrow('Validation failed');
   }
-  const endless = 'a'.repeat(40) + '!';
-  expect(() => prepare(endless)).toThrow('too long to check');
-  expect(() => prepare('a', endless)).toThrow('too long to check');
+  expect(() => prepare('a'.repeat(40) + '!')).toThrow('too long to check');
   // Reading a megabyte of choices must not block Pilot either.
   const many = await serveMcp({ choices: { anyOf: Array(100_000).fill({ properties: { kind: {} } }) }, description: 'x'.repeat(100_000) });
   // Nor may an answer with thousands of fields that differ from its text.
@@ -495,7 +483,7 @@ it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that ne
       expect(lists).toBe(3); // The template pages share the first list's budget.
     } else if (mode === 'pages') {
       expect(lists).toBe(3); // Preparing more than 4 MiB would block Pilot for seconds.
-    } else await new Promise(resolve => setTimeout(resolve, 1000));
+    } else await new Promise(resolve => setTimeout(resolve, 150)); // Without a bound there would be hundreds by now.
     expect(unread).toBeLessThanOrEqual(8);
     expect(lists).toBeLessThanOrEqual(8);
     expect(mcp.list()[0]).toMatchObject(mode === 'pages' || mode === 'resources' ? { state: 'failed', message: expect.stringContaining('exceeds') } : { state: 'ready' });

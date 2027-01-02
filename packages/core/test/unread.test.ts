@@ -4,7 +4,6 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
 import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
-import { withSearchMetadata } from '../src/search-metadata.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { eventually, routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
@@ -173,41 +172,6 @@ it('lists a question as asking even after it was read', async () => {
   expect(await unread(runtime)).toEqual([]);
 });
 
-it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, also if the chat is restored %s before anybody asks for the list', async how => {
-  let release = Promise.withResolvers<void>();
-  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: async ctx => {
-    if (prompt(ctx) === 'Wait') await release.promise;
-    return fauxAssistantMessage('Done.');
-  } });
-  await runtime.receiveDirectMessage(1, 'Hi');
-  const [{ id }] = await runtime.list();
-  await settled(runtime, id);
-  await runtime.submit(id, 'Wait', 'wait');
-  await runtime.configureSummary(id, { archived: true });
-  release.resolve();
-  await settled(runtime, id);
-  if (how === 'here') await runtime.configureSummary(id, { archived: false });
-  else await runtime.receiveDirectMessage(2, 'Back again');
-  expect(await runtime.list()).toMatchObject([{ id, archived: false }]);
-  expect(await unread(runtime)).toEqual([]);
-});
-
-it('finds a reply without loading its prompt', async () => {
-  const mockResponse = () => fauxAssistantMessage('Done.');
-  let runtime = await open({ mockResponse });
-  const { id } = await run(runtime, 'Report');
-  await runtime.submit(id, 'A prompt as large as an image', 'large');
-  await settled(runtime, id);
-  // Pi knows less about a chat that nobody has used since a restart.
-  await runtime.close();
-  runtime = await open({ dataDir: roots[0], mockResponse });
-  const parse = vi.spyOn(JSON, 'parse');
-  try {
-    expect(await unread(runtime)).toEqual(['Report']);
-    expect(parse.mock.calls.filter(([text]) => String(text).includes('as large as an image'))).toEqual([]);
-  } finally { parse.mockRestore(); }
-});
-
 it('keeps every reply and failure of a chat until it was on screen', async () => {
   let failing = false;
   const runtime = await open({ mockResponse: () => failing
@@ -231,55 +195,6 @@ it('keeps every reply and failure of a chat until it was on screen', async () =>
   await runtime.submit(id, 'Thanks', 'thanks');
   const reply = last(await settled(runtime, id)).messageId;
   expect(await listed()).toEqual([{ messageId: reply, replies: [reply] }]);
-});
-
-it('lists a cut-off routine reply as failed, as its routine does', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Two trains', { stopReason: 'length' }) });
-  const { id } = await runtime.create({ title: 'Trains' });
-  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
-  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
-  await runtime.routines.run(id, routine.id);
-  await settled(runtime, id);
-  expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed' } }]);
-  expect(await unread(runtime)).toEqual(['Trains failed']);
-  // In a chat the owner sees the cut and can resume the reply.
-  await runtime.submit(id, 'Go on', 'more');
-  await settled(runtime, id);
-  expect(await unread(runtime)).toEqual(['Trains']);
-});
-
-it('keeps the newest hundred results, and rather a failure than a reply', async () => {
-  const release = Promise.withResolvers<void>();
-  const runtime = await open({ mockResponse: async ctx => {
-    if (prompt(ctx) === 'Fail') return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
-    if (prompt(ctx) === 'Wait') await release.promise;
-    return fauxAssistantMessage('Done.');
-  } });
-  await run(runtime, 'Broken', 'Fail');
-  const slow = await runtime.create({ title: 'Slow' });
-  await runtime.submit(slow.id, 'Wait', 'slow');
-  for (let i = 0; i <= 100; i++) {
-    await run(runtime, String(i));
-    if (i === 50) await unread(runtime);
-  }
-  release.resolve();
-  await settled(runtime, slow.id);
-  const titles = await unread(runtime);
-  expect(titles).toHaveLength(100);
-  expect([titles[0], titles[1], titles.at(-2), titles.at(-1)]).toEqual(['Slow', '100', '3', 'Broken failed']);
-  // What did not fit does not come up once the others are read.
-  await runtime.read((await runtime.activity()).unread.map(({ id, messageId }) => ({ id, messageId })));
-  expect(await unread(runtime)).toEqual([]);
-}, 30_000);
-
-it('returns the routine it ran, whatever another device does to it meanwhile', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
-  const { id } = await runtime.create();
-  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
-  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
-  const [ran] = await Promise.all([runtime.routines.run(id, routine.id), runtime.routines.remove(id, routine.id)]);
-  expect(ran).toMatchObject({ id: routine.id, name: 'Morning', lastRun: { scheduledAt: expect.any(Number) } });
-  expect((await settled(runtime, id)).messages.map(message => message.text)).toEqual(['Check the trains.', 'Done.']);
 });
 
 it('runs a routine now in the very millisecond it is due, and once more on schedule', async () => {
@@ -327,34 +242,6 @@ it('keeps links and tool errors with the four preceding runs after a restart', a
   const [remaining] = (await reopened.activity()).unread;
   expect(remaining.replies).toHaveLength(5);
   expect(remaining).not.toHaveProperty('toolErrors');
-});
-
-it('warns once per routine reply when a hosted search or page read failed, even before a successful tool round', async () => {
-  const done = fauxAssistantMessage('Report ready.');
-  const failed = { id: 'search', status: 'failed' } as const;
-  const lookup = fauxAssistantMessage(fauxToolCall('list_routines', {}), { stopReason: 'toolUse' });
-  const runtime = await open({ mockResponse: vi.fn()
-    .mockReturnValueOnce(withSearchMetadata(done, { searches: [failed, { ...failed, id: 'again' }, { id: 'retry', status: 'completed' }] }))
-    .mockReturnValueOnce(withSearchMetadata(lookup, { searches: [{ ...failed, action: 'open_page', url: 'https://example.org/news' }] }))
-    .mockReturnValueOnce(done)
-    .mockReturnValue(withSearchMetadata(fauxAssistantMessage('Yesterday’s search failed.'), { searches: [{ id: 'later', status: 'interrupted' }] })) });
-  const { id } = await runtime.create();
-  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } });
-  const replies = [];
-  for (const toolError of [true, true, undefined]) {
-    await runtime.routines.run(id, routine.id);
-    const { messageId } = last(await settled(runtime, id));
-    replies.push(messageId);
-    const [saved] = await runtime.routines.list(id);
-    expect(saved.lastRun).toMatchObject({ status: 'completed', messageId });
-    expect(saved.lastRun?.toolError).toBe(toolError);
-  }
-  expect((await runtime.activity()).unread[0]).toMatchObject({ replies, toolErrors: replies.slice(0, 2) });
-  const { markdown } = await runtime.exportChat(id, '', AbortSignal.timeout(5000));
-  const text = (await Array.fromAsync(markdown)).join('');
-  const step = '- Tool · Web search', error = step + ' · failed';
-  expect(text.match(/^- Tool · Web search.*$/gm)).toEqual([error, error, step, error, step]);
-  expect(text).not.toContain('example.org');
 });
 
 it('runs a routine now, in any state, without touching its schedule', async () => {

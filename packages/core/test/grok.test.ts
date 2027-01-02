@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
@@ -37,7 +38,16 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   const first = await open();
   expect(first.models.map(model => model.id)).toEqual(['faux/faux-1']);
   const notify = vi.fn();
-  const signIn = () => first.grok.login({ notify, async prompt() { throw new Error('Unexpected prompt'); } });
+  const signIn = async () => {
+    // Pi asks for the token one second after it has shown the code.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const login = first.grok.login({ notify, async prompt() { throw new Error('Unexpected prompt'); } });
+      const ended = login.then(() => true, () => true);
+      while (!await Promise.race([ended, nextTurn(false)])) await vi.advanceTimersByTimeAsync(1000);
+      await login;
+    } finally { vi.useRealTimers(); }
+  };
   vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Test: never-forward');
   await expect(signIn()).rejects.toThrow('OPENAI_CUSTOM_HEADERS');
   expect(post).not.toHaveBeenCalled();

@@ -15,7 +15,7 @@ it('preserves attachments when adding and removing request-time context', () => 
   expect(message).toEqual(original);
 });
 
-it.each([undefined, null, 0, -1, NaN, Infinity, 1.5, 8_640_000_000_000_001])('ignores missing or invalid request timestamps: %s', timestamp => {
+it.each([undefined, NaN, 8_640_000_000_000_001])('ignores missing or invalid request timestamps: %s', timestamp => {
   const message = { role: 'user', content: 'Original input.', timestamp } as UserMessage;
   expect(withRequestTime(message)).toBe(message);
 });

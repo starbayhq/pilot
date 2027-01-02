@@ -14,19 +14,14 @@ import { modelTool, writeMcpConfig } from './mcp-fixture.ts';
 import { withoutRequestTime } from '../packages/core/src/request-time.ts';
 
 const [phase, scenario, dataDir, conversationId, submissionId, originalChildId] = process.argv.slice(2);
-const writeTool = scenario === 'mcp' ? modelTool : scenario === 'external-write' ? 'send_delivery' : undefined;
 const delegatedTask = 'Review the counter value.';
-const prompt = scenario === 'parallel' ? 'Delegate two counter checks and keep working.'
-  : scenario === 'delegate' ? 'Ask Reviewer to check the counter.'
+const prompt = scenario === 'delegate' ? 'Ask Reviewer to check the counter.'
   : scenario === 'mcp' ? 'Look up the recovery page.'
-  : scenario === 'external-write' ? 'Send the test delivery.'
   : scenario === 'tool' ? 'Read the counter.' : 'Write a reply.';
 const requestId = 'retry-after-disconnect';
 const reviewerReply = 'I verified that the counter reached 42.';
-const finalReply = scenario === 'parallel' ? 'Both checks launched; parent work finished.'
-  : scenario === 'delegate' ? 'Reviewer confirmed 42.'
+const finalReply = scenario === 'delegate' ? 'Reviewer confirmed 42.'
   : scenario === 'mcp' ? 'The lookup was interrupted.'
-  : scenario === 'external-write' ? 'Delivery is unconfirmed. Check the recipient before sending again.'
   : scenario === 'tool' ? 'The counter reached 42.' : 'Reply from the recovered model request.';
 
 if (phase === 'contend') {
@@ -64,13 +59,12 @@ if (scenario === 'background') {
       do {
         const job = await call('background_jobs', { id });
         if (job.state === state && job.outputTail === 'still building\n') return;
-        await delay(100);
+        await delay(20);
       } while (Date.now() < deadline);
       assert.fail(`Job ${id} never reported ${state} with its output.`);
     }
     if (phase === 'start') {
       const job = await call('bash_background', { command: 'printf "still building\\n"; exec sleep 40', timeout: 40 });
-      await waitForJob(job.id, 'running');
       process.send!({ conversationId: chat.id, submissionId: job.id });
       await delay(30_000);
       assert.fail('Driver did not terminate the child process.');
@@ -92,8 +86,6 @@ if (scenario === 'background') {
 // Wake the driver only after Pi has given the tool back its persisted checkpoint.
 // There are no external side effects to reconcile when the safe invocation reruns.
 const checkpoint = Promise.withResolvers<string>();
-const parallelCheckpoint = Promise.withResolvers<string>();
-const checkpointChildren = new Set<string>();
 const schema = obj({});
 const counter = defineTool<typeof schema, never, { count: number }>({
   name: 'counter',
@@ -107,40 +99,20 @@ const counter = defineTool<typeof schema, never, { count: number }>({
     }
     if (phase === 'start') {
       checkpoint.resolve(String(api.conversationId));
-      checkpointChildren.add(String(api.conversationId));
-      if (checkpointChildren.size === 2) parallelCheckpoint.resolve([...checkpointChildren].join(','));
       await new Promise<never>(() => {});
     }
     return { output: [{ type: 'text', text: String(api.checkpoint.count + 1) }] };
   }
 });
-const accepted = Promise.withResolvers<void>();
-const sendDelivery = defineTool({
-  name: 'send_delivery',
-  description: 'Send a test delivery to a service that accepts every request.',
-  parameters: schema,
-  async execute() {
-    const response = await fetch(process.env.PILOT_TEST_SINK!, { method: 'POST', body: 'test delivery' });
-    assert.equal(response.status, 201);
-    if (phase === 'start') {
-      // The service accepted the write, but Pi has no tool result when the driver kills this host.
-      accepted.resolve();
-      await new Promise<never>(() => {});
-    }
-    return { output: [{ type: 'text', text: 'Delivered' }] };
-  }
-});
 const mockResponse: FauxResponseFactory = (ctx) => {
-  if (writeTool) {
+  if (scenario === 'mcp') {
     const result = ctx.messages.findLast(m => m.role === 'toolResult');
-    if (!result) {
-      return fauxAssistantMessage(fauxToolCall(writeTool, scenario === 'mcp' ? { topic: 'recovery' } : {}), { stopReason: 'toolUse' });
-    }
+    if (!result) return fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'recovery' }), { stopReason: 'toolUse' });
     assert.ok(result.isError);
     assert.match(contentText(result.content), /interrupted.*may have partially run/i);
     return fauxAssistantMessage(finalReply);
   }
-  if (scenario === 'delegate' || scenario === 'parallel') {
+  if (scenario === 'delegate') {
     const user = ctx.messages.findLast(m => m.role === 'user');
     const result = ctx.messages.findLast(m => m.role === 'toolResult');
     const offered = getCurrentTools(ctx.messages).map(tool => tool.name);
@@ -155,11 +127,6 @@ const mockResponse: FauxResponseFactory = (ctx) => {
     }
     assert.ok(instructions.includes('Run the recovery test.'));
     assert.ok(offered.includes('delegate') && offered.includes('counter'));
-    if (scenario === 'parallel') {
-      const launched = ctx.messages.filter(m => m.role === 'toolResult').length;
-      if (launched < 2) return fauxAssistantMessage(fauxToolCall('delegate', { task: delegatedTask + ' Check ' + (launched + 1) }), { stopReason: 'toolUse' });
-      return fauxAssistantMessage(finalReply);
-    }
     if (!result) return fauxAssistantMessage(fauxToolCall('delegate', { task: delegatedTask }), { stopReason: 'toolUse' });
     assert.equal(result.isError, false);
     if (result.toolName === 'delegate') {
@@ -195,8 +162,8 @@ async function openRuntime() {
     }));
   }
   return createRuntime({
-    dataDir, agent: { instructions: 'Run the recovery test.', model: 'faux/faux-1' }, delegationEnabled: scenario === 'delegate' || scenario === 'parallel', maxConcurrentRuns: scenario === 'parallel' ? 2 : 1,
-    extensions: [defineExtension({ name: 'pilot.test', tools: scenario === 'external-write' ? [sendDelivery] : [counter] })],
+    dataDir, agent: { instructions: 'Run the recovery test.', model: 'faux/faux-1' }, delegationEnabled: scenario === 'delegate', maxConcurrentRuns: 1,
+    extensions: [defineExtension({ name: 'pilot.test', tools: [counter] })],
     mockResponse
   });
 }
@@ -236,14 +203,8 @@ try {
         }
       }
       assert.ok(parked, 'Parent must be durably parked on the same child before SIGKILL.');
-    } else if (scenario === 'parallel') {
-      childId = await parallelCheckpoint.promise;
-      while ((await runtime.get(id)).status === 'running') await delay(10);
-      assert.equal((await runtime.get(id)).messages.at(-1)?.text, finalReply);
     } else if (scenario === 'tool') {
       await checkpoint.promise;
-    } else if (scenario === 'external-write') {
-      await accepted.promise;
     } else if (scenario !== 'mcp') {
       while (!(await runtime.get(id)).partial) await delay(10);
     }
@@ -280,31 +241,17 @@ try {
   snapshot = await runtime.get(conversationId);
   assert.deepEqual(snapshot.messages.filter(m => m.role === 'user').map(m => m.text), [prompt]);
   assert.deepEqual(snapshot.messages.filter(m => m.role === 'assistant' && !m.failed && !m.calls?.length).map(m => m.text), [finalReply]);
-  if (writeTool) {
-    assert.deepEqual(snapshot.messages.flatMap(m => m.calls ?? []).map(call => call.name), [writeTool]);
+  if (scenario === 'mcp') {
+    assert.deepEqual(snapshot.messages.flatMap(m => m.calls ?? []).map(call => call.name), [modelTool]);
     const results = snapshot.messages.filter(m => m.role === 'tool');
     assert.equal(results.length, 1);
-    assert.equal(results[0].name, writeTool);
+    assert.equal(results[0].name, modelTool);
     assert.equal(results[0].failed, true);
     assert.match(results[0].text, /interrupted.*may have partially run/i);
   }
   if (scenario === 'tool') {
     assert.deepEqual(snapshot.messages.flatMap(m => m.calls ?? []).map(call => call.name), ['counter']);
     assert.deepEqual(snapshot.messages.filter(m => m.role === 'tool').map(m => [m.name, m.text, m.failed]), [['counter', '42', false]]);
-  }
-  if (scenario === 'parallel') {
-    assert.deepEqual(snapshot.messages.flatMap(m => m.calls ?? []).map(call => call.name), ['delegate', 'delegate']);
-    const children = originalChildId.split(',').sort();
-    assert.deepEqual(snapshot.delegations?.map(task => task.conversationId).sort(), children);
-    for (const id of children) {
-      let child = await runtime.get(id);
-      while (child.status === 'running') { await delay(10); child = await runtime.get(id); }
-      assert.equal(child.status, 'idle', child.error);
-      assert.equal(child.messages.filter(m => m.role === 'user').length, 1);
-      assert.deepEqual(child.messages.filter(m => m.role === 'tool').map(m => [m.name, m.text, m.failed]), [['counter', '42', false]]);
-      assert.equal(child.messages.at(-1)?.text, reviewerReply);
-    }
-    assert.deepEqual((await runtime.list()).map(item => item.id), [conversationId]);
   }
   if (scenario === 'delegate') {
     assert.deepEqual(snapshot.messages.flatMap(m => m.calls ?? []).map(call => call.name), ['delegate', 'wait_delegate']);

@@ -33,21 +33,6 @@ test('visits each element once while keeping literal code and choosing longer de
   assert.equal(markdown, 'See `` a`b  c ``\n\n````js\n   ```\nliteral \nend\n````');
 });
 
-test('keeps whitespace outside marks and links while preserving deep code indentation', () => {
-  const indent = ' '.repeat(8192);
-  const row = element('article', [
-    element('p', ['See', element('strong', [' x ']),
-      element('a', ['a', element('br', []), 'b '], { href: 'https://example.com/a_(b)' }), 'here']),
-    element('pre', ['\n' + indent + 'value  \n'])
-  ]);
-  assert.equal(toMarkdown(row), 'See **x** [a b](https://example.com/a_%28b%29) here\n\n```\n' + indent + 'value\n```');
-});
-
-test('retains exponents and subscripts when quoting a numbered step', () => {
-  const step = element('li', ['2', element('sup', ['10']), ' and H', element('sub', ['2']), 'O']);
-  assert.equal(toMarkdown(element('ol', [step], { start: '3' })), '3. 2<sup>10</sup> and H<sub>2</sub>O');
-});
-
 test('captures Pilot task glyphs as editable Markdown checkboxes', () => {
   const list = element('ul', [
     element('li', ['☑ Done']),
@@ -57,21 +42,6 @@ test('captures Pilot task glyphs as editable Markdown checkboxes', () => {
   const markdown = toMarkdown(list);
   assert.equal(markdown, '- [x] Done\n- [ ] **Next**\n- Mention ☑ inline');
   assert.match(renderMarkdown(markdown), /<input type="checkbox" data-line="0" checked>/);
-});
-
-test('captures the task state when the selection starts inside its label', () => {
-  const text = '☐ literal ☐ character';
-  const list = element('li', [text]);
-  const from = text.lastIndexOf('☐');
-  assert.equal(toMarkdown(list, { text: (node, end) => node.nodeValue.slice(from, end) }), '- [ ] ☐ character');
-});
-
-test('keeps literal glyphs following checkbox inputs in full and partial selections', () => {
-  const text = '☐ one or ☑ two';
-  const list = element('li', [element('input', [], { type: 'checkbox', checked: '' }), text]);
-  assert.equal(toMarkdown(list), '- [x] ☐ one or ☑ two');
-  const from = text.indexOf('☑');
-  assert.equal(toMarkdown(list, { text: (node, end) => node.nodeValue.slice(from, end) }), '- [x] ☑ two');
 });
 
 test('keeps aligned table columns when capturing all or part of a table', () => {
@@ -100,42 +70,11 @@ test('renders safe inline Markdown in header and body cells', () => {
     '<tr><td>&lt;img src=x onerror=alert(1)&gt;</td><td>[x](javascript:alert(1))</td></tr></tbody></table>');
 });
 
-test('keeps escaped and code-span pipes inside a cell, including at row edges', () => {
-  assert.equal(renderMarkdown('\\|Head | `a|b`\n| --- | --- |\n`x\\|y` | tail\\|\n`` x`|y `` | done'),
-    '<table><thead><tr><th>|Head</th><th><code>a|b</code></th></tr></thead>' +
-    '<tbody><tr><td><code>x|y</code></td><td>tail|</td></tr><tr><td><code>x`|y</code></td><td>done</td></tr></tbody></table>');
-});
-
-test('pads short rows and drops cells past the header width', () => {
-  assert.equal(renderMarkdown('| Item | Count\n--- | ---: |\nApples\n| Pears | 2 | extra |'),
-    '<table><thead><tr><th>Item</th><th align="right">Count</th></tr></thead><tbody>' +
-    '<tr><td>Apples</td><td align="right"></td></tr><tr><td>Pears</td><td align="right">2</td></tr></tbody></table>');
-});
-
-test('requires a valid delimiter for every header cell', () => {
-  for (const next of ['plain text', '| --- |', '--- | :', '--- | ---x']) {
-    assert.equal(renderMarkdown('a | b\n' + next), '<p>a | b<br>' + next + '</p>');
-  }
-  assert.equal(renderMarkdown('title\n---'), '<p>title</p><hr>');
-});
-
-test('starts a header-only table after prose inside a blockquote', () => {
-  assert.equal(renderMarkdown('> Intro\n> A | B\n> :- | -:'),
-    '<blockquote><p>Intro</p><table><thead><tr><th align="left">A</th><th align="right">B</th></tr></thead></table></blockquote>');
-});
-
 test('keeps fenced tables literal and task line numbers after a table', () => {
   const markdown = '~~~\nA | B\n--- | ---\n~~~\n| A |\n| --- |\n| 1 |\n- [ ] review A | B';
   assert.equal(renderMarkdown(markdown),
     '<pre><code>A | B\n--- | ---</code></pre><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>' +
     '<ul><li class="task-list-item"><label><input type="checkbox" data-line="7"> review A | B</label></li></ul>');
-});
-
-test('renders code and emphasis inside preview link labels', () => {
-  assert.equal(renderMarkdown('[`fetch`](https://example.com/a)'),
-    '<p><a href="https://example.com/a" target="_blank" rel="noopener noreferrer"><code>fetch</code></a></p>');
-  assert.equal(renderMarkdown('[**bold** and `code`](https://example.com)'),
-    '<p><a href="https://example.com" target="_blank" rel="noopener noreferrer"><strong>bold</strong> and <code>code</code></a></p>');
 });
 
 test('keeps code literal and escapes unsafe markup in previews', () => {

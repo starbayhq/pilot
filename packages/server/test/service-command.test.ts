@@ -67,7 +67,7 @@ async function computer(platform: 'linux' | 'darwin', { healthy = true } = {}) {
       return response.ok ? response.json() : response.status;
     },
     file: join(home.path, platform === 'linux' ? '.config/systemd/user/pilot.service' : 'Library/LaunchAgents/com.starbayhq.pilot.plist'),
-    service: (...args: string[]) => runServiceCommand(args, parsed, config, { ...system, wait: 1000 })
+    service: (...args: string[]) => runServiceCommand(args, parsed, config, { ...system, wait: healthy ? 5000 : 50 })
   };
 }
 

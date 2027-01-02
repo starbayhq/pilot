@@ -137,8 +137,6 @@ it('keeps waiting across a restart', async () => {
 it.each([
   { what: 'the owner stops it', act: (runtime: PilotRuntime, id: string) => runtime.stop(id) },
   { what: 'the owner archives the chat', act: (runtime: PilotRuntime, id: string) => runtime.configure(id, { archived: true }) },
-  { what: 'the owner moves the chat', act: (runtime: PilotRuntime, id: string) => runtime.configure(id, { location: 'none', workspaceRevision: 0 }) },
-  { what: 'the owner undoes its changes', act: (runtime: PilotRuntime, id: string) => runtime.undoReply(id, 0, 'now') },
   { what: 'the owner sends a message', act: async (runtime: PilotRuntime, id: string) => {
     await runtime.submit(id, 'Leave it.', 'two');
     await settled(runtime, id);

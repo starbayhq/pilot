@@ -3,6 +3,13 @@ import type { RoutineNotification } from '@starbayhq/pilot-core';
 import { telegramHtml } from '../src/telegram-format.ts';
 import { telegramBot, telegramOwner, telegramRoutineNotifier } from '../src/telegram.ts';
 
+// Pilot gives the formatter a second. One test shortens that for a reply that never gets done.
+const vm = vi.hoisted((): { limitMs?: number } => ({}));
+vi.mock('node:vm', async original => {
+  const { runInNewContext, ...rest } = await original<typeof import('node:vm')>();
+  return { ...rest, runInNewContext: (code: string, context: object, options: { timeout: number }) => runInNewContext(code, context, { timeout: vm.limitMs ?? options.timeout }) };
+});
+
 const run: RoutineNotification = {
   name: 'Morning report', status: 'completed', detail: 'Saved three stories.', timezone: 'Asia/Kolkata',
   scheduledAt: Date.parse('2027-01-01T01:30:00Z'), startedAt: Date.parse('2027-01-01T01:30:02Z'),
@@ -290,6 +297,8 @@ it('formats a reply without letting it load a picture, show a button or open ano
     '<pre>', '<code class="language-&quot;&gt;&lt;img/src=x&gt;">', '</code>', '</pre>', '<code>']));
   expect(telegramHtml('[report](./today.pdf) [](https://a.example)')).toBe('<p>report (./today.pdf) <a href="https://a.example">https://a.example</a></p>\n');
   expect(telegramHtml('>'.repeat(30_000))).toBeUndefined();
+  vm.limitMs = 50;
   expect(telegramHtml('- '.repeat(800) + 'a\n'.repeat(15_200))).toBeUndefined();
+  vm.limitMs = undefined;
   expect(telegramHtml('**Done**')).toBe('<p><strong>Done</strong></p>\n');
 });

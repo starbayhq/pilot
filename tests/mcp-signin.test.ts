@@ -359,12 +359,15 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   const host = await pilot(data);
   const begin = (write: boolean, address = site) => host.post('/mcp/discourse', { site: address, write }).then(r => r.json());
   server.busy = 1;
+  controlTime();
   const start = await begin(false, 'forum.example/community/t/a-topic/12?u=sam');
   expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri, hint: expect.stringContaining(site + '/admin/config/mcp/settings') });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', discourse: 'read' });
   expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
   server.approved = true;
+  await vi.advanceTimersByTimeAsync(5000);
+  vi.useRealTimers();
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready', connectedForum: site }), 5000);
   // Start again can reach Pilot after approval, before the browser knows about it.
   expect((await host.remove(start.name + '?pending=1')).status).toBe(409);

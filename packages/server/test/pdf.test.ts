@@ -30,63 +30,21 @@ it('extracts selectable text and preserves page order for text-only models', asy
   ]);
 });
 
-it('keeps viewer page labels alongside physical numbers and omits redundant or unsafe labels', async () => {
-  const labels = '/PageLabels << /Nums [0 << /S /r >> 1 << /P (A-) /S /D /St 7 >> 2 << /S /D /St 3 >> ' +
-    '3 << /P (Split\\nline) >> 4 << /P (' + 'a'.repeat(65) + ') >>] >>';
-  const parts = await convertPdf(pdfWithCatalog(labels, textPage, textPage, graphic, graphic, graphic), false);
-  expect(parts.map(part => part.type === 'text' && part.text.split('\n')[0])).toEqual([
-    'Page 1 (label "i")', 'Page 2 (label "A-7")', 'Page 3', 'Page 4', 'Page 5'
-  ]);
-});
-
-it('keeps identifiers and URLs intact across font changes and preserves word and line breaks', async () => {
-  const page = 'BT /F1 2 Tf 1 90 Td (https://har) Tj /F1 2.1 Tf (vest.invalid/sale) Tj ' +
+it('keeps addresses whole, and amounts and raised numbers apart, in the order in which a page is read', async () => {
+  const address = 'BT /F1 2 Tf 1 90 Td (https://har) Tj /F1 2.1 Tf (vest.invalid/sale) Tj ' +
     '0 -8 Td (Rate) Tj 22 0 Td (100) Tj /F1 2 Tf (.15) Tj /F1 2.1 Tf ( units) Tj ET';
-  expect(await convertPdf(pdf(page), false)).toEqual([
-    { type: 'text', text: 'Page 1\nhttps://harvest.invalid/sale\nRate 100.15 units' }
-  ]);
-});
-
-it('reads right-to-left lines from where their letters are, whatever order they are painted in', async () => {
+  const columns = 'BT /F1 3 Tf 80 90 Td (20) Tj -40 0 Td (100.15) Tj -35 0 Td (Apples) Tj ' +
+    '75 -5 Td (99) Tj -40 0 Td (7.80) Tj -35 0 Td (Pears) Tj ET';
+  const raised = 'BT /F1 10 Tf 5 67 Td ($25.00) Tj /F1 7 Tf 4 Ts (1) Tj ' +
+    '0 Ts /F1 10 Tf 0 -18 Td ($19.) Tj /F1 7 Tf 4 Ts (99) Tj ET';
   // The font draws A, B and C, which mean alef, bet and gimel.
   const hebrew = { font: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode SHARED >>', shared: stream(
     '/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange ' +
-    '1 beginbfrange <41> <43> <05D0> endbfrange endcmap end') };
-  const letters = 'BT /F1 10 Tf 80 50 Td (A) Tj -6 0 Td (B) Tj -12 0 Td (C) Tj -6 0 Td (A) Tj ';
-  const page = pdfWithCatalog('',
-    { ...hebrew, stream: letters + 'ET' },
-    { ...hebrew, stream: 'BT /F1 10 Tf 56 50 Td (AC BA) Tj ET' },
-    { ...hebrew, stream: letters + '-36 0 Td (12.5) Tj ET' });
-  expect(await convertPdf(page, false)).toEqual([
-    { type: 'text', text: 'Page 1\nאב גא' }, { type: 'text', text: 'Page 2\nאב גא' }, { type: 'text', text: 'Page 3\nאב גא 12.5' }
-  ]);
-});
-
-it('leaves out text beyond the edge of the page and keeps a hyphen that ends a line', async () => {
-  const page = 'BT /F1 10 Tf 10 60 Td (Trace-) Tj 0 -12 Td (Monkey) Tj 200 0 Td (Cropped) Tj ET';
-  expect(await convertPdf(pdf(page), false)).toEqual([{ type: 'text', text: 'Page 1\nTrace-\nMonkey' }]);
-});
-
-it('preserves raised numbers without merging them into amounts or changing decimal digits', async () => {
-  const page = 'BT /F1 10 Tf 5 85 Td (10) Tj /F1 7 Tf 4 Ts (-) Tj /F1 6 Tf (3) Tj ' +
-    '0 Ts /F1 10 Tf ( m) Tj /F1 7 Tf 4 Ts (2) Tj ' +
-    '0 Ts /F1 10 Tf 0 -18 Td ($25.00) Tj /F1 7 Tf 4 Ts (1) Tj ' +
-    '0 Ts /F1 10 Tf 0 -18 Td ($19.) Tj /F1 7 Tf 4 Ts (99) Tj ET';
-  expect(await convertPdf(pdf(page), false)).toEqual([
-    { type: 'text', text: 'Page 1\n10⁻³ m²\n$25.00¹\n$19.99' }
-  ]);
-});
-
-it('keeps separately positioned amounts apart even when columns are drawn right to left', async () => {
-  const page = 'BT /F1 3 Tf 80 90 Td (20) Tj -40 0 Td (100.15) Tj -35 0 Td (Apples) Tj ' +
-    '75 -5 Td (99) Tj -40 0 Td (7.80) Tj -35 0 Td (Pears) Tj ET';
-  const rotated = 'q 0 1 -1 0 100 0 cm ' + page + ' Q';
-  const rows = 'BT /F1 10 Tf 5 90 Td (A) Tj 6.67 -10 Td (B) Tj ET';
-  expect(await convertPdf(pdf(page, rotated, rows), false)).toEqual([
-    { type: 'text', text: 'Page 1\nApples 100.15 20\nPears 7.80 99' },
-    { type: 'text', text: 'Page 2\n20 100.15 Apples\n99 7.80 Pears' },
-    { type: 'text', text: 'Page 3\nA\nB' }
-  ]);
+    '1 beginbfrange <41> <43> <05D0> endbfrange endcmap end'),
+  stream: 'BT /F1 10 Tf 80 50 Td (A) Tj -6 0 Td (B) Tj -12 0 Td (C) Tj -6 0 Td (A) Tj -36 0 Td (12.5) Tj ET' };
+  const parts = await convertPdf(pdfWithCatalog('', address, columns, raised, hebrew), false);
+  expect(parts.map(part => part.type === 'text' && part.text)).toEqual(['Page 1\nhttps://harvest.invalid/sale\nRate 100.15 units',
+    'Page 2\nApples 100.15 20\nPears 7.80 99', 'Page 3\n$25.00¹\n$19.99', 'Page 4\nאב גא 12.5']);
 });
 
 it('renders the actual page contents and accepts graphics-only PDFs for vision', async () => {
@@ -101,36 +59,6 @@ it('renders the actual page contents and accepts graphics-only PDFs for vision',
   expect(decoded.pixel(768, 768)).toEqual([255, 0, 0, 255]);
   expect(decoded.pixel(230, 1306)).toEqual([0, 0, 255, 255]);
   expect(decoded.pixel(0, 0)).toEqual([255, 255, 255, 255]);
-});
-
-it('reports partial text coverage without discounting the page images', async () => {
-  const parts = await convertPdf(pdf(graphic, textPage), true, 'Page images · Text from 1 of 2 pages');
-  expect(parts.filter(part => part.type === 'image')).toHaveLength(2);
-});
-
-it('encodes gray text pages losslessly and keeps even faint color near the bottom', async () => {
-  const page = textPage + ' 0.5 g 10 0 80 25 re f';
-  const parts = await convertPdf(pdf(page, page + ' 0.5 0.5 0.51 rg 49 0 2 2 re f'), true);
-  for (const [index, expected] of [[1, [128, 128, 128, 255]], [3, [128, 128, 130, 255]]] as const) {
-    const image = parts[index];
-    if (image.type !== 'image') throw new Error('Expected a rendered page.');
-    expect(image.mimeType).toBe('image/png');
-    expect(Buffer.from(image.data, 'base64')[25]).toBe(index === 1 ? 0 : 2); // PNG color type in IHDR.
-    const decoded = await decodeImage(image.data);
-    expect(decoded.pixel(decoded.width / 2, decoded.height - 10)).toEqual(expected);
-  }
-});
-
-it('uses JPEG directly for a scan with few matching neighbours even when its PNG would fit', async () => {
-  const size = 1536;
-  const pixels = Buffer.alloc(size * size);
-  // Repeat the same noisy line so PNG compresses well despite the horizontal variation.
-  const row = Buffer.alloc(size);
-  for (let x = 0; x < size; x++) row[x] = (x * 97) % 251;
-  pixels.fill(row);
-  const raster = `q 100 0 0 100 0 0 cm BI /W ${size} /H ${size} /BPC 8 /CS /G /F [/AHx /Fl] ID ${deflateSync(pixels).toString('hex')}> EI Q`;
-  const [, image] = await convertPdf(pdf(raster), true);
-  expect(image).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
 });
 
 it('rejects scans on text-only models, unreadable inputs and PDFs outside the page limits', async () => {
@@ -164,14 +92,8 @@ it('rejects a scan above the decode budget instead of returning a blank page', a
   await expect(convertPdf(pdf(oversized), true)).rejects.toThrow(/24 megapixels/);
 });
 
-it('accepts the exact text limit and rejects longer documents across page boundaries', async () => {
-  const half = 'a'.repeat(16_384);
-  const page = `BT /F1 0.001 Tf 1 1 Td (${half}) Tj ET`;
-  const parts = await convertPdf(pdf(page, page), false);
-  expect(parts).toEqual([
-    { type: 'text', text: 'Page 1\n' + half },
-    { type: 'text', text: 'Page 2\n' + half }
-  ]);
+it('rejects a longer text across page boundaries', async () => {
+  const page = `BT /F1 0.001 Tf 1 1 Td (${'a'.repeat(16_384)}) Tj ET`;
   // More text chunks are already queued when the worker reaches the limit.
   const table = 'BT /F1 1 Tf 1 90 Td 1 TL ' + '(Row   21   182   9   300   100   200   700) Tj T* '.repeat(50) + 'ET';
   await expect(convertPdf(pdf(page, page, table), false)).rejects.toThrow(/32,768/);

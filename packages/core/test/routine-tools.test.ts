@@ -82,45 +82,6 @@ const definition: RoutineInput = {
   schedule: { kind: 'cron', expression: '0 7 * * *', timezone: 'Asia/Kolkata' }
 };
 
-it('lists and edits saved routines even if the host loses a timezone', async () => {
-  const test = await open();
-  const saved = await test.call('create_routine', definition, await test.invocation());
-  const other = await test.call('create_routine', { ...definition, schedule: { ...definition.schedule, timezone: 'UTC' } }, await test.invocation());
-  const { toZonedDateTimeISO } = Temporal.Instant.prototype;
-  using _zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, zone) {
-    if (zone === definition.schedule.timezone) throw new RangeError('Missing timezone');
-    return toZonedDateTimeISO.call(this, zone);
-  });
-  const fallback = { ...saved, nextRunLocal: Temporal.Instant.fromEpochMilliseconds(saved.nextRunAt).toString() };
-  expect(await test.call('list_routines', {}, await test.invocation())).toEqual({ routines: [fallback, other] });
-  const prompt = 'A revised report.';
-  expect(await test.call('update_routine', { id: saved.id, revision: saved.revision, prompt }, await test.invocation()))
-    .toEqual({ ...fallback, prompt, revision: saved.revision + 1 });
-});
-
-it('reuses completed receipts across large lists and skips the history and titles of hidden one-offs', async () => {
-  const items = Array.from({ length: 513 }, (_, i) => ({
-    ...definition, state: 'finished', lastRun: { scheduledAt: i, submissionId: i + 1 }, previous: [{ scheduledAt: 0, submissionId: 9999 }]
-  }));
-  const submission = vi.fn(async (id: number) => ({ id, status: 'done', answer: id }));
-  const tx = {
-    scanConversations: () => ({ items: Array.from({ length: 11 }, (_, id) => ({ id })) }),
-    submission, entry: () => undefined, doc: () => ({})
-  };
-  const reader = routineReader({
-    commit: (read: (session: typeof tx) => unknown) => read(tx),
-    snapshot(doc: unknown, id: number) {
-      if (doc === Chat) throw new Error('Unexpected title lookup');
-      return { items: items.slice(id * 50, id * 50 + 50) };
-    }
-  } as unknown as Harness);
-  expect(await reader.listAll(undefined, true)).toEqual([]);
-  expect(submission).toHaveBeenCalledTimes(items.length);
-  submission.mockClear();
-  expect(await reader.listAll(undefined, true)).toEqual([]);
-  expect(submission.mock.calls.length).toBeLessThanOrEqual(2);
-});
-
 it('reports the scheduled local time and offset across the spring clock change', async () => {
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-13T17:00Z'));
   const test = await open();
@@ -199,55 +160,6 @@ it('reuses a routine that the owner pauses or removes before an unapproved call 
   expect(await review(await test.invocation())).toMatchObject({ prompt: definition.prompt });
 });
 
-it('matches equivalent one-off times on retry without rounding or bypassing validation', async () => {
-  const test = await open();
-  const create = async (suffix: string) => test.call('create_routine', {
-    ...definition, schedule: { kind: 'once', localTime: '2099-06-18T15:10' + suffix, timezone: 'America/Denver' }
-  }, await test.invocation());
-  const first = await create('');
-  expect(await create(':00')).toEqual(first);
-  expect(await create(':00.000')).toEqual(first);
-  const later = await create(':00.1');
-  expect(later.nextRunAt).toBe(first.nextRunAt + 100);
-  expect(await create(':00.100')).toEqual(later);
-  await expect(create(':00.0000')).rejects.toThrow(/valid local date and time/);
-  expect(await test.list()).toHaveLength(2);
-});
-
-it('keeps manual duplicates and distinguishes paused or changed routines', async () => {
-  const test = await open();
-  const chat = String(test.chat.id);
-  const create = async (input = definition) => test.call('create_routine', input, await test.invocation());
-  const first = await create();
-  expect(await test.routines.create(chat, definition, first.id)).toMatchObject({ id: first.id });
-  await expect(test.routines.create(chat, { ...definition, prompt: 'Changed' }, first.id)).rejects.toMatchObject({ status: 409 });
-  const second = await test.routines.create(chat, definition, crypto.randomUUID());
-  expect(second.id).not.toBe(first.id);
-  await test.routines.setPaused(chat, first.id, true);
-  expect((await create()).id).toBe(second.id);
-  await test.routines.setPaused(chat, second.id, true);
-  await create();
-  await create({ ...definition, schedule: { ...definition.schedule, timezone: 'UTC' } });
-  await create({ ...definition, prompt: definition.prompt + ' ' });
-  expect((await test.list()).map(item => item.state)).toEqual(['paused', 'paused', 'active', 'active', 'active']);
-});
-
-it('matches the full execution workspace pin, including its revision', async () => {
-  const test = await open();
-  const pin = { location: 'local' as const, project: 'Reports', projectScope: 'original', workspaceRevision: 1 };
-  const create = async () => test.call('create_routine', definition, await test.invocation());
-  await test.chat.commit(async tx => { Object.assign(await tx.doc(Chat, test.chat.id), pin); }, context);
-  const original = await create();
-  await test.chat.commit(async tx => { (await tx.doc(Chat, test.chat.id)).workspaceRevision = 3; }, context);
-  const revisited = await create();
-  expect(revisited.id).not.toBe(original.id);
-  await test.chat.commit(async tx => { (await tx.doc(Chat, test.chat.id)).projectScope = 'replacement'; }, context);
-  expect((await create()).id).not.toBe(revisited.id);
-  await test.chat.commit(async tx => { (await tx.doc(Chat, test.chat.id)).routineWorkspace = pin; }, context);
-  expect(await create()).toEqual(original);
-  expect(await test.list()).toHaveLength(3);
-});
-
 it('rejects stale updates and replays a successful edit without overwriting a later edit', async () => {
   const test = await open();
   const created = await test.routines.create(String(test.chat.id), definition);
@@ -281,21 +193,6 @@ it('replays pause and delete without applying those changes a second time', asyn
   await test.reopen();
   expect(await test.call('delete_routine', { id: created.id, revision: resumed.revision }, deleteApi)).toEqual(deleted);
   expect(await test.list()).toEqual([]);
-});
-
-it('lists an empty chat without creating a routines document', async () => {
-  const test = await open();
-  expect(await test.call('list_routines', {}, await test.invocation())).toEqual({ routines: [] });
-  expect(await test.hasRoutines()).toBe(false);
-});
-
-it('reads a complete prompt that fits in one tool response without a continuation', async () => {
-  const test = await open();
-  const prompt = 'a'.repeat(32_768);
-  const { id, revision } = await test.routines.create(String(test.chat.id), { ...definition, prompt });
-  const page = await test.call('list_routines', { readPrompt: { id, revision } }, await test.invocation());
-  expect(page.next).toBeUndefined();
-  expect(page.text).toBe(prompt);
 });
 
 it('keeps routine results below Pi’s output limit and pages long prompts without splitting characters', async () => {

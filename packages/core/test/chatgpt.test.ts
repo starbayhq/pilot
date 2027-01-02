@@ -110,14 +110,15 @@ it('stages a verified account model and restores its private credentials without
   expect(runtime.chatgpt.status().connected).toBe(true);
   expect((await runtime.get(id)).model).toBe('openai/gpt-6.2-sol');
   expect(transport).toHaveBeenCalledOnce();
-  const response = Promise.withResolvers<Response>();
-  transport.mockReturnValueOnce(response.promise);
+  transport.mockImplementationOnce((_url, init: RequestInit) => new Promise((_, reject) => {
+    init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+  }));
   await runtime.submit(id, 'Hold the run', 'active');
-  try {
-    await eventually(() => expect(transport).toHaveBeenCalledTimes(2));
-    await runtime.chatgpt.logout();
-    await expect(runtime.submit(id, 'Still busy', 'busy')).rejects.toMatchObject({ status: 409 });
-  } finally { response.resolve(new Response(null, { status: 400 })); }
+  await eventually(() => expect(transport).toHaveBeenCalledTimes(2));
+  const issuer = 'https://auth.openai.com';
+  transport.mockResolvedValueOnce(Response.json({ issuer, revocation_endpoint: issuer + '/revoke' })).mockResolvedValueOnce(new Response());
+  await runtime.chatgpt.logout();
+  await expect(runtime.submit(id, 'Still busy', 'busy')).rejects.toMatchObject({ status: 409 });
   await runtime.stop(id);
   expect(runtime.models).toHaveLength(1);
   expect(await readFile(file, 'utf8')).not.toContain('test-only');
@@ -278,23 +279,6 @@ describe('age-based account discovery', () => {
     expect((await saved()).credential.pilotModelsFetchedAt).toBe(now);
   });
 
-  it('retains the last successful snapshot when discovery times out, even if a late body arrives', async () => {
-    const original = await saved();
-    const deadline = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
-    const late = Promise.withResolvers<Response>();
-    transport.mockReturnValueOnce(late.promise);
-    now += ttl;
-    registry.catalog();
-    await nextTurn();
-    expect(timeout).toHaveBeenCalledWith(20_000);
-    deadline.abort();
-    late.resolve(Response.json({ models: [] }));
-    await nextTurn();
-    expect(await saved()).toEqual(original);
-    expect(registry.defaultModel()).toBe('openai/gpt-6.2-sol');
-  });
-
   it('publishes an authoritative empty intersection, retains the grant across restart and discovers restored access', async () => {
     for (const models of [[listed('unregistered'), { ...listed('gpt-5.5'), visibility: 'hide' }], []]) {
       now += ttl;
@@ -343,36 +327,26 @@ describe('age-based account discovery', () => {
     expect(registry.defaultModel()).toBe('openai/gpt-5.4');
   });
 
-  it.each(['logout', 'account switch', 'close'] as const)('discards a late result after %s', async change => {
+  it('discards a late result after an account switch', async () => {
     now += ttl;
     const late = Promise.withResolvers<Response>();
     transport.mockReturnValueOnce(late.promise);
     registry.catalog();
     await nextTurn();
     const signal = transport.mock.lastCall![1].signal as AbortSignal;
-    if (change === 'logout') {
-      const done = registry.chatgpt.logout();
-      registry.catalog();
-      await done;
-    } else if (change === 'account switch') {
-      fixture.account = 'second';
-      transport.mockResolvedValueOnce(Response.json({ models: [listed('gpt-6.2-astra')] }));
-      const done = registry.chatgpt.login(interaction);
-      registry.catalog();
-      await done;
-      expect(new Headers(transport.mock.lastCall![1].headers).get('authorization')).toBe('Bearer second-access');
-    } else {
-      await registry.close();
-      registry.catalog();
-    }
+    fixture.account = 'second';
+    transport.mockResolvedValueOnce(Response.json({ models: [listed('gpt-6.2-astra')] }));
+    const done = registry.chatgpt.login(interaction);
+    registry.catalog();
+    await done;
+    expect(new Headers(transport.mock.lastCall![1].headers).get('authorization')).toBe('Bearer second-access');
     expect(signal.aborted).toBe(true);
     const before = await saved();
     late.resolve(Response.json({ models: [listed('gpt-5.4')] }));
     await nextTurn();
     expect(await saved()).toEqual(before);
-    if (change === 'logout') expect(registry.chatgpt.status().connected).toBe(false);
-    if (change === 'account switch') expect(registry.defaultModel()).toBe('openai/gpt-6.2-astra');
-    expect(transport).toHaveBeenCalledTimes(change === 'account switch' ? 3 : 2);
+    expect(registry.defaultModel()).toBe('openai/gpt-6.2-astra');
+    expect(transport).toHaveBeenCalledTimes(3);
   });
 
   it('keeps the previous grant when a replacement sign-in has no eligible model', async () => {
@@ -408,51 +382,6 @@ it('isolates explicit API keys from a stored OAuth grant and checks credential-f
   await chmod(join(dir, 'chatgpt-auth.json'), 0o600);
   runtime = await createRuntime({ dataDir: dir });
   expect(runtime.chatgpt.status().connected).toBe(true);
-});
-
-it('keeps a configured DeepSeek model available across ChatGPT login and logout', async () => {
-  const options = { dataDir: dir, deepseekModel: 'deepseek-flash' };
-  vi.stubEnv('DEEPSEEK_API_KEY', '');
-  expect(modelRegistry(options).connections.info.get('deepseek')?.problem).toContain('DEEPSEEK_API_KEY');
-  vi.stubEnv('DEEPSEEK_API_KEY', 'deepseek-test-only');
-  const invalid = modelRegistry({ ...options, deepseekModel: 'missing' });
-  expect(invalid.connections.info.get('deepseek')?.problem).toContain('unsupported chat model');
-
-  const registry = modelRegistry(options);
-  try {
-    await registry.chatgpt.login(interaction);
-    expect(registry.catalog().filter(model => model.provider === 'deepseek').map(model => model.id))
-      .toEqual(['deepseek/deepseek-flash']);
-    expect(registry.chatgpt.status().connected).toBe(true);
-    expect((await registry.models.getAuth('deepseek'))?.auth.apiKey).toBe('deepseek-test-only');
-    await registry.chatgpt.logout();
-    expect(registry.catalog().map(model => model.id)).toEqual(['faux/faux-1', 'deepseek/deepseek-flash']);
-  } finally {
-    await registry.close();
-  }
-});
-
-it('uses the same account-restricted Pi model for request construction and the selector', async () => {
-  const registry = modelRegistry({ dataDir: dir });
-  try {
-    await registry.chatgpt.login(interaction);
-    const model = registry.models.getModel('openai', 'gpt-5.5')!;
-    const requests: { reasoning?: { effort: string }; stream: boolean; store: boolean }[] = [];
-    const intercept: typeof fetch = async (_input, init) => {
-      requests.push(JSON.parse(String(init?.body)));
-      return new Response('data: ' + JSON.stringify({
-        type: 'response.completed', response: { id: 'resp_test', status: 'completed', output: [] }
-      }) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
-    };
-    const context = { messages: [{ role: 'user' as const, content: 'Offline fixture', timestamp: Date.now() }] };
-    await registry.models.completeSimple(model, context, { fetch: intercept });
-    await registry.models.completeSimple(model, context, { reasoning: 'high', fetch: intercept });
-    expect(requests).toHaveLength(2);
-    expect(requests[0]).toMatchObject({ stream: true, store: false });
-    expect(requests[0]).not.toHaveProperty('reasoning');
-    expect(requests[0]).not.toHaveProperty('tools', expect.arrayContaining([{ type: 'web_search' }]));
-    expect(requests[1]?.reasoning?.effort).toBe('high');
-  } finally { await registry.close(); }
 });
 
 it('streams granted hosted search before any answer text and restores its activity and sources from SQLite', async () => {

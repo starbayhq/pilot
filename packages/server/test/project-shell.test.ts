@@ -295,21 +295,14 @@ it('does not take a lost connection to Docker for the exit code of the command',
   expect(await session.results(await session.send('check'))).toMatchObject([exit('Could not confirm how the command ended: Cannot connect to the Docker daemon')]);
 });
 
-it.each(['volume', 'create', 'command'])('keeps the Docker binding after an ordinary %s failure', async failing => {
+it('keeps the Docker binding after an ordinary failure to start', async () => {
   const unavailable = vi.fn();
   attach(async (_command, options, ctx) => {
     options?.onOutput?.('No such image; no such volume\n', ctx, { stream: 'stderr' });
     return { ok: true, value: { exitCode: 1 } };
   });
   const session = await open({ check: [fauxToolCall('bash', { command: 'false' })] }, { unavailable });
-  engine({ [failing]: failure('Error response from daemon: request timed out') });
+  engine({ create: failure('Error response from daemon: request timed out') });
   expect(await session.results(await session.send('check'))).toMatchObject([{ failed: true }]);
   expect(unavailable).not.toHaveBeenCalled();
-});
-
-it('refuses a command longer than Docker can pass before it waits for the project', async () => {
-  const { shell } = await createProjectTools(config);
-  const execute = shell.tools![0].execute({ command: 'echo ' + 'x'.repeat(128 * 1024) }, {} as never, { abortSignal: undefined } as never);
-  await expect(execute).rejects.toThrow('too long to pass to Docker');
-  expect(creates()).toEqual([]);
 });

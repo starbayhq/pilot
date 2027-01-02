@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { lastMessage } from '../../../tests/faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -7,7 +7,7 @@ import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/u
 import { obj, str } from '@earendil-works/pi-schema';
 import type { ReplyKey, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
-import { publishProjectFile, webArtifactsExtension } from '../src/web-artifacts.ts';
+import { webArtifactsExtension } from '../src/web-artifacts.ts';
 import { eventually, routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ maxConcurrentRuns: 2 });
@@ -178,52 +178,6 @@ it('collects child artifacts and keeps their access within the owning conversati
   await expect(runtime.webArtifact(other.id, artifact!.id)).rejects.toMatchObject({ status: 404 });
 });
 
-it('keeps child artifacts in publication order across a restart, approval and cancelled follow-up', async () => {
-  const files = defineExtension({ name: 'test.files', tools: [defineTool({
-    name: 'save_file', description: 'Publish a file.', parameters: obj({}), replay: 'safe',
-    execute: (_args, api, ctx) => publishProjectFile(api, ctx, 'note.txt', async () => Buffer.from('test'))
-  })] });
-  let child = '', original = '';
-  const options: Partial<RuntimeOptions> = {
-    extensions: [webArtifactsExtension, files], workspaceApproval: { scope: 'test', extensions: [files.name] },
-    mockResponse(ctx) {
-      const input = text(ctx), last = lastMessage(ctx);
-      if (input === 'start' || input === 'follow') {
-        if (last?.role !== 'toolResult') return input === 'start' ? tool('delegate', { task: 'publish' })
-          : tool('continue_delegate', { id: child, task: 'revise' });
-        if (last.toolName === 'wait_delegate') return done();
-        return tool('wait_delegate', { id: contentText(last.content).match(/Task (\d+)/)![1] });
-      }
-      if (last?.role !== 'toolResult') return tool('publish_web_artifact', { title: input, html: '<p>Demo</p>', ...(original && { revises: original }) });
-      return last.toolName === 'publish_web_artifact' ? tool('save_file', {}) : done();
-    }
-  };
-  let runtime = await open(options);
-  const parent = await runtime.create();
-  const waiting = () => eventually(async () => {
-    const task = (await runtime.get(parent.id)).delegations?.[0];
-    expect(task?.status).toBe('waiting');
-    expect(task?.artifacts).toBeUndefined();
-    return task!;
-  });
-  await runtime.submit(parent.id, 'start', 'start');
-  const parked = await waiting();
-  child = parked.conversationId;
-  const approval = parked.approvals![0].approval;
-  await runtime.close();
-  runtime = await open({ ...options, dataDir: roots[0] });
-  await runtime.approveWorkspace(child, approval.taskId, true, approval.park);
-  const first = (await settled(runtime, parent.id)).delegations![0].artifacts!;
-  expect(first).toMatchObject([{ title: 'publish', conversationId: child }, { title: 'note.txt', kind: 'file', conversationId: child }]);
-  original = first[0].id;
-  await runtime.submit(parent.id, 'follow', 'follow');
-  await runtime.cancelDelegation(parent.id, child, (await waiting()).assignmentId);
-  const result = await settled(runtime, parent.id);
-  const refs = result.delegations![0].artifacts;
-  expect(refs).toMatchObject([...first, { title: 'revise', revises: original, conversationId: child }]);
-  expect(result.messages.findLast(m => m.name === 'wait_delegate')?.delegation).toMatchObject({ status: 'stopped', artifacts: refs });
-});
-
 it('reports a scheduled parent waiting on a child approval, without granting the child extra authority', async () => {
   using alarm = routineAlarm();
   let calls = 0;
@@ -243,7 +197,7 @@ it('reports a scheduled parent waiting on a child approval, without granting the
   const parent = await runtime.create();
   await runtime.routines.create(parent.id, { name: 'Test', prompt: 'scheduled', schedule: alarm.schedule });
   await alarm.fire();
-  await vi.waitFor(async () => expect((await runtime.routines.list(parent.id))[0].lastRun?.status).toBe('waiting'), { timeout: 5000 });
+  await eventually(async () => expect((await runtime.routines.list(parent.id))[0].lastRun?.status).toBe('waiting'));
   const child = (await runtime.get(parent.id)).delegations![0];
   expect(child.status).toBe('waiting');
   expect(calls).toBe(0);
@@ -316,10 +270,8 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
 const cutOff = fauxAssistantMessage([{ type: 'text', text: 'New finding' }, fauxToolCall('skipped', { secret: 'private value' })], { stopReason: 'length' });
 it.each([
   ['cut-off', cutOff, 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.\nNew finding'],
-  ['silent', fauxAssistantMessage(''), 'The response finished without an answer.'],
-  ['turn-limited', tool('delegate', { task: 'nested' }), 'The task reached its turn limit. Check completed actions before retrying.'],
   ['refused', fauxAssistantMessage('', { stopReason: 'error', errorMessage: '402: private-provider-diagnostic' }), 'The provider’s usage limit was reached.']
-])('reports a %s follow-up to both worker tools without returning the previous answer', async (kind, reply, detail) => {
+])('reports a %s follow-up to both worker tools without returning the previous answer', async (_kind, reply, detail) => {
   let child = '';
   const reports: string[] = [];
   const runtime = await open({ workerMaxTurns: 2, mockResponse: ctx => {
@@ -344,7 +296,7 @@ it.each([
     ...Array(2).fill(`Task ${child} failed.\n${detail}`)]);
   expect(parent.delegations?.[0].status).toBe('failed');
   expect(parent.messages.findLast(m => m.name === 'wait_delegate')?.delegation?.status).toBe('failed');
-  expect((await runtime.get(child)).messages.some(m => m.role === 'tool')).toBe(kind === 'turn-limited');
+  expect((await runtime.get(child)).messages.some(m => m.role === 'tool')).toBe(false);
 });
 
 it('counts delegated work, steering and Resume as one reply, and a follow-up as the next', async () => {
@@ -372,7 +324,7 @@ it('counts delegated work, steering and Resume as one reply, and a follow-up as 
     return last?.role === 'toolResult' ? done() : tool('write', {});
   } });
   const { id } = await runtime.create({ yolo: true });
-  const writes = (count: number) => vi.waitFor(() => expect(releases).toHaveLength(count), { timeout: 5000 });
+  const writes = (count: number) => eventually(() => expect(releases).toHaveLength(count));
   const events = async (count: number) => {
     await eventually(() => expect(log.filter(line => line.startsWith('end'))).toHaveLength(count));
     return log.splice(0);

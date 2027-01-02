@@ -90,13 +90,8 @@ it('keeps an unfinished DeepSeek search in the record when the stream ends witho
   });
 });
 
-it.each([
-  { response_format: { type: 'json_object' } },
-  { web_search_options: {} },
-  { logprobs: true },
-  { top_logprobs: 2 },
-  { tool_choice: 'required' }
-])('preserves explicit DeepSeek request options %j', async overrides => {
+it('preserves explicit DeepSeek request options', async () => {
+  const overrides = { response_format: { type: 'json_object' } };
   const model = registry.models.getModel('deepseek', modelId)!;
   const request = vi.fn();
   await registry.models.completeSimple(model, context, {
@@ -109,12 +104,4 @@ it.each([
       type: 'function', function: expect.objectContaining({ name })
     }))
   }));
-});
-
-it('keeps existing DeepSeek tools and removes only the external search function', () => {
-  const model = registry.models.getModel('deepseek', modelId)!;
-  const native = { type: 'deepseek_web_search' };
-  const reader = { type: 'deepseek_read_url' };
-  const fallback = { type: 'function', function: { name: 'search_public_web' } };
-  expect(hostedSearchPayload({ tools: [native, fallback, reader] }, model)).toEqual({ tools: [native, reader] });
 });

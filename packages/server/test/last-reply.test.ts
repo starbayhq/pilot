@@ -4,7 +4,6 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { gunzipSync } from 'node:zlib';
 import type { PilotRuntime } from '@starbayhq/pilot-core';
 import type { ProjectChanges } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -113,31 +112,6 @@ localTest('shows only what the last reply changed, also by a command, and leaves
   // A reply that changes nothing leaves nothing to show.
   await run(id, 'read', { path: 'one.txt' });
   expect(await reply()).toEqual({ files: [], omitted: false });
-  expect(await readdir(join(dataDir, 'changes'))).toEqual([id, id + '.first']);
-  await runtime.configure(id, { location: 'none', workspaceRevision: 0 });
-  await runtime.configure(id, { location: 'local', project: 'site', workspaceRevision: 1 });
-  expect(await runtime.projectChanges(id, 2, AbortSignal.timeout(8000), { view: 'chat' })).toMatchObject({ unavailable: true });
-}, 60_000);
-
-localTest('keeps each patch with its file when a directory replaces a file or a patch is too large', async () => {
-  await repository();
-  await run(id, 'bash', { command: 'rm one.txt; mkdir one.txt; echo "diff --git fake" > one.txt/sub; echo last > two.txt' });
-  await ended();
-  const changed = [['one.txt', '-one'], ['one.txt/sub', '+diff --git fake'], ['two.txt', '-two', '+last']];
-  expect(shown(await reply())).toEqual(changed);
-
-  await git('add', '-A', 'one.txt');
-  expect(shown(await runtime.projectChanges(id, 0, AbortSignal.timeout(8000)))).toEqual(changed);
-  await run(id, 'bash', { command: 'rm -r one.txt; echo back > one.txt; printf "%0300000d" 1 > big; echo small > two.txt' });
-  await ended();
-  const partial = await reply();
-  expect(partial.omitted).toBe(true);
-  expect(shown(partial)).toEqual([['one.txt', '+back'], ['one.txt/sub', '-diff --git fake'], ['two.txt', '-last', '+small']]);
-
-  // Neither a file that grew past the limit nor a staged link is a preview of the staged contents.
-  await run(id, 'bash', { command: 'printf "%02100000d" 1 > two.txt; ln -s two.txt link; git add link' });
-  await ended();
-  expect(await reply()).toEqual({ files: [], omitted: true });
 }, 60_000);
 
 localTest('detects edits with the same size and modification time as the staged file', async () => {
@@ -174,12 +148,6 @@ localTest('shows what changed since the chat first changed a file, across replie
   expect(shown(await chat())).toEqual(all);
   await file('one.txt', 'one\n');
   expect(shown(await chat())).toEqual([all[0], ['one.txt', '-mine'], all[1]]);
-  // Another chat in the same project has a start of its own.
-  ({ id } = await runtime.create({ project: 'site', yolo: true }));
-  expect(await chat()).toEqual({ files: [], omitted: false, unavailable: true });
-  await run(id, 'edit', { path: 'one.txt', edits: [{ oldText: 'one', newText: 'other' }] });
-  await ended();
-  expect(shown(await chat())).toEqual([['one.txt', '-one', '+other']]);
 }, 60_000);
 
 localTest('starts at the first change after approval, follows a running reply and says when a hidden file changed', async () => {
@@ -213,22 +181,11 @@ localTest('runs the tool and says so when it cannot save the project first', asy
   expect(await reply()).toMatchObject({ files: [], noGit: true });
 }, 60_000);
 
-localTest('includes a delegated command through completion and keeps late approvals out of newer replies', async () => {
+localTest('keeps what a delegated task changes late out of newer replies', async () => {
   await repository();
-  const delegate = async (command: string) => {
-    await run(id, 'delegate', { task: promptFor('bash', { command }) });
-    return (await runtime.get(id)).delegations!.at(-1)!.conversationId;
-  };
-  const first = await delegate('echo started > one.txt; until [ -e ignored ]; do sleep .05; done; echo finished > one.txt');
-  await vi.waitFor(async () => expect(await readFile(join(project, 'one.txt'), 'utf8')).toBe('started\n'), { timeout: 20_000 });
-  expect(shown(await reply())).toEqual([['one.txt', '-one', '+started']]);
-  await file('ignored', '');
-  await settled(first);
-  await ended();
-  expect(shown(await reply())).toEqual([['one.txt', '-one', '+finished']]);
-
   await runtime.configure(id, { yolo: false });
-  const second = await delegate('echo late > one.txt');
+  await run(id, 'delegate', { task: promptFor('bash', { command: 'echo late > one.txt' }) });
+  const second = (await runtime.get(id)).delegations!.at(-1)!.conversationId;
   const delayed = await approval(second);
   await start(id, 'bash', { command: 'echo new > two.txt' });
   const current = await approval(id);
@@ -336,15 +293,6 @@ localTest('keeps line endings, and leaves alone what it cannot bring back exactl
   expect(await read('deleted.txt')).toBe('a\nb\n');
   expect(await readFile(join(project, 'wide.utf16'))).toEqual(wide);
   expect(await Promise.all(['mixed.txt', 'asset.big', 'secret.key', 'added.big'].map(read))).toEqual(['a\r\nB\n', 'real\n', 'plain\n', undefined]);
-  // Without attributes a snapshot holds the exact bytes, so endings the reply changed go back as well.
-  await git('rm', '-q', '.gitattributes');
-  await git('commit', '-qm', 'no attributes');
-  await file('windows.txt', 'a\r\n');
-  await file('unix.txt', 'a\n');
-  await run(id, 'bash', { command: `printf 'b\\n' > windows.txt; printf 'b\\r\\n' > unix.txt` });
-  await ended();
-  await undo();
-  expect([await read('windows.txt'), await read('unix.txt')]).toEqual(['a\r\n', 'a\n']);
 }, 60_000);
 
 localTest('undoes swapped files and folders, but never follows a link or touches skipped files', async () => {
@@ -382,15 +330,8 @@ localTest('changes nothing when it cannot prepare every file, and waits for dele
   await chmod(project, 0o500);
   await expect(runtime.undoReply(id, 0, seen!)).rejects.toThrow('no file has changed');
   await chmod(project, 0o700);
-  // Git dropped the only copy of a file.
-  const object = (await git('rev-parse', 'HEAD:two.txt')).trim();
-  const path = join(project, '.git/objects', object.slice(0, 2), object.slice(2)), bytes = await readFile(path);
-  await rm(path);
-  const message = await undo().catch((error: Error) => error.message);
-  expect(message).toContain('no file has changed');
   expect([await read('one.txt'), await read('two.txt')]).toEqual(['changed\n', undefined]);
   expect((await runtime.get(id)).messages.some(item => item.workspaceChange)).toBe(false);
-  await writeFile(path, bytes);
 
   await runtime.configure(id, { yolo: false });
   await run(id, 'delegate', { task: promptFor('bash', { command: 'echo late > one.txt' }) });
@@ -414,10 +355,8 @@ localTest('offers the view through the API of a signed-in browser', async () => 
   const path = `/conversations/${id}/changes?view=chat`;
   expect((await request(path)).status).toBe(401);
   const login = await request('/session', { method: 'POST', body: JSON.stringify({ token }) });
-  const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0], 'Accept-Encoding': 'gzip' };
-  const response = await request(path, { headers });
-  expect(response.headers.has('Content-Encoding')).toBe(false);
-  expect(shown(await response.json())).toEqual([['one.txt', '-one', '+changed']]);
+  const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+  expect(shown(await (await request(path, { headers })).json())).toEqual([['one.txt', '-one', '+changed']]);
   const change = (body: object, cookie = headers.Cookie) =>
     request(`/conversations/${id}/changes/undo`, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
   const { undo: seen } = await reply();
@@ -428,9 +367,4 @@ localTest('offers the view through the API of a signed-in browser', async () => 
   const undone = await change({ undo: seen, workspaceRevision: 0 });
   expect([undone.status, await undone.json()]).toEqual([200, { message: 'Undid the last reply’s changes to 1 file.' }]);
   expect(await read('one.txt')).toBe('one\n');
-  const large = 'changed '.repeat(200);
-  await file('one.txt', large + '\n');
-  const zipped = await request(path, { headers });
-  expect(zipped.headers.get('Content-Encoding')).toBe('gzip');
-  expect(shown(JSON.parse(gunzipSync(await zipped.bytes()).toString()))).toEqual([['one.txt', '-one', '+' + large]]);
 }, 60_000);

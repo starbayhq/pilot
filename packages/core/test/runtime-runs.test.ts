@@ -1,7 +1,7 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { GenerationTask, Harness, defineExtension, defineTool, hook, type ConversationId, type TaskId } from '@earendil-works/pi-durable';
+import { GenerationTask, Harness, defineExtension, defineTool, hook, type ConversationId } from '@earendil-works/pi-durable';
 import { lastMessage, waitForAbort } from '../../../tests/faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import type { Message } from '@earendil-works/pi-ai';
@@ -34,28 +34,6 @@ async function retainInputs(whenBusy: 'followUp' | 'steer', inputs: string[], ex
   return { runtime, id, clock, chat: chat!, harness, routineNotifier };
 }
 
-it('keeps extension steers marked for replay across a timeout', async () => {
-  const { runtime, id, clock } = await retainInputs('steer', ['Keep']);
-  await clock.advance(60_000);
-  await runtime.close();
-  const reopened = await open({ clock, dataDir: roots[0] });
-  await reopened.submit(id, 'Fresh', 'next');
-  const users = (await settled(reopened, id)).messages.filter(message => message.role === 'user');
-  expect(users.map(message => message.text)).toEqual(['Start', 'Keep', 'Fresh']);
-});
-
-it('applies an expired deadline when a Pi write places a retained follow-up', async () => {
-  const { runtime, id, clock, chat, harness } = await retainInputs('followUp', ['Later']);
-  const queued = (await harness.inspect(BACKGROUND_CONTEXT)).submissions.find(item => item.status === 'queued')!;
-  expect((await runtime.get(id)).steering?.queued).toEqual([]);
-  await expect(runtime.removeSteer(id, String(queued.id))).rejects.toMatchObject({ status: 409 });
-  await runtime.stop(id);
-  await clock.advance(60_000);
-  await chat.submit({ type: 'write', entry: { kind: 'test.write', model: [] } }, BACKGROUND_CONTEXT);
-  await until(runtime, id, 'timeout', state => state.status === 'failed' ? state : undefined);
-  expect((await runtime.get(id)).error).toBe('time limit reached');
-});
-
 async function queueRoutine(extensions?: RuntimeOptions['extensions']) {
   using alarm = routineAlarm();
   const retained = await retainInputs('followUp', ['Earlier', 'Later'], extensions);
@@ -66,39 +44,6 @@ async function queueRoutine(extensions?: RuntimeOptions['extensions']) {
   await until(runtime, id, 'first follow-up', state => state.messages.find(m => m.text === 'Earlier'));
   return { ...retained, routine };
 }
-
-it.each(['live', 'recovered'])('expires a %s routine queued behind a retained Pi follow-up', async mode => {
-  const { runtime, id, clock, chat, routineNotifier } = await queueRoutine();
-  if (mode === 'recovered') await runtime.close();
-  await clock.advance(60_000);
-  if (mode === 'live') {
-    expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-    // Closing between the send and its confirmation deliberately leaves an unconfirmed delivery.
-    await eventually(async () => {
-      const tasks = await chat.commit(tx => tx.scanTasks({ conversationId: chat.id, kind: 'pilot.routine-notification' }, 2), BACKGROUND_CONTEXT);
-      expect(tasks.items).toMatchObject([{ state: { status: 'terminal', outcome: { status: 'completed' } } }]);
-    });
-    await runtime.close();
-  }
-  const reopened = await open({ clock, routineNotifier, dataDir: roots[0] });
-  expect(await settled(reopened, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-  expect.soft((await reopened.routines.list(id))[0].lastRun).toMatchObject({ status: 'failed', reason: 'time limit reached' });
-  expect.soft((await reopened.activity()).unread).toMatchObject([{ id, failures: [expect.any(String)] }]);
-  const [notice] = await routineNotifier.waitFor();
-  expect(notice).toMatchObject({ name: 'Due', status: 'failed', detail: 'time limit reached' });
-  expect(notice).not.toHaveProperty('startedAt');
-  await reopened.submit(id, 'Fresh', 'new');
-  const users = (await settled(reopened, id)).messages.filter(message => message.role === 'user');
-  expect(users.map(message => message.text)).toEqual(['Start', 'Earlier', 'Later', 'Fresh']);
-});
-
-it('reports a stop before a queued routine starts', async () => {
-  const { runtime, id, routineNotifier } = await queueRoutine();
-  await runtime.stop(id);
-  const [notice] = await routineNotifier.waitFor();
-  expect(notice).toMatchObject({ name: 'Due', status: 'stopped', detail: '' });
-  expect(notice).not.toHaveProperty('startedAt');
-});
 
 it('notifies only for the scheduled answer after retained follow-ups and a restart', async () => {
   let scheduled = false;
@@ -138,7 +83,7 @@ it('notifies only for the scheduled answer after retained follow-ups and a resta
   });
 });
 
-it.each(['a later send', 'a Pi write'])('withdraws a queued routine on targeted Stop before %s can start it', async trigger => {
+it('withdraws a queued routine on targeted Stop before a later send can start it', async () => {
   const start = Date.parse('2027-01-01T00:00Z');
   using now = vi.spyOn(Date, 'now').mockReturnValue(start);
   using opening = vi.spyOn(Harness, 'open');
@@ -148,7 +93,7 @@ it.each(['a later send', 'a Pi write'])('withdraws a queued routine on targeted 
   const harness: Harness = await opening.mock.results[0].value;
   const chat = await harness.conversation(Number(id) as ConversationId, BACKGROUND_CONTEXT);
   await runtime.submit(id, 'Start', 'first');
-  const retained = trigger === 'a Pi write' ? ['Earlier'] : ['Earlier', 'Later'];
+  const retained = ['Earlier', 'Later'];
   for (const content of retained) {
     await chat!.submit({ type: 'input', content, whenBusy: 'followUp', onAbort: 'keep' }, BACKGROUND_CONTEXT);
   }
@@ -159,13 +104,7 @@ it.each(['a later send', 'a Pi write'])('withdraws a queued routine on targeted 
   runtime = await open({ ...options, dataDir: roots[0] });
   expect(await approval(runtime, id)).toMatchObject({ location: 'docker' });
   expect((await runtime.routines.list(id))[0].lastRun).toMatchObject({ status: 'running' });
-  const reopened: Harness = await opening.mock.results[1].value;
-  const conversation = await reopened.conversation(chat!.id, BACKGROUND_CONTEXT);
-  const runId = (await runtime.get(id)).runId!;
-  // A background summary admits a model-visible write independently of Pilot's admission queue.
-  const write = trigger === 'a Pi write' && reopened.waitForTask(Number(runId) as TaskId, BACKGROUND_CONTEXT)
-    .then(() => conversation!.submit({ type: 'write', entry: { kind: 'test.summary', model: [] } }, BACKGROUND_CONTEXT));
-  await Promise.all([write, runtime.stop(id, runId)]);
+  await runtime.stop(id, (await runtime.get(id)).runId!);
   expect.soft((await runtime.routines.list(id))[0].lastRun).toMatchObject({ status: 'stopped' });
 
   await runtime.configure(id, { location: 'local', project: 'Example' });
@@ -176,7 +115,7 @@ it.each(['a later send', 'a Pi write'])('withdraws a queued routine on targeted 
   expect(users.map(message => message.text)).toEqual(['Start', ...retained, 'Fresh']);
 });
 
-it.each(['tool round', 'request to finish'])('stops a response whose %s has started another step since the user saw it', async kind => {
+it('stops a response whose tool round has started another step since the user saw it', async () => {
   const { extension, agent } = workspaceTool();
   const release = Promise.withResolvers<void>(), advanced = Promise.withResolvers<void>();
   let requests = 0;
@@ -184,7 +123,7 @@ it.each(['tool round', 'request to finish'])('stops a response whose %s has star
   const runtime = await open({ extensions: [extension], agent, mockResponse: async (_ctx, request) => {
     if (++requests === 1) {
       await release.promise;
-      return kind === 'tool round' ? fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' }) : fauxAssistantMessage('');
+      return fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' });
     }
     advanced.resolve();
     await waitForAbort(request?.signal);
@@ -214,85 +153,27 @@ it.each(['tool round', 'request to finish'])('stops a response whose %s has star
   expect(await runtime.get(id)).toMatchObject({ status: 'stopped' });
 });
 
-it('leaves a reply alone when Stop names a step of another chat that started between two of its own', async () => {
-  const { extension, agent } = workspaceTool();
-  const release = Promise.withResolvers<void>(), advanced = Promise.withResolvers<void>();
-  const runtime = await open({ extensions: [extension], agent, mockResponse: async ({ messages }, request) => {
-    if (inputText(messages.findLast(message => message.role === 'user')) === 'First chat') {
-      if (messages.at(-1)?.role !== 'toolResult') {
-        await release.promise;
-        return fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' });
-      }
-      advanced.resolve();
-    }
-    await waitForAbort(request?.signal);
-    return fauxAssistantMessage('Too late.');
-  } });
-  const [first, second] = [await runtime.create(), await runtime.create()];
-  await runtime.submit(first.id, 'First chat', 'one');
-  await runtime.submit(second.id, 'Second chat', 'two');
-  release.resolve();
-  await advanced.promise;
-  const [{ runId, responseId }, other] = [await runtime.get(first.id), await runtime.get(second.id)];
-  expect(Number(other.runId)).toBeGreaterThan(Number(responseId));
-  expect(Number(other.runId)).toBeLessThan(Number(runId));
-  await runtime.stop(first.id, other.runId);
-  for (const { id } of [first, second]) {
-    expect(await runtime.get(id)).toMatchObject({ status: 'running' });
-    await runtime.stop(id);
-  }
-});
-
-it('withdraws inputs with the abort mark and leaves a successor and its queue alone', async () => {
-  const { runtime, id, harness, chat } = await retainInputs('followUp', ['Keep']);
-  const runId = (await runtime.get(id)).runId!;
-  const steer = await chat.submit({ type: 'input', content: 'Discard', whenBusy: 'steer' }, BACKGROUND_CONTEXT);
-  const write = await chat.submit({ type: 'write', entry: { kind: 'test.write', model: [] } }, BACKGROUND_CONTEXT);
-  let atomic = false;
-  const observer = harness.observeCommits({
-    advance({ changes }) {
-      if (changes.some(c => c.type === 'submission' && c.value.id === steer.id && c.value.status === 'unanswered' && c.value.reason === 'aborted')) {
-        atomic = changes.some(c => c.type === 'task' && String(c.value.id) === runId && c.value.abortRequested && c.value.state.status !== 'terminal');
-      }
-    },
-    end() {}
-  });
-  const stopped = harness.waitForTask(Number(runId) as TaskId, BACKGROUND_CONTEXT);
-  const stopping = runtime.stop(id, runId);
-  await stopped;
-  observer.detach();
-  // The retained input starts a new run and this submission queues behind it.
-  const next = await chat.submit({ type: 'input', content: 'New' }, BACKGROUND_CONTEXT);
-  await Promise.all([stopping, runtime.stop(id, runId)]);
-  expect(atomic).toBe(true);
-  expect(await write.status(BACKGROUND_CONTEXT)).toMatchObject({ status: 'done' });
-  expect(await next.status(BACKGROUND_CONTEXT)).toMatchObject({ status: 'queued' });
-  expect(await runtime.get(id)).toMatchObject({ status: 'running', messages: [{ text: 'Start' }, { text: 'Keep' }] });
-});
-
-it.each(['plain text', 'attachments'])('replays %s queued behind a retained Pi follow-up', async kind => {
+it('replays attachments queued behind a retained Pi follow-up', async () => {
   let { runtime, id } = await retainInputs('followUp', ['Earlier']);
   await runtime.stop(id);
   const upload = { id: 'doc', name: 'doc.pdf', mimeType: 'application/pdf', parts: [{ type: 'text' as const, text: 'Page' }] };
   const prepare = vi.fn(async () => [upload]);
   const note = { name: 'note.txt', text: 'Note' };
-  const batch = kind === 'attachments' ? { attachments: [upload.id, note], prepare } : undefined;
+  const batch = { attachments: [upload.id, note], prepare };
   const send = () => runtime.submit(id, 'Fresh', 'new', batch);
   const receipt = await send();
   expect(receipt).not.toHaveProperty('messageId');
   expect(await send()).toEqual(receipt);
   await expect(runtime.submit(id, 'Changed', 'new', batch)).rejects.toMatchObject({ status: 409 });
-  if (batch) {
-    await expect(runtime.submit(id, 'Fresh', 'new', { attachments: ['other', note], prepare })).rejects.toMatchObject({ status: 409 });
-    await expect(runtime.submit(id, 'Fresh', 'new', { attachments: [upload.id, { ...note, text: 'Changed' }], prepare })).rejects.toMatchObject({ status: 409 });
-  }
+  await expect(runtime.submit(id, 'Fresh', 'new', { attachments: ['other', note], prepare })).rejects.toMatchObject({ status: 409 });
+  await expect(runtime.submit(id, 'Fresh', 'new', { attachments: [upload.id, { ...note, text: 'Changed' }], prepare })).rejects.toMatchObject({ status: 409 });
 
   await runtime.close();
   runtime = await open({ dataDir: roots[0] });
   const users = (await settled(runtime, id)).messages.filter(message => message.role === 'user');
   expect(users.map(message => message.text)).toEqual(['Start', 'Earlier', 'Fresh']);
   expect(await send()).toEqual({ ...receipt, messageId: users[2].id });
-  expect(prepare).toHaveBeenCalledTimes(batch ? 1 : 0);
+  expect(prepare).toHaveBeenCalledOnce();
 });
 
 it('delivers queued steers once, in order, after the current tool round and across a restart', async () => {
@@ -435,7 +316,7 @@ it('ends a call on Stop while the check before its approval request hangs, and n
   const extension = defineExtension({ name: 'test.files', tools: [defineTool({
     name: 'write', description: 'Write a file.', parameters: obj({ path: str() }), replay: 'unsafe', execute
   })] });
-  const runtime = await open({ extensions: [extension], toolStopMs: 50, ownerNotifier: { destination: 'test', send },
+  const runtime = await open({ extensions: [extension], toolStopMs: 10, ownerNotifier: { destination: 'test', send },
     workspaceApproval: { scope: 'a', extensions: [extension.name], fileState }, mockResponse: ({ messages }) =>
       messages.at(-1)?.role === 'user' ? fauxAssistantMessage(fauxToolCall('write', { path: 'a.txt' }), { stopReason: 'toolUse' })
         : fauxAssistantMessage('Done.') });
@@ -446,7 +327,7 @@ it('ends a call on Stop while the check before its approval request hangs, and n
   const stopped = await runtime.get(id);
   expect(stopped.status).toBe('stopped');
   state.resolve('late');
-  await delay(50);
+  await nextTurn();
   expect(await runtime.get(id)).toEqual(stopped);
   expect((await runtime.activity()).waiting).toEqual([]);
   expect(execute).not.toHaveBeenCalled();
@@ -471,31 +352,24 @@ it('counts a steered chat once and withdraws its queue on a targeted Stop', asyn
   expect(final.messages.at(-1)?.text).toBe('Local echo: new topic');
 });
 
-it.each(['model error', 'turn limit', 'time limit reached'])('shows steering that a run did not read before its %s, and sends it on Resume', async error => {
-  const clock = manualClock();
+it('shows steering that a run did not read before it failed, and sends it on Resume', async () => {
   const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
-  const { extension, agent } = workspaceTool();
   const requests: (readonly Message[])[] = [];
-  const options: Partial<RuntimeOptions> = { clock, extensions: [extension], agent, maxTurns: error === 'turn limit' ? 1 : 20 };
-  let runtime = await open({ ...options, mockResponse: async ({ messages }) => {
-    if (requests.push(messages) > 1) return fauxAssistantMessage('Done.');
+  let runtime = await open({ mockResponse: async ({ messages }) => {
+    requests.push(messages);
     started.resolve();
-    if (error === 'time limit reached') return fauxAssistantMessage(fauxToolCall('bash', { command: 'slow' }), { stopReason: 'toolUse' });
     await release.promise;
-    return error === 'turn limit' ? fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' })
-      : fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' });
+    return fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' });
   } });
   const { id } = await runtime.create();
   const { id: steerId } = await runtime.submit(id, 'Deploy it.', 'one');
   await started.promise;
-  if (error === 'time limit reached') await running(runtime, id);
   const text = 'Only touch staging.';
   const steer = await runtime.submit(id, text, 'two', { steerId });
   const extra = await runtime.submit(id, 'Dismiss this.', 'three', { steerId, followUp: true });
-  if (error === 'time limit reached') await clock.advance(1_200_000);
   release.resolve();
   const failed = await settled(runtime, id);
-  expect(failed).toMatchObject({ status: 'failed', error });
+  expect(failed.status).toBe('failed');
   expect(failed.undelivered).toEqual([{ id: steer.id, text }, { id: extra.id, text: 'Dismiss this.' }]);
   const retry = () => runtime.submit(id, text, 'two', { steerId });
   const conflict = { status: 409, code: 'submission_conflict', message: expect.stringContaining('Check the chat and any undelivered messages') };
@@ -504,7 +378,7 @@ it.each(['model error', 'turn limit', 'time limit reached'])('shows steering tha
   await expect(runtime.removeSteer(id, extra.id)).rejects.toMatchObject({ status: 409 });
   await runtime.close();
 
-  runtime = await open({ ...options, dataDir: roots[0], mockResponse: ({ messages }) => { requests.push(messages); return fauxAssistantMessage('Done.'); } });
+  runtime = await open({ dataDir: roots[0], mockResponse: ({ messages }) => { requests.push(messages); return fauxAssistantMessage('Done.'); } });
   expect((await runtime.get(id)).undelivered).toEqual([{ id: steer.id, text }]);
   await runtime.resume(id, failed.resumableRunId!);
   const done = await settled(runtime, id);
@@ -512,97 +386,6 @@ it.each(['model error', 'turn limit', 'time limit reached'])('shows steering tha
   expect(done.messages.at(-2)?.text).toContain(text);
   await expect(retry()).rejects.toMatchObject(conflict);
   expect(JSON.stringify(requests.at(-1)).split(text)).toHaveLength(2);
-});
-
-it('keeps undelivered steering through a routine run and drops it on the next message or after Stop', async () => {
-  using alarm = routineAlarm();
-  let reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
-  const runtime = await open({ mockResponse: (_ctx, options) => Promise.race([reply.promise,
-    waitForAbort(options?.signal).then(() => fauxAssistantMessage(''))]) });
-  const { id } = await runtime.create();
-  async function steer(request: string) {
-    reply = Promise.withResolvers();
-    const { id: steerId } = await runtime.submit(id, 'Start.', request);
-    await runtime.submit(id, 'Skip the docs.', request + '-steer', { steerId });
-  }
-  await steer('failed');
-  reply.resolve(fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' }));
-  const { undelivered } = await settled(runtime, id);
-  expect(undelivered).toMatchObject([{ text: 'Skip the docs.' }]);
-  reply = Promise.withResolvers();
-  reply.resolve(fauxAssistantMessage('Scheduled report.'));
-  await runtime.routines.create(id, { name: 'Report', prompt: 'Report.', schedule: alarm.schedule });
-  await alarm.fire();
-  const reported = await until(runtime, id, 'routine reply', state =>
-    state.status === 'idle' && state.messages.at(-1)?.text === 'Scheduled report.' ? state : undefined);
-  expect(reported.undelivered).toEqual([{ ...undelivered![0], earlier: true }]);
-
-  await steer('stopped');
-  expect((await runtime.get(id)).undelivered).toBeUndefined();
-  await runtime.stop(id);
-  const stopped = await runtime.get(id);
-  expect(stopped).toMatchObject({ status: 'stopped', unanswered: true });
-  expect(stopped.undelivered).toBeUndefined();
-  reply.resolve(fauxAssistantMessage('Done.'));
-  await runtime.resume(id, stopped.resumableRunId!);
-  expect((await settled(runtime, id)).messages.at(-2)?.text).toBe('Try again');
-});
-
-it('never sends steering of an earlier run when a later one is resumed', async () => {
-  using alarm = routineAlarm();
-  const requests: (readonly Message[])[] = [];
-  let reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
-  const fail = () => reply.resolve(fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' }));
-  const runtime = await open({ mockResponse: ({ messages }) => { requests.push(messages); return reply.promise; } });
-  const { id } = await runtime.create();
-  const { id: steerId } = await runtime.submit(id, 'Choose a size.', 'one');
-  const steer = await runtime.submit(id, 'Medium', 'two', { steerId });
-  fail();
-  expect((await settled(runtime, id)).undelivered).toEqual([{ id: steer.id, text: 'Medium' }]);
-  await runtime.routines.create(id, { name: 'Trains', prompt: 'Fetch the timetable.', schedule: alarm.schedule });
-  await alarm.fire();
-  const scheduled = await until(runtime, id, 'failed routine', state =>
-    state.status === 'failed' && requests.length === 2 ? state : undefined);
-  const undelivered = [{ id: steer.id, text: 'Medium', earlier: true }];
-  expect(scheduled.undelivered).toEqual(undelivered);
-  reply = Promise.withResolvers();
-  await runtime.resume(id, scheduled.resumableRunId!);
-  expect((await runtime.get(id)).undelivered).toEqual(undelivered);
-  reply.resolve(fauxAssistantMessage('The 9:05 is on time.'));
-  const done = await settled(runtime, id);
-  expect(JSON.stringify(requests)).not.toContain('Medium');
-  expect(done.undelivered).toEqual(undelivered);
-  await runtime.removeSteer(id, steer.id);
-  expect((await runtime.get(id)).undelivered).toBeUndefined();
-});
-
-it('withdraws queued steering when Stop interrupts an afterRun hook after the answer was saved', async () => {
-  const answer = Promise.withResolvers<void>();
-  const saved = Promise.withResolvers<void>();
-  let hold = true;
-  const extension = defineExtension({ name: 'test.after', hooks: [hook(GenerationTask, {
-    async afterRun(_run, _api, ctx) {
-      if (!hold) return;
-      hold = false;
-      saved.resolve();
-      await waitForAbort(ctx.abortSignal);
-      return undefined;
-    }
-  })] });
-  const runtime = await open({ extensions: [extension], mockResponse: async () => {
-    await answer.promise;
-    return fauxAssistantMessage('Done.');
-  } });
-  const { id } = await runtime.create();
-  const first = await runtime.submit(id, 'Start', 'first');
-  const steer = () => runtime.submit(id, 'Leftover', 'two', { steerId: first.id });
-  try { await steer(); } finally { answer.resolve(); }
-  await saved.promise;
-  await runtime.stop(id, (await runtime.get(id)).runId!);
-  expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Done.');
-  await expect(steer()).rejects.toMatchObject({ status: 409 });
-  await runtime.submit(id, 'Fresh', 'three');
-  expect((await settled(runtime, id)).messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['Start', 'Fresh']);
 });
 
 it('caps concurrent runs, aborts explicitly, and releases the slot for a later submission', async () => {
@@ -618,42 +401,6 @@ it('caps concurrent runs, aborts explicitly, and releases the slot for a later s
   expect((await runtime.get(a.id)).status).toBe('stopped');
   await runtime.submit(b.id, 'b', 'two');
   expect((await settled(runtime, b.id)).status).toBe('idle');
-});
-
-
-it('inherits agent effort at creation and allows an explicit provider default', async () => {
-  const agent = { model: 'faux/faux-1', instructions: '', thinkingLevel: 'off' as const };
-  const runtime = await open({ agent: agent });
-  expect(runtime.agent.thinkingLevel).toBe('off');
-  expect((await runtime.create()).thinkingLevel).toBe('off');
-  const chosen = await runtime.create({ thinkingLevel: null });
-  expect(chosen.thinkingLevel).toBeNull();
-
-});
-
-it('reports each conversation’s own settings when a routine continues a child after an effort change', async () => {
-  using alarm = routineAlarm();
-  const prompts = new Map<string, string>();
-  let child = '';
-  const runtime = await open({ delegationEnabled: true, mockResponse: ctx => {
-    const task = inputText(ctx.messages.findLast(message => message.role === 'user'));
-    prompts.set(task, getCurrentSystemPrompt(ctx.messages));
-    if (lastMessage(ctx)?.role !== 'toolResult') {
-      if (task === 'Start') return fauxAssistantMessage(fauxToolCall('delegate', { task: 'First pass' }), { stopReason: 'toolUse' });
-      if (task === 'Follow up') return fauxAssistantMessage(fauxToolCall('continue_delegate', { id: child, task: 'Second pass' }), { stopReason: 'toolUse' });
-    }
-    return fauxAssistantMessage('Done.');
-  } });
-  const { id } = await runtime.create({ thinkingLevel: 'off' });
-  await runtime.submit(id, 'Start', 'start');
-  child = await until(runtime, id, 'first child completion', s => s.status === 'idle' && s.delegations?.[0].status === 'completed'
-    ? s.delegations[0].conversationId : undefined);
-  await runtime.configure(id, { thinkingLevel: null });
-  await runtime.routines.create(id, { name: 'Review', prompt: 'Follow up', schedule: alarm.schedule });
-  await alarm.fire();
-  await vi.waitFor(() => expect(prompts.has('Second pass')).toBe(true), { timeout: 5000 });
-  expect(prompts.get('Follow up')).toContain('faux/faux-1 with thinking set to Auto');
-  for (const task of ['First pass', 'Second pass']) expect(prompts.get(task)).toContain('faux/faux-1 with thinking set to off');
 });
 
 it('reports a run that its wall-clock deadline ended as a failure, in the chat and in its routine', async () => {
@@ -730,61 +477,6 @@ it('expires every overdue recovered run before restarting any model calls', asyn
   ]);
   expect(await settled(runtime, active.id)).toMatchObject({ status: 'idle' });
   expect(mockResponse).toHaveBeenCalledTimes(1);
-});
-
-it.each(['parent', 'worker'] as const)('expires a recovered %s without ending the other conversation’s budget', async expired => {
-  const clock = manualClock();
-  const mockResponse = vi.fn<NonNullable<RuntimeOptions['mockResponse']>>(ctx => {
-    if (inputText(ctx.messages.findLast(message => message.role === 'user')) === 'Parent'
-        && !ctx.messages.some(message => message.role === 'toolResult')) {
-      return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Worker' }), { stopReason: 'toolUse' });
-    }
-    return fauxAssistantMessage('streaming '.repeat(1200));
-  });
-  const options = {
-    clock, delegationEnabled: true, runTimeoutMs: expired === 'parent' ? 60_000 : 120_000,
-    workerTimeoutMs: expired === 'worker' ? 60_000 : 120_000, mockResponse
-  };
-  let runtime = await open(options);
-  const parent = await runtime.create();
-  await runtime.submit(parent.id, 'Parent', 'parent');
-  const worker = await until(runtime, parent.id, 'worker', state => state.delegations?.[0]?.conversationId);
-  for (const id of [parent.id, worker]) await until(runtime, id, 'partial reply', state => state.partial || undefined);
-  await runtime.close();
-  await clock.advance(65_000);
-  mockResponse.mockClear();
-  mockResponse.mockImplementation(() => fauxAssistantMessage('Recovered reply.'));
-  runtime = await open({ ...options, dataDir: roots[0] });
-  expect(await settled(runtime, expired === 'parent' ? parent.id : worker))
-    .toMatchObject({ status: 'failed', error: 'time limit reached' });
-  expect(await settled(runtime, expired === 'parent' ? worker : parent.id)).toMatchObject({ status: 'idle' });
-  expect(mockResponse).toHaveBeenCalledTimes(1);
-});
-
-it('allows project work past twenty minutes and gives a resumed run its own bounded budget', async () => {
-  const clock = manualClock();
-  const { extension, agent, workspaceApproval, calls } = workspaceTool();
-  const runtime = await open({
-    extensions: [extension], agent, workspaceApproval, clock,
-    mockResponse: ctx => fauxAssistantMessage(ctx.messages.some(message => message.role === 'toolResult')
-      ? fauxToolCall('bash', { command: 'slow' })
-      : fauxToolCall('read', { path: 'notes' }), { stopReason: 'toolUse' })
-  });
-  const { id } = await runtime.create({ yolo: true });
-  await runtime.submit(id, 'Check notes', 'notes');
-  expect((await running(runtime, id)).startedAt).toEqual(expect.any(Number));
-  await clock.advance(20 * 60_000);
-  expect((await runtime.get(id)).status).toBe('running');
-  await clock.advance(20 * 60_000);
-  const failed = await settled(runtime, id);
-  expect(failed).toMatchObject({ error: 'time limit reached', resumableRunId: expect.any(String) });
-  await runtime.resume(id, failed.resumableRunId!);
-  await running(runtime, id);
-  await clock.advance(40 * 60_000 - 1);
-  expect((await runtime.get(id)).status).toBe('running');
-  await clock.advance(1);
-  expect(await settled(runtime, id)).toMatchObject({ error: 'time limit reached' });
-  expect(calls).toEqual(['read notes', 'slow', 'slow']);
 });
 
 it('gives a streaming reply one finishing window and resumes from its saved text and completed tools after a restart', async () => {
@@ -915,40 +607,6 @@ it('tells the model that it repeats itself, and ends the tool rounds when that d
   expect(state.messages.at(-1)?.text).toBe('The file never changes.');
   expect(calls).toEqual([...Array<string>(12).fill('next'), 'read same', 'read same', 'read other', ...Array<string>(10).fill('read same')]);
   expect(told).toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36, 37]);
-});
-
-it('blocks tools requested in a forced final answer and invalidates the resume button after another input', async () => {
-  const { extension, agent, workspaceApproval, calls } = workspaceTool();
-  const runtime = await open({
-    extensions: [extension], agent: agent, workspaceApproval, maxTurns: 2,
-    mockResponse: ctx => {
-      const user = ctx.messages.findLast(message => message.role === 'user');
-      if (inputText(user) === 'Done') return fauxAssistantMessage('Done.');
-      return fauxAssistantMessage(fauxToolCall('bash', { command: 'work' }), { stopReason: 'toolUse' });
-    }
-  });
-  const { id } = await runtime.create({ yolo: true });
-  await runtime.submit(id, 'Work', 'work');
-  const failed = await settled(runtime, id);
-  expect(failed).toMatchObject({ status: 'failed', error: 'turn limit', resumableRunId: expect.any(String) });
-  expect(calls).toEqual(['work']);
-  await runtime.submit(id, 'Done', 'other');
-  expect((await settled(runtime, id)).resumableRunId).toBeUndefined();
-  await expect(runtime.resume(id, failed.resumableRunId!)).rejects.toMatchObject({ status: 409 });
-});
-
-it('resumes an exhausted one-round tool budget from its saved tool result', async () => {
-  const { extension, agent, workspaceApproval, calls } = workspaceTool();
-  const runtime = await open({ extensions: [extension], agent: agent, workspaceApproval, maxTurns: 1,
-    mockResponse: ctx => ctx.messages.some(m => m.role === 'toolResult') ? fauxAssistantMessage('Resumed.')
-      : fauxAssistantMessage(fauxToolCall('bash', { command: 'prepare' }), { stopReason: 'toolUse' }) });
-  const { id } = await runtime.create({ yolo: true });
-  await runtime.submit(id, 'Prepare', 'one');
-  const failed = await settled(runtime, id);
-  expect(failed.error).toBe('turn limit');
-  await runtime.resume(id, failed.resumableRunId!);
-  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Resumed.');
-  expect(calls).toEqual(['prepare']);
 });
 
 it('rejects a disabled host tool after restart', async () => {

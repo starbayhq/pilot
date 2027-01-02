@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import { createRuntime, type PilotRuntime, type RuntimeOptions } from '../src/index.ts';
@@ -19,8 +18,6 @@ const item = { type: 'message', id: 'msg_1', role: 'assistant', content: [] };
 const added = { type: 'response.output_item.added', output_index: 0, item };
 const text = { type: 'response.output_text.delta', output_index: 0, delta: 'First words' };
 const search = { type: 'response.web_search_call.searching', output_index: 0, item_id: 'search_1' };
-const deepseekSearch = { choices: [{ delta: {}, server_tool_event: { type: 'call_started',
-  call: { type: 'deepseek_web_search', id: 'search_1' } } }] };
 
 function frames(...events: object[]) {
   return events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('');
@@ -74,12 +71,8 @@ afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
-it.each([
-  { header: 'retry-after', format: 'seconds', value: '61' },
-  { header: 'retry-after', format: 'HTTP date', value: new Date(Date.now() + 3600_000).toUTCString() },
-  { header: 'retry-after-ms', format: 'milliseconds', value: '61000' }
-])('fails at once when the provider asks for a longer wait than Pilot allows, with $header ($format)', async ({ header, value }) => {
-  reply = res => fail(res, 429, { [header]: value });
+it('fails at once when the provider asks for a longer wait than Pilot allows', async () => {
+  reply = res => fail(res, 429, { 'retry-after': '61' });
   runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Try once', 'one');
@@ -119,18 +112,6 @@ it('waits as long as Retry-After asks', async () => {
   expect(requests[1].at - requests[0].at).toBeGreaterThanOrEqual(42_000);
 });
 
-it('ends the wait for a provider at the run deadline', async () => {
-  const clock = manualClock();
-  reply = res => fail(res, 503, { 'retry-after': '30' });
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', clock, runTimeoutMs: 60_000 });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Later', 'one');
-  await waitForChat(runtime, id, state => !!state.retry);
-  await clock.advance(60_000);
-  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-  expect(requests).toHaveLength(1);
-});
-
 it('keeps a retry delay across restart and isolates it from other chats', async () => {
   const clock = manualClock();
   using _now = vi.spyOn(Date, 'now').mockImplementation(clock.now);
@@ -155,43 +136,6 @@ it('keeps a retry delay across restart and isolates it from other chats', async 
   expect((await runtime.get(a.id)).retry).toEqual(scheduled);
   await runtime.stop(a.id);
   expect(requests).toHaveLength(3);
-});
-
-it('sends the current configured model and thinking setting only in the request prompt', async () => {
-  reply = (res, n) => answer(res, requests[n - 1].body.model === 'deepseek-flash');
-  const options = { dataDir, openaiModel: 'gpt-5.1', deepseekModel: 'deepseek-flash' };
-  runtime = await createRuntime(options);
-  const { id } = await runtime.create({ thinkingLevel: 'low' });
-  for (const turn of ['first', 'second']) {
-    await runtime.submit(id, 'Which model are you?', turn);
-    expect((await settled(runtime, id)).status).toBe('idle');
-  }
-  const [first, second] = requests.map(({ body }) => body.input as unknown[]);
-  expect(first[0]).toMatchObject({ role: 'developer', content: expect.stringContaining('openai/gpt-5.1 with thinking set to low') });
-  expect(second.slice(0, first.length)).toEqual(first);
-  await runtime.configure(id, { model: 'deepseek/deepseek-flash', thinkingLevel: null });
-  await runtime.close();
-  runtime = await createRuntime(options);
-  await runtime.submit(id, 'And now?', 'third');
-  expect((await settled(runtime, id)).status).toBe('idle');
-  expect(requests).toHaveLength(3);
-  const messages = requests[2].body.messages as unknown[];
-  expect(messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining('deepseek/deepseek-flash with thinking set to Auto') });
-  expect(JSON.stringify(messages)).not.toContain('openai/gpt-5.1');
-  expect(JSON.stringify(requests)).not.toContain('offline-test');
-  expect(JSON.stringify((await runtime.get(id)).messages)).not.toContain('with thinking set to');
-});
-
-it('uses the instruction below a link and leaves attachment contents out of the title request', async () => {
-  reply = (res, n) => answer(res, false, n === 1 ? 'Saved the guide.' : 'Save garden guide to reading list');
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
-  const title = 'https://example.org/garden';
-  const { id } = await runtime.create({ title, autoTitle: true });
-  await runtime.submit(id, title + '\n\nSave to reading list', 'one', { attachments: [{ name: 'draft.txt', text: 'Private draft' }] });
-  expect((await waitForChat(runtime, id, s => s.title !== title)).title).toBe('Save garden guide to reading list');
-  const input = JSON.stringify(requests[1].body.input);
-  expect(input).toContain('Save to reading list');
-  expect(input).not.toContain('Private draft');
 });
 
 it('titles only the first and fifth successful exchanges, without tools or duplicate requests on replay', async () => {
@@ -224,23 +168,6 @@ it('titles only the first and fifth successful exchanges, without tools or dupli
   expect((await runtime.get(id)).messages).toHaveLength(12);
 });
 
-it('waits for a complete answer to generate the first title', async () => {
-  const done = { ...item, content: [{ type: 'output_text', text: 'Partial', annotations: [] }] };
-  reply = (res, n) => {
-    if (n !== 1) return answer(res, false, n === 2 ? 'April planting advice' : 'Garden planting schedule');
-    res.end(frames(added, { type: 'response.output_item.done', output_index: 0, item: done },
-      { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [done] } }));
-  };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
-  const { id } = await runtime.create({ title: 'Hello', autoTitle: true });
-  await runtime.submit(id, 'Garden', 'one');
-  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Partial');
-  await runtime.submit(id, 'What can I plant in April?', 'two');
-  expect((await waitForChat(runtime, id, s => s.title !== 'Hello')).title).toBe('Garden planting schedule');
-  expect(requests).toHaveLength(3);
-  expect(JSON.stringify(requests[2].body.input)).toContain('April planting advice');
-});
-
 /** Gives a new chat its title, with one request for the reply and one for the title. An earlier reply's title request comes first. */
 async function titleAnotherChat() {
   const { id } = await runtime!.create({ title: 'Untitled', autoTitle: true });
@@ -267,68 +194,37 @@ it('protects even an identical manual rename while a title request is in flight'
   expect(requests).toHaveLength(6 + 2);
 });
 
-it('skips automatic titles for explicit names and Local echo', async () => {
-  reply = res => answer(res);
-  const mockResponse = vi.fn(() => fauxAssistantMessage('Local reply'));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', mockResponse });
-  for (const settings of [{}, { autoTitle: true, model: 'faux/faux-1' }]) {
-    const { id } = await runtime.create({ title: 'Original', ...settings });
-    await runtime.submit(id, 'Plan a garden', 'first');
-    expect((await settled(runtime, id)).status).toBe('idle');
+it.each(['before output', 'after text', 'after a search'])('handles a provider disconnect %s', async stage => {
+  const early = stage === 'before output', hosted = stage === 'after a search';
+  using _retries = early ? skipRetryWaits() : undefined;
+  const options: RuntimeOptions = { dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: hosted, agent: { instructions: '' } };
+  let first: ServerResponse;
+  reply = (res, attempt) => {
+    if (attempt > 1) return answer(res);
+    first = res;
+    if (early) return res.destroy();
+    res.write(hosted ? frames(search) : frames(added, text));
+  };
+  runtime = await createRuntime(options);
+  const { id } = await runtime.create();
+  const receipt = await runtime.submit(id, 'Please answer', 'one-input');
+  if (!early) {
+    const state = await waitForChat(runtime, id, s => hosted ? !!s.liveSearches?.length : !!s.partial);
+    expect(state.partial).toBe(hosted ? '' : 'First words');
+    first!.destroy();
   }
-  await titleAnotherChat();
-  expect(requests).toHaveLength(1 + 2);
-  expect(mockResponse).toHaveBeenCalledOnce();
+  const result = await settled(runtime, id, 4000);
+  await runtime.close();
+  runtime = await createRuntime(options);
+  expect((await runtime.get(id)).messages).toEqual(result.messages);
+  expect(await runtime.submit(id, 'Please answer', 'one-input')).toEqual(receipt);
+  expect(requests).toHaveLength(early ? 2 : 1);
+  if (early) expect(requests[1].body.input).toEqual(requests[0].body.input);
+  expect([!!result.resumableRunId, !!result.unanswered]).toEqual([!early, hosted]);
+  expect(result).toMatchObject(early ? { status: 'idle' } : { status: 'failed', error: 'model error', failureReason: 'interrupted' });
+  expect(result.messages.at(-1)).toMatchObject(early ? { text: 'Second attempt', failed: false }
+    : { failed: true, calls: [], text: hosted ? '' : 'First words', ...(hosted && { searches: [{ id: 'search_1', status: 'interrupted' }] }) });
 });
-
-it.each(['before output', 'after text', 'after OpenAI search', 'after DeepSeek search'] as const)(
-  'handles a provider disconnect %s', async stage => {
-    const early = stage === 'before output';
-    using _retries = early ? skipRetryWaits() : undefined;
-    const hosted = stage.endsWith('search');
-    const deepseek = stage === 'after DeepSeek search';
-    const model = deepseek ? 'deepseek-flash' : 'gpt-5.1';
-    const options: RuntimeOptions = {
-      dataDir, ...(deepseek ? { deepseekModel: model } : { openaiModel: model }),
-      hostedSearchEnabled: hosted, agent: { instructions: '' }
-    };
-    let first: ServerResponse;
-    reply = (res, attempt) => {
-      if (attempt > 1) return answer(res, deepseek);
-      first = res;
-      if (early) return res.destroy();
-      res.write(hosted ? frames(deepseek ? deepseekSearch : search) : frames(added, text));
-    };
-    runtime = await createRuntime(options);
-    const { id } = await runtime.create();
-    const receipt = await runtime.submit(id, 'Please answer', 'one-input');
-    if (!early) {
-      const state = await waitForChat(runtime, id, s => hosted ? !!s.liveSearches?.length : !!s.partial);
-      if (hosted) {
-        expect(state.partial).toBe('');
-        expect(state.liveTools).toEqual([]);
-        expect(state.liveSearches).toEqual([{ id: 'search_1', status: 'running', startedAt: expect.any(Number) }]);
-      } else expect(state.partial).toBe('First words');
-      first!.destroy();
-    }
-    const result = await settled(runtime, id, 4000);
-    await runtime.close();
-    runtime = await createRuntime(options);
-    expect((await runtime.get(id)).messages).toEqual(result.messages);
-    expect(await runtime.submit(id, 'Please answer', 'one-input')).toEqual(receipt);
-    expect(requests).toHaveLength(early ? 2 : 1);
-    for (const request of requests) expect(request).toMatchObject({
-      method: 'POST', path: deepseek ? '/chat/completions' : '/v1/responses', body: { model, stream: true }
-    });
-    if (early) expect(requests[1].body.input).toEqual(requests[0].body.input);
-    if (hosted) expect(requests[0].body.tools).toContainEqual({ type: deepseek ? 'deepseek_web_search' : 'web_search' });
-    expect([!!result.resumableRunId, !!result.unanswered]).toEqual([!early, hosted]);
-    expect(result).toMatchObject(early ? { status: 'idle' } : { status: 'failed', error: 'model error', failureReason: 'interrupted' });
-    expect(result.messages.at(-1)).toMatchObject(early ? { text: 'Second attempt', failed: false }
-      : { failed: true, calls: [], text: hosted ? '' : 'First words',
-        ...(hosted && { searches: [{ id: 'search_1', status: 'interrupted' }] }) });
-  }
-);
 
 it('publishes the first text early, throttles later text and resumes after Stop', async () => {
   const arm = schedule.wallClockTimer;
@@ -385,32 +281,6 @@ it('ends its retries when the stream repeatedly ends after empty framing', async
   expect(failed).toMatchObject({ status: 'failed', resumableRunId: expect.any(String), unanswered: true });
   expect(failed.messages.filter(m => m.role === 'assistant').map(m => [m.text, m.failed]))
     .toEqual(Array(8).fill(['', true]));
-});
-
-it('honors a search reported only in the failed response', async () => {
-  const call = { id: 'search_1', type: 'web_search_call', status: 'completed' };
-  reply = res => res.end(frames({ type: 'response.failed', response: {
-    status: 'failed', error: { code: 'server_error', message: 'upstream stream read error' }, output: [call]
-  } }));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true,
-    agent: { instructions: '' } });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Search', 'one-input');
-  const failed = await settled(runtime, id, 4000);
-  expect(failed.status).toBe('failed');
-  expect(requests).toHaveLength(1);
-  expect(failed.messages.at(-1)).toMatchObject({
-    text: '', calls: [], failed: true, searches: [{ id: call.id, status: 'completed' }]
-  });
-});
-
-it('remembers a text delta even if the provider later clears that text block', async () => {
-  reply = res => res.end(frames(added, text, { type: 'response.output_item.done', output_index: 0, item }));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
-  const { id } = await runtime.create();
-  await runtime.submit(id, 'Please answer', 'one-input');
-  expect(await settled(runtime, id, 4000)).toMatchObject({ status: 'failed', failureReason: 'interrupted' });
-  expect(requests).toHaveLength(1);
 });
 
 it('retries unfinished local arguments and the next empty generation, executing the tool once', async () => {

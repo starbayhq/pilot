@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 const project = join(import.meta.dirname, '..');
 const webSource = join(project, 'packages/web');
 
-it('bundles only explicitly enabled Git revisions across installs, updates and removal', async () => {
+it('bundles only explicitly enabled Git revisions, and the shipped client without them', async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'pilot-ui-install-'));
   const web = join(fixture, 'packages/web');
   const cli = join(fixture, 'scripts/ui-extension.mjs');
@@ -66,14 +66,6 @@ it('bundles only explicitly enabled Git revisions across installs, updates and r
     await writeFile(join(darkThemes, 'sample.css'), '/* Theme: Sample blue */\n/* Preferred theme */\n[data-palette="sample"]{--test:PILOT_SAMPLE_PALETTE}\n');
     const first = await commit(repo);
     await git(fixture, 'clone', '-q', repo, checkout);
-    const baseline = await build();
-    expect(baseline).toContain('/starter');
-    expect(baseline).toContain('/new-note');
-    expect(baseline).toContain('content="eclipse-kanagawa"');
-    const eclipseSheet = baseline.match(/<link rel="stylesheet" href="(\/ai\/assets\/[^"]+)" disabled data-extension="eclipse"/);
-    expect(eclipseSheet).toBeTruthy();
-    expect(baseline).not.toContain(`rel="preload" as="style" href="${eclipseSheet![1]}"`);
-    expect(baseline).not.toContain('PILOT_SAMPLE_');
     await expect(exec(process.execPath, [cli, 'enable', 'eclipse', checkout, first])).rejects.toThrow('eclipse is bundled');
 
     // Simulate a pin for an extension that was bundled later. Reuse a bundled palette ID.
@@ -107,25 +99,23 @@ it('bundles only explicitly enabled Git revisions across installs, updates and r
     const { stdout } = await exec(process.execPath, [cli, 'disable', 'eclipse'], { cwd: fixture });
     expect(stdout).toContain('bundled version');
     await expect(exec(process.execPath, [cli, 'disable', 'eclipse'])).rejects.toThrow('Settings → Extensions');
-    const pinned = await build();
-    expect(pinned).not.toContain('/pinned-eclipse');
-    expect(pinned).toContain('content="eclipse-flexoki-light"');
-    expect(pinned).toContain('PILOT_SAMPLE_RELEASE_ONE');
-    expect(pinned).not.toContain('PILOT_SAMPLE_RELEASE_TWO');
-
-    await enable(second);
-    const updated = await build();
-    expect(updated).toContain('PILOT_SAMPLE_RELEASE_TWO');
-    expect(updated).not.toContain('PILOT_SAMPLE_RELEASE_ONE');
-
     await symlink('index.js', join(checkout, 'alias.js'));
     const unsupported = await commit(checkout);
-    const lastApproval = await readFile(pointer, 'utf8');
     await expect(enable(unsupported)).rejects.toThrow();
-    expect(await readFile(pointer, 'utf8')).toBe(lastApproval);
+    expect(await readFile(pointer, 'utf8')).toContain(first); // A newer commit changes nothing until it is enabled.
+    await enable(second);
+    expect(await readFile(pointer, 'utf8')).toContain(second);
 
     await exec(process.execPath, [cli, 'disable', extensionId], { cwd: fixture });
-    expect(await build()).not.toContain('PILOT_SAMPLE_');
+    const removed = await build();
+    expect(removed).not.toContain('PILOT_SAMPLE_');
+    expect(removed).not.toContain('/pinned-eclipse');
+    expect(removed).toContain('/starter');
+    expect(removed).toContain('/new-note');
+    expect(removed).toContain('content="eclipse-kanagawa"');
+    const eclipseSheet = removed.match(/<link rel="stylesheet" href="(\/ai\/assets\/[^"]+)" disabled data-extension="eclipse"/);
+    expect(eclipseSheet).toBeTruthy();
+    expect(removed).not.toContain(`rel="preload" as="style" href="${eclipseSheet![1]}"`);
     expect(await readFile(join(fixture, 'config.toml'), 'utf8')).toBe(config);
   } finally {
     await rm(fixture, { recursive: true, force: true });

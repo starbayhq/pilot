@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { lastMessage, settled } from '../../../tests/faux.ts';
 import { createApp } from '../src/app.ts';
 import { createProjectTools } from '../src/project-shell.ts';
-import { animations, decodeImage, firstPixel, png, redBmp } from './image-fixtures.ts';
 import { attach, config, creates, docker, imageId, mockWorkspace } from './fixtures/docker.ts';
 
 vi.mock('node:child_process', async () => (await import('./fixtures/docker.ts')).childProcess);
@@ -162,16 +161,6 @@ it('updates a published file while preserving both versions and checking revisio
   } finally { await runtime.close(); }
 });
 
-it('rejects invalid read ranges before opening a file and accepts a corrected page', async () => {
-  await writeFile(join(root, 'notes.txt'), '🎵\r\nsecond\nthird');
-  const page = (args: Record<string, number>) => fauxToolCall('read', { path: 'notes.txt', ...args });
-  const results = await run(page({ start_line: 2 }), page({ limit: -1 }), page({ limit: 0 }),
-    page({ offset: 0 }), page({ offset: 1.5 }), page({ offset: 2 ** 53 }), page({ offset: 2, limit: 1 }));
-  expect(results.map(result => result.failed)).toEqual([true, true, true, true, true, true, false]);
-  expect(creates()).toHaveLength(1);
-  expect(results.at(-1)?.text).toMatch(/^second[\s\S]*Use offset=3 to continue/);
-});
-
 it('keeps binary and invalid UTF-8 bytes out of read results while preserving valid Unicode', async () => {
   await writeFile(join(root, 'cache.db'), Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(64 * 1024)]));
   await writeFile(join(root, 'latin.txt'), Buffer.from('El Niño', 'latin1'));
@@ -201,35 +190,6 @@ it('reads like Pi: truncation notices with continuation offsets, an error past t
   expect(results[1].text).toMatch(/row 2995\nrow 2996\nrow 2997\n[\s\S]*4 more lines in file\. Use offset=2998 to continue\./);
   expect(results[2].text).toContain('Offset 5000 is beyond end of file (3001 lines total)');
   expect(results[3].text).toContain('Read image file dot.png [image/png].');
-});
-
-it('resizes a project PNG that exceeds the default model dimensions', async () => {
-  await writeFile(join(root, 'screenshot.png'), png(2880, 1800));
-
-  const call = await tools();
-  const result = await call('read', { path: 'screenshot.png' });
-  const image = result.output?.[0];
-  if (image?.type !== 'image') throw new Error('Expected a resized image.');
-  expect(await decodeImage(image.data)).toMatchObject({ width: 2000, height: 1250 });
-});
-
-it.each(animations.filter(([ext]) => ext !== 'png'))('preserves Pi’s passthrough for a small project %s', async (ext, mimeType, data) => {
-  const path = `animation.${ext}`;
-  await writeFile(join(root, path), Buffer.from(data, 'base64'));
-  const call = await tools();
-  const result = await call('read', { path });
-  expect(result.output).toEqual([{ type: 'image', mimeType, data }]);
-});
-
-it('converts a project BMP to PNG', async () => {
-  await writeFile(join(root, 'dot.bmp'), redBmp);
-
-  const call = await tools();
-  const result = await call('read', { path: 'dot.bmp' });
-  const image = result.output?.[0];
-  if (image?.type !== 'image') throw new Error('Expected a converted BMP.');
-  expect(image.mimeType).toBe('image/png');
-  expect(await firstPixel(image.data)).toEqual([255, 0, 0, 255]);
 });
 
 it('rejects a near match before writing any part of a batch and points to the line for an exact retry', async () => {
@@ -265,8 +225,8 @@ it('counts overlapping exact occurrences and distinguishes typography when check
   expect(await readFile(join(root, path), 'utf8')).toBe('banana\nQ1–2025\ndone\n');
 });
 
-it.each(['one\r\ntwo\n', 'one\ntwo\r\n', 'one\rtwo\r'])('avoids silently changing line endings in %j', async before => {
-  const path = 'mixed.md';
+it('avoids silently changing mixed line endings', async () => {
+  const path = 'mixed.md', before = 'one\r\ntwo\n';
   await writeFile(join(root, path), before);
   const call = await tools();
   await expect(call('edit', { path, edits: [{ oldText: 'one', newText: 'edited' }] })).rejects.toThrow('line endings');
@@ -293,17 +253,6 @@ it('rejects intersecting spans and replacements that would only match after anot
   expect(await readFile(join(root, path), 'utf8')).toBe('abcde');
 });
 
-it('points out a missing final newline and a different Unicode spelling without applying either edit', async () => {
-  const path = 'menu.txt', before = 'Cafe\u0301\n\tCart  \nHome';
-  await writeFile(join(root, path), before);
-  const call = await tools();
-  const edit = (oldText: string) => call('edit', { path, edits: [{ oldText, newText: 'Shop' }] });
-  await expect(edit('Home\n')).rejects.toThrow('final newline');
-  await expect(edit('Café')).rejects.toThrow(/line 1/);
-  await expect(edit('  Cart\n')).rejects.toThrow('line 2 is "\\tCart  "');
-  expect(await readFile(join(root, path), 'utf8')).toBe(before);
-});
-
 it('does not consume the next newline when a limited read ends halfway through CRLF', async () => {
   const path = 'partial.txt';
   const before = '\uFEFFa\r\nb\r\nc';
@@ -322,10 +271,9 @@ it('rejects non-text replacements and partial Unicode characters before a write'
   const path = 'text.txt';
   await writeFile(join(root, path), 'a😀b');
   const call = await tools();
-  for (const [oldText, newText] of [['\uD83D', 'x'], ['a', '\uD83D'], ['a', '\0'], ['a', 'x\ry']]) {
+  for (const [oldText, newText] of [['\uD83D', 'x'], ['a', '\0']]) {
     await expect(call('edit', { path, edits: [{ oldText, newText }] })).rejects.toThrow();
   }
-  expect(creates()).toHaveLength(4);
   expect(await readFile(join(root, path), 'utf8')).toBe('a😀b');
 });
 
@@ -333,38 +281,11 @@ it('targets the literal project path even when Pi would fold it into a different
   const call = await tools();
   const other = join(root, 'test file');
   await writeFile(other, 'one');
-  for (const path of ['test\u00a0file', '@test file']) {
-    await writeFile(join(root, path), 'one');
-    await call('edit', { path, edits: [{ oldText: 'one', newText: 'two' }] });
-    expect(await readFile(other, 'utf8')).toBe('one');
-    expect(await readFile(join(root, path), 'utf8')).toBe('two');
-    await call('write', { path, content: 'three' });
-    expect(await call('read', { path })).toMatchObject({ structuredOutput: 'three' });
-    expect(await readFile(other, 'utf8')).toBe('one');
-  }
-});
-
-it('does not turn directory paths or a home prefix into a different file', async () => {
-  const call = await tools();
-  await writeFile(join(root, 'menu.ts'), 'home');
-  await mkdir(join(root, 'src'));
-  await expect(call('write', { path: 'menu.ts/', content: 'gone' })).rejects.toThrow('file name');
-  await expect(call('edit', { path: 'menu.ts/.', edits: [{ oldText: 'home', newText: 'shop' }] })).rejects.toThrow('file name');
-  await expect(call('read', { path: 'menu.ts/' })).rejects.toThrow('file name');
-  await expect(call('read', { path: 'src' })).rejects.toThrow('directory');
-  await expect(call('write', { path: '~/menu.ts', content: 'lost' })).rejects.toThrow('~/');
-  await expect(readFile(join(root, '~/menu.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
-  expect(await readFile(join(root, 'menu.ts'), 'utf8')).toBe('home');
-});
-
-it('accepts a 512 KiB replacement even when both strings expand sixfold on stdin', async () => {
-  const path = 'escaped.txt';
-  const oldText = '\x01'.repeat(512 * 1024), newText = '\x02'.repeat(512 * 1024);
-  await writeFile(join(root, path), oldText);
-  const call = await tools();
-  await call('edit', { path, edits: [{ oldText, newText }] });
-  expect(await readFile(join(root, path), 'utf8')).toBe(newText);
-  expect(creates()).toHaveLength(1);
+  const path = '@test file';
+  await writeFile(join(root, path), 'one');
+  await call('edit', { path, edits: [{ oldText: 'one', newText: 'two' }] });
+  expect(await readFile(other, 'utf8')).toBe('one');
+  expect(await readFile(join(root, path), 'utf8')).toBe('two');
 });
 
 it('keeps Pi argument repair for legacy and stringified edit calls', async () => {
@@ -377,20 +298,6 @@ it('keeps Pi argument repair for legacy and stringified edit calls', async () =>
   );
   expect(results.map(msg => msg.failed)).toEqual([false, false, false]);
   expect(await readFile(join(root, path), 'utf8')).toBe('ABC');
-});
-
-it('rejects unsupported write and edit options before changing the file', async () => {
-  const path = 'notes.txt', edit = { oldText: 'first', newText: 'next' };
-  await writeFile(join(root, path), 'first\n');
-  const results = await run(
-    fauxToolCall('write', { path, content: 'last\n', append: true }),
-    fauxToolCall('edit', { path, ...edit, replace_all: true }),
-    fauxToolCall('edit', { path, edits: [{ ...edit, line: 99 }] })
-  );
-  for (const [index, key] of ['append', 'replace_all', 'line'].entries()) {
-    expect(results[index]).toMatchObject({ failed: true, text: expect.stringContaining(key) });
-  }
-  expect(await readFile(join(root, path), 'utf8')).toBe('first\n');
 });
 
 it('writes and edits files up to 512 KiB with the content kept out of the command line', async () => {

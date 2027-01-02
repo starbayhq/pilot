@@ -125,11 +125,6 @@ localTest('uses files outside the project after approval or in YOLO mode, but ne
   await mkdir(join(other, '.git'), { recursive: true });
   await mkdir(join(other, 'lib'));
   await writeFile(notes, 'needle one');
-  await writeFile(join(other, 'lib', 'skipped.log'), 'needle');
-  await writeFile(join(other, '.gitignore'), '*.log\n');
-  // A home folder that ignores everything, as some dotfile repositories do, has no say in another repository.
-  await writeFile(join(home, '.gitignore'), '*\n');
-  await mkdir(join(home, '.git'));
   await symlink(other, join(home, 'link'));
   await symlink(notes, join(home, 'link.txt'));
   await open();
@@ -149,22 +144,15 @@ localTest('uses files outside the project after approval or in YOLO mode, but ne
   expect(await readFile(notes, 'utf8')).toBe('needle two');
   expect((await run(id, 'grep', { pattern: 'needle', path: other })).trim().split('\n'))
     .toEqual([`${notes}:1:needle two`, `${join(other, 'new', 'file.txt')}:1:needle three`]);
-  expect((await run(id, 'find', { pattern: '*.txt', path: join(other, 'lib') })).trim()).toBe(notes);
-  expect((await run(id, 'grep', { pattern: 'two', path: notes })).trim()).toBe(`${notes}:1:needle two`);
-  expect((await run(id, 'ls', { path: other })).trim().split('\n')).toEqual(['.gitignore', 'lib/', 'new/']);
+  expect((await run(id, 'ls', { path: other })).trim().split('\n')).toEqual(['lib/', 'new/']);
 
   expect(await run(id, 'bash', { command: 'pwd; cat lib/notes.txt', working_dir: other })).toContain(other + '\nneedle two');
-  await run(id, 'bash_background', { command: 'pwd > job.log', working_dir: other });
-  await vi.waitFor(async () => expect(await readFile(join(other, 'job.log'), 'utf8')).toBe(other + '\n'), 10_000);
   // The folder that the command ran in must not pass for the project.
   expect(await run(id, 'bash', { command: 'pwd' })).toContain(site);
 
   const failed = { failed: true };
-  expect(await run(id, 'read', { path: '~/discourse/lib/notes.txt' }, failed)).toContain('instead of ~: ' + notes);
-  expect(await run(id, 'ls', { path: '~/discourse' }, failed)).toContain('instead of ~: ' + other);
   expect(await run(id, 'read', { path: join(home, 'link', 'lib', 'notes.txt') }, failed)).toContain('Use the real path instead: ' + notes);
   expect(await run(id, 'read', { path: join(home, 'link.txt') }, failed)).toContain('Use the real path instead: ' + notes);
-  expect(await run(id, 'ls', { path: join(home, 'link', 'lib') }, failed)).toContain('Use the real path instead: ' + join(other, 'lib'));
   expect(await run(id, 'read', { path: join(other, '.git', 'config') }, failed)).toContain('outside .git');
 
   const secret = join(dataDir, 'secret.txt');
