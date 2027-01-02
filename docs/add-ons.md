@@ -4,23 +4,13 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 ## Add one
 
-Pilot comes with an add-on that isn’t switched on, [Goal](../addons/goal/server.mjs). Run this in Pilot’s folder:
+Open **Settings → Extensions**. Pilot shows what an add-on contains and asks before it adds it. There are three ways to get one:
 
-```sh
-pnpm addon add goal
-```
+- **From Pilot.** [Goal](../addons/goal/server.mjs) comes with Pilot and isn’t switched on. Choose **Add**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
+- **From a Git repository.** Enter its web address. End it with `#v1` to choose a tag or a branch.
+- **From a file.** Choose **Add from a file** and pick a `.tar.gz` that someone sent you.
 
-The command shows the files and asks before it adds them. **Settings → Extensions** does the same with a click, and takes the web address of a Git repository. Reload the page after the command, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
-
-| Command | What it does |
-| --- | --- |
-| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. End a Git address with `#v1` to choose a tag or a branch. An add-on that comes with Pilot goes by its ID. |
-| `pnpm addon list` | Shows your add-ons. |
-| `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
-| `pnpm addon remove <id>` | Removes one. What it saved stays. |
-| `pnpm addon copy <id> [folder]` | Copies its files into a new folder, to share or change them. |
-
-Chats get a change with their next message. The page shows a change from Settings at once, and one from the command after a reload. **Settings → Extensions** also updates, turns off and removes add-ons, and says why one could not load. Where you sign in with a passkey, Pilot asks for it before it runs new code. If an update fails to load, the previous version runs until Pilot restarts.
+You can also update, turn off and remove add-ons there, and see why one could not load. Removing one keeps what it saved. Chats get a change with their next message. Where you sign in with a passkey, Pilot asks for it before it runs new code. If an update fails to load, the previous version runs until Pilot restarts.
 
 **Only add code that you have read or whose author you trust.** An add-on can do everything that Pilot can. Its `server.mjs` can read your chats, keys and files, and its `web.js` acts as you. Pilot keeps its own copy of the files, so a later change at the source reaches you only when you add it again.
 
@@ -30,7 +20,7 @@ Say what you want in any chat, for example “Make me an add-on that shows today
 
 The model can’t see what happens in the page. If a button or a panel looks wrong, tell it what you see.
 
-To allow changes only with the command, put `"pilot.add-ons"` in [`extensions.disabled`](server.md#configuration). Add-ons that you have keep working.
+To allow changes only [from a terminal](#try-a-change), put `"pilot.add-ons"` in [`extensions.disabled`](server.md#configuration). Add-ons that you have keep working.
 
 ## Make one
 
@@ -50,7 +40,7 @@ standup/
 
 The ID can have up to 24 lowercase letters, digits and single hyphens, and starts with a letter. Files are used as they are. To write Svelte, React or TypeScript, compile it first and publish the result. Pilot installs no packages, so bundle what you need. A folder can hold up to 1,000 files and 20 MB, without links.
 
-To share an add-on, put the folder in a Git repository with `addon.json` at the top. `pnpm addon copy <id>` makes such a folder from one that was made in a chat. Others add it with the repository’s address.
+To share an add-on, such as one that was made in a chat, choose **Download** next to it in **Settings → Extensions**. Others add that file there. For more than a few people, put the folder in a Git repository with `addon.json` at the top. They add it with the repository’s address and get your changes with **Update**.
 
 ### Skills only
 
@@ -149,6 +139,14 @@ The styles of the page apply to your elements. Use its colors, such as `var(--mu
 
 ### Try a change
 
-Run `pnpm addon add <folder>` again after each change. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
+While you write an add-on, `pnpm addon` in Pilot’s folder adds it from your own folder. Run it again after each change, and reload the page. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. It also takes an SSH address. |
+| `pnpm addon list` | Shows your add-ons. |
+| `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
+| `pnpm addon remove <id>` | Removes one. What it saved stays. |
+| `pnpm addon copy <id> [folder]` | Copies its files into a new folder. |
 
 [Why add-ons work like this](adr-add-ons.md)

@@ -1,10 +1,13 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, mkdtempDisposable, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { bool, compile, map, obj, opt, str } from '@earendil-works/pi-schema';
 import { replacePrivateFile } from './private-file.ts';
 
@@ -129,6 +132,41 @@ export async function fetchAddon(source: string, cwd: string, signal?: AbortSign
   return { ...await readAddonFolder(checkout), source: shown + (ref ? '#' + ref : ''), commit: await git('-C', checkout, 'rev-parse', 'HEAD') };
 }
 
+/** Write the files into a folder that is there already. */
+export async function writeAddon(folder: string, files: AddonFiles['files'], mode?: { folder: number; file: number }) {
+  for (const [path, data] of files) {
+    await mkdir(dirname(join(folder, path)), { mode: mode?.folder, recursive: true });
+    await writeFile(join(folder, path), data, { mode: mode?.file, flag: 'wx' });
+  }
+}
+
+/** Both systems that Pilot runs on have tar. It never writes outside the folder. */
+async function tar(args: string[], input?: Buffer) {
+  const child = spawn('tar', args, { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  child.stdin.on('error', () => {}); // It can end before it has read everything.
+  child.stdin.end(input);
+  const [output, [status]] = await Promise.all([buffer(child.stdout), once(child, 'close')]);
+  if (status !== 0) throw new Error('tar failed with status ' + status);
+  return output;
+}
+
+/** One file to share an add-on with. It holds the same folder as a Git repository would. */
+export async function packAddon({ id, files }: AddonFiles) {
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));
+  await mkdir(join(temp.path, id));
+  await writeAddon(join(temp.path, id), files);
+  return gzipSync(await tar(['-cf', '-', '-C', temp.path, id]));
+}
+export async function unpackAddon(data: Buffer): Promise<FoundAddon> {
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));
+  // A small file can unpack to one that fills the disk.
+  try { await tar(['-xf', '-', '-C', temp.path], gunzipSync(data, { maxOutputLength: limits.bytes + limits.files * 2048 })); }
+  catch { throw new Error('Pilot cannot read this file. Choose one that Pilot made with Download.'); }
+  const [folder = '', ...more] = (await readdir(temp.path)).filter(name => !name.startsWith('.'));
+  if (more.length || !await isFolder(join(temp.path, folder))) throw new Error('This file does not hold one add-on.');
+  return { ...await readAddonFolder(join(temp.path, folder)), source: 'File' };
+}
+
 // A chat and Settings can change add-ons at the same moment, and each change writes the whole list.
 let line: Promise<unknown> = Promise.resolve();
 function inTurn<T>(change: () => Promise<T>) {
@@ -145,10 +183,7 @@ export const installAddon = (dataDir: string, addon: FoundAddon) => inTurn(async
   await mkdir(folder, { mode: 0o700, recursive: true });
   const staging = await mkdtemp(join(folder, '.new-'));
   try {
-    for (const [path, data] of files) {
-      await mkdir(dirname(join(staging, path)), { mode: 0o700, recursive: true });
-      await writeFile(join(staging, path), data, { mode: 0o600, flag: 'wx' });
-    }
+    await writeAddon(staging, files, { folder: 0o700, file: 0o600 });
     // The name is a hash of the contents, so a folder that is there already has the same files.
     await rename(staging, target).catch(error => { if (!['ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; });
   } finally { await rm(staging, { recursive: true, force: true }); }

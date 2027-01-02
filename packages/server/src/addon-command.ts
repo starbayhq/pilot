@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type FoundAddon } from './addon-files.ts';
+import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, writeAddon, type FoundAddon } from './addon-files.ts';
 import { commandName } from './build.ts';
 
 const usage = `Usage: ${commandName} addon <command>
@@ -50,11 +50,7 @@ export async function runAddonCommand(args: readonly string[], dataDir: string, 
     await mkdir(dirname(folder), { recursive: true });
     // Never write into a folder that holds something else.
     await mkdir(folder).catch(error => { throw error.code === 'EEXIST' ? new Error(`${folder} exists already. Choose another folder.`) : error; });
-    for (const [path, data] of files) {
-      const target = join(folder, path);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, data);
-    }
+    await writeAddon(folder, files);
     return `Copied ${subject} to ${folder}. To share it, put this folder in a Git repository. Others add it with the repository’s address.`;
   }
   if (command === 'add') {

@@ -1,7 +1,7 @@
 import { bool, obj, opt, str } from '@earendil-works/pi-schema';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import type { Context, Hono } from 'hono';
-import { changeAddon, fetchAddon, installAddon, readAddons, readOwnAddon, readOwnAddons, type FoundAddon } from './addon-files.ts';
+import { addonDir, changeAddon, fetchAddon, installAddon, packAddon, readAddonFolder, readAddons, readOwnAddon, readOwnAddons, unpackAddon, type FoundAddon } from './addon-files.ts';
 import type { Addons } from './addons.ts';
 import { body, boundedText, compileRequest } from './request.ts';
 
@@ -30,20 +30,31 @@ export function mountAddons(api: Hono, addons: Addons, dataDir: string, session:
     const own = await readOwnAddon(source);
     if (own) return own;
     // A folder or an SSH address uses what only the owner of this machine has. The command takes those.
-    if (!/^https:\/\//i.test(source)) throw new Error('Enter the web address of a Git repository, starting with https://. For a folder or another address, use pilot addon in a terminal.');
+    if (!/^https:\/\//i.test(source)) throw new Error('Enter the web address of a Git repository, starting with https://.');
     return fetchAddon(source, '/', signal);
   }
 
   api.get('/addons', async c => c.json(await list()));
-  api.post('/addons/find', async c => {
-    const request = await body(c, look);
-    const addon = await find({ ...request, source: request.source?.trim() }, AbortSignal.any([session(c), c.req.raw.signal])).catch(explain);
-    if (!addon) throw new RuntimeError(404, 'There is no such add-on.');
+  /** Keep it for the question, and say what it contains. */
+  async function show(c: Context, addon: FoundAddon) {
     found = addon;
     const { id, name, description, version, source, commit, parts, files } = addon;
     const current = (await readAddons(dataDir))[id];
     return c.json({ id, name, description, version, source, commit, parts, files: files.size,
       ...current && { replaces: current.source, ...current.version === version && !current.off && { same: true } } });
+  }
+  api.post('/addons/find', async c => {
+    const request = await body(c, look);
+    const addon = await find({ ...request, source: request.source?.trim() }, AbortSignal.any([session(c), c.req.raw.signal])).catch(explain);
+    if (!addon) throw new RuntimeError(404, 'There is no such add-on.');
+    return show(c, addon);
+  });
+  api.post('/addons/file', async c => show(c, await unpackAddon(Buffer.from(await c.req.arrayBuffer())).catch(explain)));
+  api.get('/addons/:id/file', async c => {
+    const id = c.req.param('id'), addon = (await readAddons(dataDir))[id];
+    if (!addon) throw new RuntimeError(404, 'There is no such add-on.');
+    const file = await packAddon(await readAddonFolder(addonDir(dataDir, id, addon.version)).catch(explain));
+    return c.body(file, 200, { 'Content-Type': 'application/gzip', 'Content-Length': String(file.length), 'Content-Disposition': `attachment; filename="${id}.tar.gz"` });
   });
   api.post('/addons', async c => {
     const { id, version } = await body(c, choice);

@@ -22,7 +22,7 @@ export function apiGuard({ origin, basePath, passkeyAuth, session }: {
 }) {
   const limitJson = bodyLimit({ maxSize: 128 * 1024, onError: c => c.json({ error: 'Request body exceeds 128 KiB.' }, 413) });
   const limitExtension = bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json({ error: 'Extension request exceeds 8 MiB.' }, 413) });
-  const limitUpload = bodyLimit({ maxSize: uploadLimit, onError: c => c.json({ error: 'Attachments must be 10 MiB or smaller.' }, 413) });
+  const limitUpload = bodyLimit({ maxSize: uploadLimit, onError: c => c.json({ error: 'A file must be 10 MiB or smaller.' }, 413) });
   return defineMiddleware(async (c, next) => {
     c.header('Cache-Control', 'no-store');
     const read = c.req.method === 'GET' || c.req.method === 'HEAD';
@@ -35,6 +35,6 @@ export function apiGuard({ origin, basePath, passkeyAuth, session }: {
       && (passkeyAuth ? isPublicPasskeyPost(path) : path === '/api/v1/session');
     if (!publicAccess && !publicLogin) session(c);
     if (path.startsWith('/api/v1/extensions/')) return limitExtension(c, next);
-    return c.req.method === 'POST' && path === '/api/v1/uploads' ? limitUpload(c, next) : limitJson(c, next);
+    return c.req.method === 'POST' && ['/api/v1/uploads', '/api/v1/addons/file'].includes(path) ? limitUpload(c, next) : limitJson(c, next);
   });
 }

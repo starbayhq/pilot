@@ -73,7 +73,7 @@ pnpm addon add https://github.com/example/goal#v1
 pnpm addon add ../goal
 ```
 
-The command copies the files, shows what they contain and asks. It runs none of them before the answer. `list`, `on`, `off` and `remove` cover the rest. Adding the same source again updates it. Settings does all of this too, except for folders and SSH addresses, which use what only the owner of the machine has.
+The command copies the files, shows what they contain and asks. It runs none of them before the answer. `list`, `on`, `off` and `remove` cover the rest. Adding the same source again updates it. Settings does all of this too, and is the place for everyone who doesn’t write add-ons. Folders and SSH addresses are left to the command, because they use what only the owner of the machine has. Instead of a folder, Settings takes the `.tar.gz` that its **Download** makes.
 
 Files go to `addons/<id>/<version>/` in the data directory, where the version is a hash of the contents. `addons/addons.json` names the active version of each. A new version is therefore a new path, which Node and the browser load fresh, and an interrupted update leaves the previous version active.
 

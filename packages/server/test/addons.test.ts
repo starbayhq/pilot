@@ -3,6 +3,7 @@ import { access, mkdir, mkdtempDisposable, readFile, readdir, symlink, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
@@ -239,7 +240,7 @@ async function signedIn({ runtime, addons }: { runtime: PilotRuntime; addons: Ad
   const origin = 'http://127.0.0.1:1969', token = 'a'.repeat(64);
   const app = createApp({ runtime, dataDir, token, origin, addons, enabledExtensions });
   const request = (path: string, method: string, data: unknown, Cookie: string) => app.request(origin + '/api/v1/' + path, { method,
-    headers: { Origin: origin, Cookie, ...data !== undefined && { 'Content-Type': 'application/json' } }, body: data === undefined ? undefined : JSON.stringify(data) });
+    headers: { Origin: origin, Cookie, ...data !== undefined && { 'Content-Type': 'application/json' } }, body: data === undefined ? undefined : data instanceof Buffer ? new Uint8Array(data) : JSON.stringify(data) });
   const cookie = (await request('session', 'POST', { token }, '')).headers.get('Set-Cookie')!.split(';')[0];
   return (path: string, method = 'GET', data?: unknown, from = cookie) => request(path, method, data, from);
 }
@@ -289,6 +290,37 @@ it('adds, updates, turns off and removes an add-on in Settings, and shows it bef
   expect(await list(reader('addons'))).toEqual(['goal off']);
   expect((await reader('addons/find', 'POST', { source: 'goal' })).status).toBe(404);
   expect((await reader('addons/goal', 'DELETE')).status).toBe(404);
+});
+
+it('shares an add-on as one file that Settings can read, and nothing else', async () => {
+  const sender = await host(), receiver = await host();
+  const files = { 'server.mjs': echo('one'), 'skills/greet/SKILL.md': 'How to greet', 'dir/ä long name.txt': 'x'.repeat(5000) };
+  await sender.write('mine', files);
+  await sender.command('add', 'mine');
+  const response = await (await signedIn(await sender.start(), sender.data))('addons/mine/file');
+  expect(response.headers.get('Content-Disposition')).toBe('attachment; filename="mine.tar.gz"');
+  const file = Buffer.from(await response.arrayBuffer());
+
+  const pilot = await receiver.start(), send = await signedIn(pilot, receiver.data);
+  const found = await (await send('addons/file', 'POST', file)).json();
+  expect(found).toMatchObject({ id: 'mine', source: 'File', files: 4, parts: { server: true, web: false, skills: ['greet'] } });
+  expect((await send('addons', 'POST', { id: 'mine', version: found.version })).status).toBe(201);
+  expect((await pilot.ask()).tools).toContain('mine__say');
+  // It is the same version, so both have the same files.
+  expect(await readdir(join(receiver.data, 'addons/mine'))).toEqual(await readdir(join(sender.data, 'addons/mine')));
+
+  const pack = async (...args: string[]) => gzipSync((await promisify(execFile)('tar', ['-cf', '-', '-C', receiver.root, ...args], { encoding: 'buffer' })).stdout);
+  await receiver.write('linked', { 'server.mjs': '' });
+  await symlink('/etc/passwd', join(receiver.root, 'linked/web.js'));
+  await receiver.write('two', { 'server.mjs': '' });
+  for (const [data, problem] of [
+    [Buffer.from('not an archive'), 'cannot read this file'], [gzipSync('not an archive'), 'cannot read this file'], [gzipSync(Buffer.alloc(30 * 1024 * 1024)), 'cannot read this file'],
+    [await pack('two', 'linked'), 'does not hold one add-on'], [await pack('linked'), 'web.js is a link']
+  ] as const) {
+    const answer = await send('addons/file', 'POST', data);
+    expect([answer.status, (await answer.json()).error]).toEqual([400, expect.stringContaining(problem)]);
+  }
+  expect((await send('addons/gone/file')).status).toBe(404);
 });
 
 it('serves the page part only to the signed-in owner, and only while the add-on is on', async () => {

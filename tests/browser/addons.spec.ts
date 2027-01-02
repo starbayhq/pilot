@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { packAddon, readAddonFolder, unpackAddon } from '../../packages/server/src/addon-files.ts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openSnapshot, openWorkspace, seedChat, send, waitForApproval } from './actions.ts';
 import { launchServer, serverAddress } from './server.ts';
@@ -219,5 +220,35 @@ test('adds the add-on that comes with Pilot in Settings, turns it off and remove
     await addons.getByRole('button', { name: 'Remove Goal' }).click();
     await expect(addons.getByRole('button', { name: 'Add Goal' })).toBeVisible();
     await look(false);
+  });
+});
+
+test('adds an add-on from a file and downloads it as one', async ({ page }) => {
+  await withBrowserHost({ withAddons: true }, async host => {
+    await openWorkspace(page, host);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');
+    await page.keyboard.press('Enter');
+    await page.getByRole('tab', { name: 'Extensions' }).click();
+    const addons = page.getByRole('region', { name: 'Add-ons' });
+    await expect(addons.getByRole('link', { name: 'Download Goal' })).toHaveCount(0);
+    const buffer = await packAddon(await readAddonFolder(resolve('addons/goal')));
+    async function choose(name: string, buffer: Buffer) {
+      const chooser = page.waitForEvent('filechooser');
+      await addons.getByRole('button', { name: 'Add from a file' }).click();
+      await (await chooser).setFiles({ name, mimeType: 'application/gzip', buffer });
+    }
+    await choose('notes.gz', Buffer.from('Notes'));
+    await expect(addons.getByRole('alert')).toContainText('Pilot cannot read this file.');
+    await choose('goal.tar.gz', buffer);
+    await expect(addons.getByRole('heading', { name: 'Add Goal?' })).toBeFocused();
+    await expect(addons).toContainText('From a file');
+    await addons.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(addons.getByRole('status')).toHaveText('Added Goal. Chats can use it from their next message.');
+    await expect(addons.getByRole('button', { name: 'Update Goal' })).toHaveCount(0);
+    const download = page.waitForEvent('download');
+    await addons.getByRole('link', { name: 'Download Goal' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('goal.tar.gz');
+    expect(await unpackAddon(await readFile(await file.path()))).toEqual(await unpackAddon(buffer));
   });
 });

@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { isCitationUrl } from '@starbayhq/pilot-core/contracts';
   import type { Addon } from './addon-page';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, apiPath, getUnauthorizedHandler, request } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
   import type { createExtensions } from './workspace-extensions.svelte';
 
@@ -19,6 +19,7 @@
   let busy = $state(true);
   let feedback = $state<{ role: 'status' | 'alert'; text: string }>();
   let section: HTMLElement | undefined;
+  let picker = $state<HTMLInputElement>();
   const open = () => !!section?.isConnected;
   const later = 'Chats can use it from their next message.';
 
@@ -39,9 +40,9 @@
   }
   void run(async () => { addons = await api<Addon[]>('addons'); });
 
-  const look = (request: { source: string } | { update: string }) => run(async () => {
+  const look = (from: { source: string } | { update: string } | File) => run(async () => {
     found = undefined;
-    const next = await api<Found>('addons/find', 'POST', request);
+    const next = await (from instanceof File ? request<Found>('addons/file', { method: 'POST', body: from }) : api<Found>('addons/find', 'POST', from));
     if (next.same) return `You have the current version of ${next.name}.`;
     found = next;
   }, '#addon-found');
@@ -74,7 +75,7 @@
 
 {#snippet from(source: string)}
   {#if isCitationUrl(source)}<a href={source} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{source}</a>
-  {:else}{source === 'Chat' ? 'Made in a chat' : source === 'Pilot' ? 'Comes with Pilot' : source}{/if}
+  {:else}{source === 'Chat' ? 'Made in a chat' : source === 'File' ? 'From a file' : source === 'Pilot' ? 'Comes with Pilot' : source}{/if}
 {/snippet}
 {#snippet question(addon: Found)}
   {const { server, web, skills } = $derived(addon.parts)}
@@ -119,7 +120,8 @@
                 {#if available}<button type="button" aria-label={'Add ' + name} onclick={() => look({ source: id })}>Add</button>
                 {:else}
                   <button type="button" aria-label={`Turn ${on ? 'off' : 'on'} ${name}`} onclick={() => turn(addon)}>Turn {on ? 'off' : 'on'}</button>
-                  {#if source !== 'Chat'}<button type="button" aria-label={'Update ' + name} onclick={() => look({ update: id })}>Update</button>{/if}
+                  {#if source !== 'Chat' && source !== 'File'}<button type="button" aria-label={'Update ' + name} onclick={() => look({ update: id })}>Update</button>{/if}
+                  {#if source !== 'Pilot'}<a href={apiPath(`addons/${id}/file`)} download aria-label={'Download ' + name}>Download</a>{/if}
                   <button type="button" class="remove" aria-label={'Remove ' + name} onclick={() => remove(addon)}>Remove</button>
                 {/if}
               </div>
@@ -138,6 +140,12 @@
           <button>Look at it</button>
         </div>
       </form>
+      <button type="button" class="from-file" onclick={() => picker!.click()}>Add from a file</button>
+      <input type="file" hidden accept=".gz,application/gzip" bind:this={picker} onchange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = ''; // The same file can be chosen again.
+        if (file) void look(file);
+      }}>
     {/if}
   </fieldset>
   {#if busy && !addons}<p role="status">Loading add-ons…</p>{/if}
@@ -157,6 +165,8 @@
   p, .found li { margin:.2rem 0 0; color:var(--muted); font-size:.78rem; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
   a { color:var(--accent-text); text-underline-offset:.22em; }
   .source { font-size:.72rem; }
+  .actions > a { align-self:center; padding:.5rem .4rem; font-size:.8rem; }
+  .from-file { margin-top:.5rem; }
   .error { color:var(--danger); }
   .found { flex:1 1 100%; min-width:0; padding:.75rem .85rem; border:1px solid var(--control-border); border-radius:var(--radius); background:var(--surface); }
   .found ul { margin:.5rem 0; }
