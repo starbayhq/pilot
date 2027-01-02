@@ -90,7 +90,7 @@ it.skipIf(!supported).for<WorkspaceLocation>(['local', 'ssh', 'docker'])(
   expect(await ask(['read', { path: '.agents/skills/deploy/SKILL.md' }], ['read', { path: '.agents/skills/deploy/references/steps.md' }],
     ['ls', { path: '.agents/skills/deploy' }], ['read', { path: '.claude/skills/copied/SKILL.md' }], ['read', { path: '.claude/skills/linked/SKILL.md' }])).toBeUndefined();
   expect(results.map(text => text.trim())).toEqual([expect.stringContaining('Read references/steps.md.'), 'Step one.', '.env\nSKILL.md\nreferences/',
-    ...Array(2).fill(expect.stringContaining('without symbolic or hard links'))]);
+    expect.stringMatching(/Use the real path instead: \.env$/m), expect.stringMatching(/Use the real path instead: private\/SKILL\.md$/m)]);
   const { guide, system } = requests[0]!;
   expect(guide).toMatch(/^\[The skills of this project, .* grants no permission\.\]\n/);
   expect(guide.match(/^- .*$/gm)).toEqual(['- deploy (.agents/skills/deploy/SKILL.md, only when the user names it): Ship the site.',
@@ -111,7 +111,7 @@ it.skipIf(!supported).for<WorkspaceLocation>(['local', 'ssh', 'docker'])(
   // A link in place of the folder leads nowhere, and a long list ends with a hint. The rules stay with the skills.
   await rm(join(project, '.claude/skills'), { recursive: true });
   await symlink(join(data.path, 'skills'), join(project, '.claude/skills'));
-  await symlink('CLAUDE.md', join(project, 'AGENTS.md'));
+  await symlink('README.md', join(project, 'AGENTS.md'));
   for (let i = 10; i < 60; i++) await save(`.agents/skills/a${i}/SKILL.md`, 'Work.');
   await ask();
   const lines = requests[0]!.guide.split('\n');

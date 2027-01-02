@@ -58,7 +58,8 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
     } else if (${JSON.stringify(race)} === 'after-pin') {
       if (${JSON.stringify(operation)} === 'read') {
         const lstat = fs.lstat;
-        fs.lstat = (...args) => { replace(working); return lstat(...args); };
+        let replaced = false;
+        fs.lstat = (...args) => { if (!replaced) { replaced = true; replace(working); } return lstat(...args); };
       } else {
         const spawn = childProcess.spawn;
         childProcess.spawn = (...args) => { replace(working); return spawn(...args); };

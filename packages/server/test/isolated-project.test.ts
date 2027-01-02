@@ -103,7 +103,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       expect(await updated('binary')).not.toMatch(/private|CLAUDE.md/);
       await rm(file);
       await symlink('CLAUDE.md', file);
-      expect(await updated('linked')).not.toContain('Run checks before publishing');
+      expect(await updated('linked')).toMatch(/CLAUDE.md.*Run checks before publishing/);
       await runtime.configure(id, { location: 'none' });
       expect(await updated('off')).not.toContain('The rules of this project');
       // Bash has no network here. Without web access, a clone must not reach it either.

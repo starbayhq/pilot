@@ -6,12 +6,17 @@ const limit = 512 * 1024;
 let root = process.cwd();
 // Set for an absolute path outside the project, which this worker then follows from the top of the file system.
 let outside = false;
+/** Whether this is the computer that Pilot runs on. */
+let local = false;
 /** Folders that hold Pilot's own data. */
 let blocked = [];
 
-/** A link can lead anywhere, so the caller has to name the place it leads to. */
+/** A link can lead anywhere, so the caller has to name the place it leads to. Only tools on this machine can leave the project. */
 async function linkError(part, rest) {
-  return new Error('This path contains a symbolic link. Use the real path instead: ' + join(await realpath(part), ...rest));
+  const place = join(await realpath(part), ...rest), inside = relative(root, place);
+  const escapes = inside === '..' || inside.startsWith('../');
+  if (escapes && !local) return new Error('This path contains a symbolic link that leads out of the project.');
+  return new Error('This path contains a symbolic link. Use the real path instead: ' + (outside || escapes ? place : inside || '.'));
 }
 
 async function projectFile(path, createParents = false) {
@@ -27,21 +32,22 @@ async function projectFile(path, createParents = false) {
       if (error.code !== 'EEXIST') throw error;
     });
     const info = await lstat(part);
-    if (outside && info.isSymbolicLink()) throw await linkError(part, parts.slice(i + 1));
+    if (info.isSymbolicLink()) throw await linkError(part, parts.slice(i + 1));
     if (blocked.some(folder => folder.dev === info.dev && folder.ino === info.ino)) throw new Error('This folder holds Pilot’s own data. File tools cannot use it.');
-    if (!info.isDirectory()) throw new Error('Use a regular project file without symbolic or hard links.');
+    if (!info.isDirectory()) throw new Error('This path leads through something that is not a directory.');
     process.chdir(part);
     const pinned = await lstat('.');
     if (pinned.dev !== info.dev || pinned.ino !== info.ino) throw new Error('Project directory changed during the operation.');
   }
   const name = parts.at(-1);
-  if (outside && (await lstat(name).catch(missing))?.isSymbolicLink()) throw await linkError(name, []);
+  if ((await lstat(name).catch(missing))?.isSymbolicLink()) throw await linkError(name, []);
   return name;
 }
 
 function requireRegularFile(info) {
   if (info.isDirectory()) throw new Error('This path is a directory. Use ls or supply a file name.');
-  if (!info.isFile() || info.nlink !== 1) throw new Error('Use a regular project file without symbolic or hard links.');
+  if (!info.isFile()) throw new Error('Use a regular project file.');
+  if (info.nlink !== 1) throw new Error('This file has more than one name (hard links). Use bash to read it.');
 }
 
 // An edit can quote both the entire input and output. JSON control escapes
@@ -62,6 +68,7 @@ async function request(input) {
   const { path, content, edits, state, expected, rules, skills } = input;
   outside = input.outside === true;
   if (outside) process.chdir(root = '/');
+  local = !!input.blocked;
   blocked = await Promise.all((input.blocked ?? []).map(folder => stat(folder)));
   if (size > (edits || content !== undefined ? editLimit : 2 * limit)) throw new Error('The project file request is too large.');
   if (typeof path !== 'string' || !['string', 'undefined'].includes(typeof content)) throw new Error('Invalid project file request.');
@@ -104,17 +111,15 @@ function editFile(bytes, edits) {
       const want = key(text);
       const content = want.trim() ? key(original) : '';
       const at = content ? content.indexOf(want) : -1;
-      const line = lineAt(content, at);
-      if (at >= 0 && content.indexOf(want, at + 1) < 0) {
-        // Show spacing only for a short, unique line whose text the caller already supplied.
-        const candidate = original.slice(start).split(eol, line).at(-1);
-        if (candidate.length <= 160 && candidate.trim() === text.trim()) {
-          throw new Error('No changes made. Check edits['+i+'].oldText spacing. Original line ' + line + ' is ' +
-            JSON.stringify(candidate) + ' (excluding the line ending).');
-        }
+      let hint = ' Read the file and retry.';
+      if (at >= 0) {
+        const line = lineAt(content, at), count = text.slice(0, text.endsWith(eol) ? -eol.length : undefined).split(eol).length;
+        const found = original.slice(start).split(eol, line - 1 + count).slice(line - 1).join('\n');
+        hint = content.indexOf(want, at + 1) < 0 && found.length <= 4000
+          ? (count > 1 ? ' Lines ' + line + ' to ' + (line - 1 + count) + ' are:\n' : ' Line ' + line + ' is:\n') + found
+          : ' Possible match at line ' + line + '.' + hint;
       }
-      const hint = at < 0 ? '' : ' Possible match at line ' + line + '.';
-      throw new Error('No changes made. edits['+i+'].oldText must match the original file exactly, including whitespace.' + hint + ' Read the file and retry.');
+      throw new Error('No changes made. edits['+i+'].oldText must match the original file exactly, including whitespace.' + hint);
     }
     const second = original.indexOf(text, index + 1);
     if (second !== -1) {
@@ -164,10 +169,13 @@ async function currentState(path) {
   return { dev, ino, ctimeMs, size };
 }
 
-/** The rules of a project. Only a missing AGENTS.md allows the fallback. Both names use the same guarded read in this worker. */
-async function readRules(target) {
-  const first = await read(target).catch(missing);
-  const { bytes } = first ?? await read('CLAUDE.md');
+/** The rules of a project. CLAUDE.md counts if AGENTS.md is missing or a link, usually to CLAUDE.md. Both use the same guarded read. */
+async function readRules(path) {
+  const link = await lstat(path).then(info => info.isSymbolicLink(), () => false);
+  const first = link ? undefined : await read(path).catch(missing);
+  const { bytes } = first ?? await read('CLAUDE.md').catch(error => {
+    throw link && error.code === 'ENOENT' ? new Error('AGENTS.md is a link, and there is no CLAUDE.md.') : error;
+  });
   return { data: bytes.toString('base64'), ...(!first && { fallback: true }) };
 }
 
@@ -199,12 +207,12 @@ async function perform(input) {
     console.log(JSON.stringify({ state: await currentState(path) }));
     return;
   }
-  const target = await projectFile(path, content !== undefined);
   if (rules) {
-    const file = await readRules(target).catch(failure);
+    const file = await readRules(path).catch(failure);
     console.log(JSON.stringify({ ...file, ...(skills && { skills: await findSkills(skills) }) }));
     return;
   }
+  const target = await projectFile(path, content !== undefined);
   let bytes, original;
   if (content === undefined) {
     const file = await read(target);

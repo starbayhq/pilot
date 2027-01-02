@@ -201,7 +201,7 @@ it('rejects a near match before writing any part of a batch and points to the li
   ] });
   const [miss] = await run(edit('Q1-2025'));
   expect(miss.failed).toBe(true);
-  expect(miss.text).toMatch(/edits\[1\].*exact.*line 2/);
+  expect(miss.text).toMatch(/edits\[1\].*exact.*Line 2 is:\n“Date” — Q1–2025 /);
   expect(creates()).toHaveLength(1);
   expect(await readFile(join(root, path), 'utf8')).toBe(before);
   const call = await tools();
@@ -251,6 +251,17 @@ it('rejects intersecting spans and replacements that would only match after anot
   await expect(edit('xyz')).rejects.toThrow(/edits\[1\].*original file/);
   expect(creates()).toHaveLength(2);
   expect(await readFile(join(root, path), 'utf8')).toBe('abcde');
+});
+
+it('shows the lines that an edit nearly matched, and applies nothing', async () => {
+  const path = 'menu.txt', before = 'Cafe\u0301\n\tCart (new)  \n\tHome\nEnd';
+  await writeFile(join(root, path), before);
+  const call = await tools();
+  const edit = (oldText: string) => call('edit', { path, edits: [{ oldText, newText: 'Shop' }] });
+  await expect(edit('End\n')).rejects.toThrow('final newline');
+  await expect(edit('Café')).rejects.toThrow('Line 1 is:\nCafe\u0301');
+  await expect(edit('  Cart [new]\n  Home\n')).rejects.toThrow('Lines 2 to 3 are:\n\tCart (new)  \n\tHome');
+  expect(await readFile(join(root, path), 'utf8')).toBe(before);
 });
 
 it('does not consume the next newline when a limited read ends halfway through CRLF', async () => {
@@ -318,8 +329,8 @@ it('rejects linked directories and files when writing into a nested project', as
   await write('src/nested/ordinary.txt');
   await symlink(join(root, 'src/nested'), join(root, 'alias'), 'dir');
   await link(join(root, 'src/nested/ordinary.txt'), join(root, 'src/nested/linked.txt'));
-  await expect(write('alias/other.txt')).rejects.toThrow('without symbolic or hard links');
-  await expect(write('src/nested/linked.txt')).rejects.toThrow('without symbolic or hard links');
+  await expect(write('alias/other.txt')).rejects.toThrow('Use the real path instead: src/nested/other.txt');
+  await expect(write('src/nested/linked.txt')).rejects.toThrow('hard links');
 });
 
 it.skipIf(process.getuid?.() === 0)('leaves a read-only file alone, and says when it cannot write to the project', async () => {

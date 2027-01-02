@@ -147,10 +147,18 @@ function enter(name) {
 function enterAll(names) {
   if (!names.every(enter)) throw new Error('Use a regular project path without symbolic or hard links.');
 }
-/** Why a search outside the project cannot enter `name`. A link can lead anywhere, so the caller has to name that place. */
-function refusal(name, rest) {
+/**
+ * Why a search cannot enter `name`. A link can lead anywhere, so the caller has to name that place. Only tools on this
+ * machine can leave the project.
+ */
+function refusal(name, rest, outside, local) {
   const info = lstatSync(name);
-  if (info.isSymbolicLink()) return new Error('This path contains a symbolic link. Use the real path instead: ' + posix.join(realpathSync(name), ...rest));
+  if (info.isSymbolicLink()) {
+    const place = posix.join(realpathSync(name), ...rest), inside = relative(root, place);
+    const escapes = inside === '..' || inside.startsWith('../');
+    if (escapes && !local) return new Error('This path contains a symbolic link that leads out of the project.');
+    return new Error('This path contains a symbolic link. Use the real path instead: ' + (outside || escapes ? place : inside || '.'));
+  }
   if (blocked.some(folder => same(folder, info))) return new Error('This folder holds Pilot’s own data. File tools cannot use it.');
   return new Error('Use a regular file or directory without hard links.');
 }
@@ -189,8 +197,8 @@ function excerpt(line, at) {
   return Buffer.from((start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '')).toString();
 }
 
-function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, context = 0, skip, visibleOnly, seconds = 10, outside = false, blocked: folders = [] }) {
-  blocked = folders.map(folder => statSync(folder));
+function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, context = 0, skip, visibleOnly, seconds = 10, outside = false, blocked: folders }) {
+  blocked = (folders ?? []).map(folder => statSync(folder));
   // The path of a call outside the project is absolute. Follow it from the top of the file system.
   if (outside) process.chdir(root = '/');
   const label = file => shown(outside ? '/' + file : file);
@@ -219,7 +227,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
       if (named) break;
     }
     if (mode !== 'ls' && repository) above.push(ignoreRules(parts.slice(0, depth).join('/'), undefined, failed));
-    if (!enter(part)) throw outside ? refusal(part, parts.slice(depth + 1)) : new Error('Use a regular project path without symbolic or hard links.');
+    if (!enter(part)) throw refusal(part, parts.slice(depth + 1), outside, !!folders);
   }
   if (!named) checkRepository();
   const lines = [], names = mode === 'names';
