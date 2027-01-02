@@ -88,7 +88,7 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [x] **Work in a separate copy.** A job, or any new chat in an opened folder, can work in a Git worktree of its own. **Changes** moves the result over and deletes the copy. [How copies work](docs/using-pilot.md#work-in-a-separate-copy)
 
-- [ ] **Get a new copy ready to run.** It lacks ignored files such as `node_modules` and `.env`. The owner could name a command for each project, such as `pnpm install`, that runs in every new copy.
+- [x] **Get a new copy ready to run.** It lacks ignored files such as `node_modules` and `.env`. The owner can name a command for each folder, such as `pnpm install`, that runs in every new copy. [How copies work](docs/using-pilot.md#work-in-a-separate-copy)
 
 - [ ] **Show the result on one card.** A line above the message box shows whether the check passed and opens the changes, where **Undo** is. Still missing: what the job cost and how long it took.
 

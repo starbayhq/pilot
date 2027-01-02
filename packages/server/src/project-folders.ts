@@ -3,10 +3,10 @@ import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { RuntimeError } from '@starbayhq/pilot-core';
-import { defaultDevelopmentProject, type FolderListing } from '@starbayhq/pilot-core/contracts';
+import { defaultDevelopmentProject, type FolderListing, type ProjectFolder } from '@starbayhq/pilot-core/contracts';
 
 /** A folder the owner opened in place. A removed one keeps its name, or the next chat there would start in a new, empty project. */
-export type SavedFolder = { name: string; directory: string; removed?: true; copy?: { source: string; branch: string } };
+export type SavedFolder = ProjectFolder & { removed?: true };
 
 // Looking inside these can make macOS ask the owner for access, just to show a badge.
 const guarded = new Set(process.platform === 'darwin' ? ['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'] : []);

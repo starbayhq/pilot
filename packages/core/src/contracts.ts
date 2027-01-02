@@ -71,8 +71,10 @@ export interface ProjectFolder {
   name: string;
   directory: string;
   unavailable?: true;
-  /** A copy on a branch of its own. `source` is the name of the original folder. */
-  copy?: { source: string; branch: string };
+  /** The command that prepares each new copy of this folder. */
+  setup?: string;
+  /** A copy on a branch of its own. `source` is the name of the original folder, and `setup` the background job that prepares the copy. */
+  copy?: { source: string; branch: string; setup?: string };
 }
 export interface FolderListing {
   path: string;

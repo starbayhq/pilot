@@ -34,7 +34,9 @@ function valid(input: Preferences) {
     && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')))
     && (input.folders === undefined || (Array.isArray(input.folders) && input.folders.every(folder =>
       typeof folder?.directory === 'string' && isAbsolute(folder.directory) && developmentProjectName.test(folder.name)
-      && (!folder.copy || (typeof folder.copy.source === 'string' && typeof folder.copy.branch === 'string')))));
+      && (folder.setup === undefined || typeof folder.setup === 'string')
+      && (!folder.copy || (typeof folder.copy.source === 'string' && typeof folder.copy.branch === 'string'
+        && (folder.copy.setup === undefined || typeof folder.copy.setup === 'string'))))));
 }
 
 export async function loadWorkspaceLocations(config: Config) {
@@ -140,7 +142,7 @@ export async function loadWorkspaceLocations(config: Config) {
     if (!prefs.folders?.length) return [];
     const local = open.get('local')?.local;
     const available = local && new Set(local.projects.map(project => project.id));
-    return prefs.folders.filter(folder => !folder.removed).map(({ name, directory, copy }) => ({ name, directory, ...(copy && { copy }),
+    return prefs.folders.filter(folder => !folder.removed).map(({ name, directory, setup, copy }) => ({ name, directory, ...(setup && { setup }), ...(copy && { copy }),
       ...(available && !available.has(name) && { unavailable: true as const }) }));
   }
   function settings(): WorkspaceSettings {
@@ -194,6 +196,11 @@ export async function loadWorkspaceLocations(config: Config) {
     if (!copy) throw new RuntimeError(400, `“${name}” isn’t a copy of another project.`);
     return { ...folder, ...copy, source: openedFolder(copy.source).name };
   }
+  async function updateFolder(name: string, change: Partial<SavedFolder>) {
+    const next = { ...prefs, folders: prefs.folders!.map(folder => folder.name === name ? { ...folder, ...change } : folder) };
+    await persist(next);
+    prefs = next;
+  }
   async function addFolder(local: LocalBackend, folder: SavedFolder, change: Partial<Preferences> = {}) {
     await local.addProject(folder.name, folder.directory);
     try {
@@ -222,7 +229,7 @@ export async function loadWorkspaceLocations(config: Config) {
         const saved = prefs.folders?.find(item => item.directory === folder);
         // The same name brings back earlier chats in this folder.
         const name = saved?.name ?? folderName(folder, prefs.folders ?? [], directory);
-        if (!saved || saved.removed) await addFolder(local, { name, directory: folder });
+        if (!saved || saved.removed) await addFolder(local, { name, directory: folder, ...(saved?.setup && { setup: saved.setup }) });
         else await local.addProject(name, folder);
         return { name, directory: folder };
       },
@@ -234,7 +241,20 @@ export async function loadWorkspaceLocations(config: Config) {
         const offline = prefs.offline ?? [];
         // What starts without web access in the original does so here too.
         await addFolder(local, folder, offline.includes(workspaceKey('local', source.name)) ? { offline: [...offline, workspaceKey('local', folder.name)] } : {});
-        return folder;
+        if (!source.setup || !names.includes(projectShellName)) return folder;
+        try {
+          const ready = { ...folder.copy, setup: (await local.startSetup(folder.name, source.directory, source.setup)).id };
+          await updateFolder(folder.name, { copy: ready });
+          return { ...folder, copy: ready };
+        } catch (error) {
+          // The model can still install what it needs.
+          console.warn(`Could not set up ${folder.name}: ${(error as Error).message}`);
+          return folder;
+        }
+      },
+      async setup(name, command) {
+        if (openedFolder(name).copy) throw new RuntimeError(400, `“${name}” is a copy. Set this for the original.`);
+        await updateFolder(name, { setup: command.trim() || undefined });
       },
       move(name) {
         const { source } = openedCopy(name);
@@ -243,10 +263,12 @@ export async function loadWorkspaceLocations(config: Config) {
       async remove(name) {
         const removed = prefs.folders?.find(folder => folder.name === name && !folder.removed);
         if (!removed) return;
-        if (removed.copy) await removeProjectCopy(openLocal().script, openedCopy(name).source, { directory: removed.directory, branch: removed.copy.branch });
-        const next = { ...prefs, folders: prefs.folders!.map(folder => folder.name === name ? { ...folder, removed: true as const } : folder) };
-        await persist(next);
-        prefs = next;
+        if (removed.copy) {
+          const local = openLocal(), { source } = openedCopy(name);
+          await local.stopJobs(name);
+          await removeProjectCopy(local.script, source, { directory: removed.directory, branch: removed.copy.branch });
+        }
+        await updateFolder(name, { removed: true });
         open.get('local')?.local?.removeProject(name);
       }
     },

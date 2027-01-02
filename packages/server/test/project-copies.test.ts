@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -163,4 +164,39 @@ localTest('keeps a copy off the web like its original, and refuses what it canâ€
   await request('DELETE', folder('site'));
   expect(await read(site, 'one.txt')).toBe('one\n');
   expect((await move(made.name))[0]).toBe(404);
+});
+
+localTest('prepares a new copy with the command of its original, and stops it with the copy', async () => {
+  const save = async (name: string, command: string) => {
+    const response = await request('PUT', folder(name) + '/setup', { command });
+    return [response.status, (await response.json() as WorkspaceSettings).folders?.find(item => item.name === name)?.setup];
+  };
+  await writeFile(join(site, 'ignored'), 'KEY=1\n');
+  expect(await save('site', ' cp "$PILOT_ORIGINAL/ignored" . && pwd > "it\'s ready.txt" ')).toEqual([200, 'cp "$PILOT_ORIGINAL/ignored" . && pwd > "it\'s ready.txt"']);
+  await runtime.close();
+  await open();
+  const made = await copy('Ready');
+  const { id } = await runtime.create({ project: made.name, yolo: true });
+  const job = JSON.parse(await run(id, 'background_jobs', { id: made.copy!.setup!, wait: 20 }));
+  expect(job).toMatchObject({ outcome: 'succeeded', description: expect.stringContaining('Set up this copy: cp ') });
+  expect([await read(made.directory, 'ignored'), await read(made.directory, "it's ready.txt")]).toEqual(['KEY=1\n', made.directory + '\n']);
+  expect(await save(made.name, 'true')).toEqual([400, undefined]);
+  expect(await save('missing', 'true')).toEqual([404, undefined]);
+
+  // Deleting the copy ends what still runs in it.
+  await save('site', 'echo $$ > started; while :; do date > "file-$RANDOM"; sleep 0.01; done');
+  const busy = await copy('Busy');
+  await expect.poll(() => read(busy.directory, 'started')).toBeTruthy();
+  const pid = Number(await read(busy.directory, 'started'));
+  expect((await request('DELETE', folder(busy.name))).status).toBe(200);
+  expect(() => process.kill(pid, 0)).toThrow();
+  expect(existsSync(busy.directory)).toBe(false);
+
+  expect(await save('site', '')).toEqual([200, undefined]);
+  expect((await copy('Plain')).copy).toEqual({ source: 'site', branch: 'pilot/plain' });
+  // It comes back with the folder.
+  await save('site', 'true');
+  await request('DELETE', folder('site'));
+  await runtime.openFolder(site);
+  expect(runtime.workspaceSettings!.folders!.find(item => item.name === 'site')!.setup).toBe('true');
 });

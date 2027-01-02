@@ -233,13 +233,25 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle,
     bindings.splice(index, 1);
     lifecycle.projectsChanged?.();
   }
+  function opened(name: string) {
+    const project = bindings.find(item => item.id === name);
+    if (!project) throw new RuntimeError(409, `“${name}” is unavailable. Check its folder, then open it again.`);
+    return project;
+  }
   const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
   /** Runs a Bash script of Pilot's own in a project, with `args` as its positional parameters. */
   function script(name: string, text: string, ...args: string[]) {
-    const project = bindings.find(item => item.id === name);
-    if (!project) throw new RuntimeError(409, `“${name}” is unavailable. Check its folder, then open it again.`);
-    const { directory, identity } = project;
+    const { directory, identity } = opened(name);
     return invoke({ operation: 'bash', directory, identity, timeout: 300, command: `set -- ${args.map(quote).join(' ')}\n${text}` });
+  }
+  /** Starts what the owner saved for new copies of the project in `original`. It finds that folder in `PILOT_ORIGINAL`. */
+  function startSetup(name: string, original: string, command: string) {
+    return local!.jobs.start(opened(name), invoke, { command: `export PILOT_ORIGINAL=${quote(original)}\n${command}`,
+      description: 'Set up this copy: ' + command, lifetime: 3600 });
+  }
+  async function stopJobs(name: string) {
+    const project = bindings.find(item => item.id === name);
+    if (project) await local?.jobs.stopAll(project);
   }
   function binding(ctx: Context) {
     const scope = ctx.value(developmentProject);
@@ -308,5 +320,5 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle,
     undo: (file, ctx) => invoke(changesRequest(ctx, file, 40), ctx.abortSignal)
   });
   const git = projectGit((ctx, text, ...args) => script(binding(ctx).id, text, ...args));
-  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, script, changes, replies, git };
+  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, script, startSetup, stopJobs, changes, replies, git };
 }

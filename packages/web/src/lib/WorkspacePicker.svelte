@@ -131,7 +131,9 @@
             folder?.copy ? `Pilot works in this separate copy of ${folder.copy.source}.` :
             folder ? separate ? 'The copy starts from the last commit. Your files stay as they are until you move the changes over.' : 'Pilot works on the original files in this folder.' : 'Select an existing project or enter a new name to create one.'}</p>
           {#if folder}<p><code>{folder.directory}</code></p>{/if}
-          {#if canCopy}<label class="separate"><input type="checkbox" bind:checked={separate}/>Work in a separate copy</label>{/if}
+          {#if canCopy}<label class="separate"><input type="checkbox" bind:checked={separate}/>Work in a separate copy</label>
+            {#if separate}<p>{#if folder?.setup}Pilot runs <code>{folder.setup}</code> in it.{:else}It lacks files that Git ignores, such as installed packages. To add them each time, set a command in Settings → Workspace.{/if}</p>{/if}
+          {/if}
         {/if}
         {#if access.folders}
           <button type="button" class="browse" bind:this={browseButton} disabled={tasksRunning} onclick={() => browsing = true}><Icon name="folder"/>Open folder…</button>

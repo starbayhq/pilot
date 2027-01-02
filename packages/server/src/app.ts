@@ -95,6 +95,7 @@ const conversationFields = {
   model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline
 };
 const projectCopy = compileRequest(obj({ title: boundedText(1, 200, true) }));
+const copySetup = compileRequest(obj({ command: boundedText(0, 2000) }));
 const projectFolder = compileRequest(obj({ path: boundedText(1, 4096) }));
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const assistantName = compileRequest(obj({ assistantName: str() }));
@@ -385,6 +386,7 @@ export function createApp(options: {
     const { title } = await body(c, projectCopy);
     return c.json(await runtime.copyFolder(c.req.param('name'), title), 201);
   });
+  api.put('/settings/workspace/folders/:name/setup', async c => c.json(await runtime.setFolderSetup(c.req.param('name'), (await body(c, copySetup)).command)));
   api.post('/settings/workspace/folders/:name/move', async c => c.json(await runtime.moveFolder(c.req.param('name'))));
   api.delete('/settings/workspace/folders/:name', async c => c.json(await runtime.removeFolder(c.req.param('name'))));
   api.put('/settings/assistant-name', async c => {

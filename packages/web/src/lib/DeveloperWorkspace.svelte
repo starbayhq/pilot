@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { sameWorkspaceSelection, workspaceLocationLabels, type ProjectFolder, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
+  import CopySetup from './CopySetup.svelte';
   import { confirmPasskey, passkeyError } from './passkey';
   import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
 
@@ -93,6 +94,21 @@
       if (heading?.isConnected && document.activeElement === document.body) heading.focus();
     }
   }
+  async function saveSetup({ name }: ProjectFolder, command: string) {
+    if (busy) return;
+    busy = true;
+    feedback = undefined;
+    try {
+      folders = (await api<WorkspaceSettings>(`settings/workspace/folders/${encodeURIComponent(name)}/setup`, 'PUT', { command })).folders ?? [];
+      feedback = { role: 'status', text: command.trim() ? `Each new copy of ${name} runs this command.` : `New copies of ${name} run no command.` };
+      await changed();
+    } catch (problem) { report(problem); }
+    finally {
+      busy = false;
+      await tick();
+      if (heading?.isConnected && document.activeElement === document.body) heading.focus();
+    }
+  }
   onMount(() => { void sync(); });
 </script>
 
@@ -123,6 +139,7 @@
                     <span>{folder.name} · <code>{folder.directory}</code>{#if folder.copy} · Separate copy of {folder.copy.source}{/if}{#if folder.unavailable}<span class="error"> · Unavailable</span>{/if}</span>
                     {const action = $derived(folder.copy ? 'Delete' : 'Remove')}
                     <button type="button" aria-label={action + ' ' + folder.name} onclick={() => removeFolder(folder)}>{action}</button>
+                    {#if !folder.copy}<CopySetup {folder} save={command => saveSetup(folder, command)}/>{/if}
                   </li>
                 {/each}
               </ul>
@@ -176,7 +193,8 @@
   details { margin:.7rem 0; }
   summary { cursor:pointer; color:var(--accent-text); }
   ul { list-style:none; margin:.4rem 0 0; padding:0; font-size:.78rem; overflow-wrap:anywhere; }
-  li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.2rem 0; }
+  li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.2rem .5rem; padding:.2rem 0; }
+  li > span { flex:1 1 0; min-width:0; }
   li button { flex:none; }
   .error { color:var(--danger); }
   .default { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin:.85rem 0 .6rem; }

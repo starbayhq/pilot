@@ -58,8 +58,45 @@ function summary(status: JobStatus) {
   return details;
 }
 
+type NewJob = { command: string; description?: string; cwd?: string; lifetime: number };
+/** Starts a job and keeps its record in `root`. `waits` is saved before the job can end. */
+async function startJob(root: string, project: Project, launch: Launch, { command, description, cwd, lifetime }: NewJob,
+  { waits, signal }: { waits?: { add(id: string): Promise<void>; drop(id: string): Promise<void> }; signal?: AbortSignal } = {}) {
+  const projectDirectory = join(root, project.scope);
+  const now = Date.now();
+  const id = `${now}-${randomBytes(8).toString('hex')}`;
+  const directory = join(projectDirectory, id);
+  const initial = { id, state: 'starting', updatedAt: now, description: description?.slice(0, 160) };
+  await mkdir(projectDirectory, { recursive: true, mode: 0o700 });
+  await mkdir(directory, { mode: 0o700 });
+  const pending = join(directory, 'start.json');
+  await writeFile(pending, JSON.stringify(initial), { flag: 'wx', mode: 0o600 });
+  await rename(pending, join(directory, statusFile));
+  await waits?.add(id);
+  // Keep the record if the launcher is interrupted and it is unclear whether the job started.
+  const started = await launch({ operation: 'background', directory: project.directory, identity: project.identity,
+    cwd, timeout: 8, command, job: { worker, directory, lifetime } }, signal);
+  if (started.code) {
+    await Promise.all([rm(directory, { recursive: true, force: true }), waits?.drop(id)]);
+    throw new Error(started.stderr.trim() || 'Could not launch the background job.');
+  }
+  return await readStatus(directory) ?? initial;
+}
+// Only the supervising worker signals its command; stale PIDs cannot target another process.
+async function requestStop(directory: string) {
+  await writeFile(join(directory, stopFile), '', { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+}
+
+type LocalBackgroundJobs = BackgroundJobs & {
+  tools: ReturnType<typeof createTools>;
+  start(project: Project, launch: Launch, job: NewJob): Promise<{ id: string }>;
+  /** Stops every job of a project, and waits a few seconds for them to end. */
+  stopAll(project: Project): Promise<void>;
+};
 /** The jobs in `root`, by project. Each job that a chat waits for has a file in `wakes`, so this survives a restart. */
-export function localBackgroundJobs(root: string): BackgroundJobs & { tools: ReturnType<typeof createTools> } {
+export function localBackgroundJobs(root: string): LocalBackgroundJobs {
   const wakes = join(root, 'wakes');
   const files = () => jobIds(wakes);
   const waiting = (id: string): Promise<JobChat | undefined> => readFile(join(wakes, id), 'utf8').then(JSON.parse).catch(() => undefined);
@@ -77,6 +114,15 @@ export function localBackgroundJobs(root: string): BackgroundJobs & { tools: Ret
       async seen(id, chat) { if ((await waiting(id))?.chat === chat) await forget(id); },
       forget
     }),
+    start: (project, launch, job) => startJob(root, project, launch, job),
+    async stopAll({ scope }) {
+      const running = async () => (await Promise.all((await jobIds(join(root, scope))).map(async id => {
+        const status = await readStatus(join(root, scope, id));
+        return status && !terminal.has(visible(status).state) ? [join(root, scope, id)] : [];
+      }))).flat();
+      await Promise.all((await running()).map(requestStop));
+      for (const end = performance.now() + 5000; performance.now() < end && (await running()).length;) await sleep(100);
+    },
     async awaited(chat) {
       for (const id of await files()) if ((await waiting(id))?.chat === chat) return true;
       return false;
@@ -133,25 +179,9 @@ function createTools(root: string, chats: {
           const project = binding(ctx);
           const chat = wake ? await waitingChat(api, ctx) : undefined;
           if (wake && !chat) throw new Error('This chat can’t go on by itself. Start the job without wake, then wait for it with background_jobs.');
-          const projectDirectory = join(root, project.scope);
-          const now = Date.now();
-          const id = `${now}-${randomBytes(8).toString('hex')}`;
-          const directory = join(projectDirectory, id);
-          const initial = { id, state: 'starting', updatedAt: now, description: description?.slice(0, 160) };
-          await mkdir(projectDirectory, { recursive: true, mode: 0o700 });
-          await mkdir(directory, { mode: 0o700 });
-          const pending = join(directory, 'start.json');
-          await writeFile(pending, JSON.stringify(initial), { flag: 'wx', mode: 0o600 });
-          await rename(pending, join(directory, statusFile));
-          if (chat) await chats.wait(id, { ...chat, scope: project.scope });
-          // Keep the record if the launcher is interrupted and it is unclear whether the job started.
-          const started = await launch({ operation: 'background', directory: project.directory, identity: project.identity,
-            cwd: working_dir, timeout: 8, command, job: { worker, directory, lifetime: timeout } }, ctx.abortSignal);
-          if (started.code) {
-            await Promise.all([rm(directory, { recursive: true, force: true }), chats.forget(id)]);
-            throw new Error(started.stderr.trim() || 'Could not launch the background job.');
-          }
-          return jsonToolResult({ ...summary(await readStatus(directory) ?? initial), ...(chat && { wake: 'This chat goes on when the job ends.' }) });
+          const started = await startJob(root, project, launch, { command, description, cwd: working_dir, lifetime: timeout }, { signal: ctx.abortSignal,
+            waits: chat && { add: id => chats.wait(id, { ...chat, scope: project.scope }), drop: chats.forget } });
+          return jsonToolResult({ ...summary(started), ...(chat && { wake: 'This chat goes on when the job ends.' }) });
         }
       }),
       defineTool({
@@ -181,10 +211,7 @@ function createTools(root: string, chats: {
           if (terminal.has(status.state)) return jsonToolResult(summary(status));
           ctx.abortSignal?.throwIfAborted();
           await chats.seen(id, String(api.conversationId));
-          // Only the supervising worker signals its command; stale PIDs cannot target another process.
-          await writeFile(join(directory, stopFile), '', { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'EEXIST') throw error;
-          });
+          await requestStop(directory);
           // The worker may have finished while the stop request was being recorded.
           const latest = await readStatus(directory);
           if (latest && terminal.has(latest.state)) return jsonToolResult(summary(latest));

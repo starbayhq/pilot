@@ -793,6 +793,7 @@ test('opens an existing folder from the workspace picker and removes it in Setti
       if (path !== code) throw new RuntimeError(400, 'Pilot can’t open ' + path + '. It doesn’t exist.');
       return { path, home, parent: home, folders: [{ name: 'my.app', path: app, git: true as const }, { name: 'notes', path: code + '/notes' }] };
     },
+    async setup() {},
     async open(path) {
       opened.push(path);
       if (path.endsWith('/pilot')) throw new RuntimeError(400, 'This folder contains Pilot’s own data.');

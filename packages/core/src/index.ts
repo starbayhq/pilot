@@ -144,6 +144,8 @@ export interface WorkspaceLocations {
     copy(name: string, title: string): Promise<ProjectFolder>;
     /** Puts the changes of a copy into the original. Returns the number of files. */
     move(name: string): Promise<{ files: number }>;
+    /** Saves the command that prepares new copies of a folder. An empty one removes it. */
+    setup(name: string, command: string): Promise<void>;
   };
   backgroundJobs?: BackgroundJobs;
   /** Report binding changes discovered outside a settings save, such as a lost connection. */
@@ -297,7 +299,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (directory === undefined) return '';
     const copy = projectCopy(meta);
     return ` The project folder is ${JSON.stringify(directory)}.` + (copy
-      ? ` It is a separate Git worktree of “${copy.source}” on the branch ${copy.branch}, made for this work. Change files only here, not in the original. Files that Git ignores are missing, so install the packages you need first.`
+      ? ` It is a separate Git worktree of “${copy.source}” on the branch ${copy.branch}, made for this work. Change files only here, not in the original. Files that Git ignores are missing` + (copy.setup
+        ? `. The owner’s command that adds them started as background job ${copy.setup}. Before you need installed packages, wait for it with background_jobs.`
+        : ', so install the packages you need first.')
       : '');
   }
   function executionWorkspace(meta: Metadata): WorkspacePin & { yoloScope?: string } {
@@ -2081,6 +2085,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     openFolder: (path: string) => changeLocations(locations => projectFolders(locations).open(path)),
     copyFolder: (name: string, title: string) => changeLocations(locations => projectFolders(locations).copy(name, title)),
     moveFolder: (name: string) => changeLocations(locations => projectFolders(locations).move(name)),
+    setFolderSetup: (name: string, command: string) => changeLocations(async locations => {
+      await projectFolders(locations).setup(name, command);
+      return locations.settings();
+    }),
     removeFolder: (name: string) => changeLocations(async locations => {
       await projectFolders(locations).remove(name);
       return locations.settings();

@@ -256,9 +256,17 @@ On **This machine**, a new chat can work in a copy of an opened folder. Your fil
 3. When you like the result, open **Changes** and choose **Move changes to my-app**. Your files get everything that changed in the copy, committed or not, and nothing is committed for you. If a change doesn’t fit because you edited the same place, Pilot moves nothing and names the files. You can go on in the copy and move again. Only what is new since then comes along. To open a pull request instead, [commit and push](#work-in-a-project) from the copy.
 4. Choose **Delete copy**. The chat goes on in the original project. Changes that you didn’t move or commit are lost. Commits that are nowhere else stay on the branch.
 
-The copy starts from the last commit, so it lacks your uncommitted changes. It also lacks files that Git ignores, such as `node_modules` and `.env`. The model knows this and can install packages again, but you may have to add secrets yourself. Git hooks don’t run while Pilot makes or moves a copy. An app that loads your project through a link still uses the original folder.
+The copy starts from the last commit, so it lacks your uncommitted changes. It also lacks files that Git ignores, such as `node_modules` and `.env`. To add them to every new copy, open **Settings → Workspace**, choose **Set up new copies…** under the folder and enter a command:
 
-**Settings → Workspace** lists all copies. **Delete** there asks first.
+```sh
+cp "$PILOT_ORIGINAL/.env" . && pnpm install
+```
+
+`PILOT_ORIGINAL` is the folder of the original. The command runs without asking, in the background, as soon as Pilot makes the copy. It may take up to an hour. Pilot starts on your message meanwhile, and waits for the command before it needs the packages. Without a command, the model can install packages itself, but you may have to add secrets yourself.
+
+Git hooks don’t run while Pilot makes or moves a copy. An app that loads your project through a link still uses the original folder.
+
+**Settings → Workspace** lists all copies. **Delete** there asks first. Deleting a copy also stops the background jobs in it.
 
 ### Long builds and tests
 

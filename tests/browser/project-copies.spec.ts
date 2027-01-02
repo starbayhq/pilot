@@ -23,6 +23,8 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
     await writeFile(join(site, 'greet.txt'), 'Helo\n');
     await writeFile(join(site, 'notes.txt'), 'Notes\n');
     await git('init', '--quiet', '--initial-branch=main');
+    await writeFile(join(site, '.env'), 'KEY=1\n');
+    await writeFile(join(site, '.gitignore'), '.env\n');
     await git('add', '.');
     await git('commit', '--quiet', '--message=Start');
     await writeFile(join(site, 'notes.txt'), 'My unfinished notes\n');
@@ -43,6 +45,18 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
       const chip = page.getByRole('button', { name: /^Workspace, / }), picker = page.getByRole('dialog', { name: 'Workspace', exact: true });
       const project = picker.getByRole('combobox', { name: 'Project' }), separate = picker.getByRole('checkbox', { name: 'Work in a separate copy' });
       const setup = page.getByRole('group', { name: 'Hand over a job' }), copy = setup.getByRole('checkbox', { name: /separate copy/ });
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await message.fill('/settings');
+      await message.press('Enter');
+      await settings.getByRole('tab', { name: 'Workspace' }).click();
+      await settings.getByText('Set up new copies…').nth(1).click();
+      await settings.getByRole('textbox', { name: 'Command for new separate copies of site' }).fill('cp "$PILOT_ORIGINAL/.env" .');
+      await settings.getByRole('button', { name: 'Save command' }).click();
+      await expect(settings.getByText('Each new copy of site runs this command.')).toBeVisible();
+      await expect(settings.getByRole('list', { name: 'Opened folders' })).toContainText('New copies run cp "$PILOT_ORIGINAL/.env" .');
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-setup.png` });
+      await page.keyboard.press('Escape');
+
       await message.fill('Fix the greeting');
       await expect(chip).toBeVisible();
       await page.getByRole('button', { name: 'Hand over as a job' }).click();
@@ -66,6 +80,11 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
       await picker.getByRole('button', { name: 'Use workspace' }).click();
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(copy).not.toBeChecked();
+      await chip.click();
+      await expect(picker).not.toContainText('Pilot runs');
+      await separate.check();
+      await expect(picker).toContainText('Pilot runs cp "$PILOT_ORIGINAL/.env" . in it.');
+      await page.keyboard.press('Escape');
       await copy.check();
       await expect(chip).toHaveAccessibleName(/site · separate copy$/);
       await page.getByRole('button', { name: 'Start job' }).click();
@@ -73,6 +92,8 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
       await expect(line).toContainText('Job done · check passed', { timeout: 15_000 });
       await expect(chip).toHaveAccessibleName(/site-fix-the-greeting$/);
       expect(system).toContain('It is a separate Git worktree of “site” on the branch pilot/fix-the-greeting');
+      expect(system).toMatch(/The owner’s command that adds them started as background job \d{13}-[0-9a-f]{16}\./);
+      await expect.poll(() => readFile(join(root, 'site.worktrees/fix-the-greeting/.env'), 'utf8').catch(() => '')).toBe('KEY=1\n');
       expect(await read('greet.txt')).toBe('Helo\n');
 
       await line.getByRole('button', { name: 'Review changes' }).click();
@@ -121,7 +142,6 @@ test('does a job in a separate copy, moves the changes over and deletes the copy
       await expect(chip).toHaveAccessibleName(/site-look-around$/);
       await message.fill('/settings');
       await message.press('Enter');
-      const settings = page.getByRole('dialog', { name: 'Settings' });
       await settings.getByRole('tab', { name: 'Workspace' }).click();
       await expect(settings.getByRole('list', { name: 'Opened folders' })).toContainText('Separate copy of site');
       page.once('dialog', dialog => void dialog.accept());
