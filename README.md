@@ -41,8 +41,34 @@ a public page through Jina Reader.
 
 ## Try it
 
-You need Node.js 26 LTS (26.13.1 or newer) and pnpm 12.30.1.
-If you don’t have pnpm, run `npm install --global pnpm@12.30.1`.
+On Linux or macOS, run this in a terminal:
+
+```sh
+curl -fsSL https://github.com/starbayhq/pilot/releases/latest/download/install.sh | sh
+```
+
+It puts Pilot and its own Node.js into the folder `pilot` in your home folder,
+starts it and opens it in your browser, where you are signed in.
+[What is in that folder](docs/server.md#the-folder-of-a-one-line-install)
+
+1. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
+2. Ask “How does a passkey work?”
+3. To use Pilot on your phone, [turn on phone access](docs/server.md#open-pilot-on-your-phone) in **Settings → Account**. For alerts there, choose [**Set up Telegram**](docs/server.md#connect-telegram).
+
+No model account at hand? Skip step 1. **Local echo** repeats your
+message for testing. After you connect a model, choose it in **Runtime** to
+continue that chat.
+
+Pilot [runs in the background](docs/server.md#keep-pilot-running) from now on,
+at **http://127.0.0.1:1969/**. ([Why 1969?](docs/server.md#why-port-1969))
+Update it in **Settings → Account**.
+
+<details>
+<summary>Build it from its source</summary>
+
+Do this to change Pilot itself, or on a system that the line above doesn’t
+support. You need Node.js 26 LTS (26.13.1 or newer) and pnpm 12.30.1. If you
+don’t have pnpm, run `npm install --global pnpm@12.30.1`.
 
 Run both commands in the same folder. The second installs dependencies,
 builds Pilot and starts it.
@@ -52,19 +78,11 @@ git clone https://github.com/starbayhq/pilot.git
 node pilot/scripts/first-start.mjs
 ```
 
-1. Leave the terminal running and open the link it prints. It signs you in. ([Why port 1969?](docs/server.md#why-port-1969))
-2. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
-3. Ask “How does a passkey work?”
-4. To use Pilot on your phone, [turn on phone access](docs/server.md#open-pilot-on-your-phone) in **Settings → Account**. For alerts there, choose [**Set up Telegram**](docs/server.md#connect-telegram).
+Leave the terminal running and open the link it prints. It signs you in. Press
+**Ctrl+C** to stop Pilot, and run `pnpm --dir pilot start` from the same folder
+to start it again. Or turn on **Automatic start** in **Settings → Account**.
 
-No model account at hand? Skip step 2. **Local echo** repeats your
-message for testing. After you connect a model, choose it in **Runtime** to
-continue that chat.
-
-Press **Ctrl+C** to stop Pilot. To start it again, run `pnpm --dir pilot start`
-from the same folder. To
-[run it in the background](docs/server.md#keep-pilot-running) from your
-next login on, turn on **Automatic start** in **Settings → Account**.
+</details>
 
 <details>
 <summary>Sign in with a passkey</summary>
@@ -154,7 +172,7 @@ light mode.
 
 The core stays small, and extensions do the rest:
 
-- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands and a panel. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or start with `pnpm addon add goal`, which keeps Pilot working until a goal is met.
+- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands and a panel. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or start with **Goal** in **Settings → Extensions**, which keeps Pilot working until a goal is met.
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
 - **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).

@@ -10,7 +10,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [ ] **Move Eclipse’s notes into an add-on, and let add-ons bring themes.** Anyone who has notes keeps them and the app.
 
-- [ ] **Publish a ready-built release with a one-line install.** Today a new user clones the repository, installs pnpm and builds. In a test, a ready-built copy took 20 MB without Node.js.
+- [x] **Publish a ready-built release with a one-line install.** It is 6 MB to download and 18 MB installed, plus Node.js. [How it works](docs/server.md#the-folder-of-a-one-line-install) · [Publishing](CONTRIBUTING.md#versioning)
 
 - [x] **“Make me an add-on that…” in a chat.** Pilot writes the add-on, shows its code and asks before anything runs. When it fails to load, the model gets the error and corrects it. [Guide](docs/add-ons.md#ask-pilot-to-make-one)
 

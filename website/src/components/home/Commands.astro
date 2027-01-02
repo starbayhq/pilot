@@ -1,11 +1,11 @@
 ---
 import Icon from '../site/Icon.astro';
 import { pilot } from '../../data/handbook';
-const commands = [`git clone ${pilot.repo}.git`, 'node pilot/scripts/first-start.mjs'];
+const command = `curl -fsSL ${pilot.repo}/releases/latest/download/install.sh | sh`;
 ---
 <div class="commands">
-  <pre tabindex="0" aria-label="Commands to install and start Pilot"><code>{commands.map(command => <span>{command}{'\n'}</span>)}</code></pre>
-  <button type="button" class="button" data-copy={commands.join('\n')} hidden><Icon name="copy" size={16} /> <span aria-live="polite">Copy</span></button>
+  <pre aria-label="Command to install and start Pilot"><code><span>{command}</span></code></pre>
+  <button type="button" class="button" data-copy={command} hidden><Icon name="copy" size={16} /> <span aria-live="polite">Copy</span></button>
 </div>
 <script>
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
@@ -22,10 +22,10 @@ const commands = [`git clone ${pilot.repo}.git`, 'node pilot/scripts/first-start
 </script>
 <style>
   .commands { position: relative; border: var(--line); border-radius: var(--corner); background: var(--starbay-surface); }
-  pre { margin: 0; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.9375rem; line-height: 1.8; }
+  pre { margin: 0; padding: 1rem 7.5rem 1rem 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9375rem; line-height: 1.8; }
   code { font-size: inherit; }
   span::before { content: '$ '; color: var(--starbay-secondary); }
   .button { position: absolute; inset: auto 0.6rem 0.6rem auto; }
   .button span::before { content: none; }
-  @media (width < 40rem) { .button { position: static; margin: 0 1.25rem 1rem; } }
+  @media (width < 40rem) { pre { padding-right: 1.25rem; } .button { position: static; margin: 0 1.25rem 1rem; } }
 </style>

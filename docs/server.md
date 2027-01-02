@@ -1,13 +1,15 @@
 # Running Pilot
 
-The [first start](../README.md#try-it) installs dependencies, builds Pilot and starts the server. If you’re already inside the cloned `pilot` folder, run `node scripts/first-start.mjs` there. Press **Ctrl+C** to stop Pilot. From then on, run `pnpm start` in that folder. For development, use `pnpm dev` to watch for changes. Stop one before starting the other.
+[One line](../README.md#try-it) installs Pilot, starts it in the background and opens it in your browser. [How it keeps running](#keep-pilot-running)
 
-Open the link printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
+If you [build Pilot from its source](../README.md#try-it), the first start installs dependencies, builds Pilot and starts the server. If you’re already inside the cloned `pilot` folder, run `node scripts/first-start.mjs` there. Press **Ctrl+C** to stop Pilot. From then on, run `pnpm start` in that folder. For development, use `pnpm dev` to watch for changes. Stop one before starting the other. Open the link printed in the terminal.
 
-The link in the terminal signs you in once, in the ten minutes after it was made. You stay signed in on that browser, also after a restart, until you don’t use Pilot for 30 days. [With a passkey](#sign-in-with-a-passkey), a sign-in ends after twelve hours.
+Pilot’s address is `http://127.0.0.1:1969/` unless you change it. Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
+
+The link that opens Pilot for the first time signs you in once, in the ten minutes after it was made. You stay signed in on that browser, also after a restart, until you don’t use Pilot for 30 days. [With a passkey](#sign-in-with-a-passkey), a sign-in ends after twelve hours.
 
 - **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It opens the Pilot that you are using, at the address beside the code. It works once, for ten minutes, and anyone who has it can sign in. If you lose a device, the same place signs out every browser but the one you are using. A new Pilot answers only on its own computer. To use it on a phone, [turn on phone access](#open-pilot-on-your-phone) in the same place.
-- **Get back in when no browser is signed in:** run `pnpm sign-in` in Pilot’s folder for a new link. It needs the same access to the token file as the way below. A service log never gets such a link.
+- **Get back in when no browser is signed in:** run `~/pilot/pilot sign-in` in a terminal for a new link. In a copy that you built, run `pnpm sign-in` in its folder. It needs the same access to the token file as the way below. A service log never gets such a link.
 
 To sign in without a link, use the 256-bit token that Pilot creates in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
 

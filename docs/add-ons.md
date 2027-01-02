@@ -139,14 +139,14 @@ The styles of the page apply to your elements. Use its colors, such as `var(--mu
 
 ### Try a change
 
-While you write an add-on, `pnpm addon` in Pilot’s folder adds it from your own folder. Run it again after each change, and reload the page. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
+While you write an add-on, `~/pilot/pilot addon` adds it from your own folder. In a copy of Pilot that you built, run `pnpm addon` in its folder instead. Run it again after each change, and reload the page. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. It also takes an SSH address. |
-| `pnpm addon list` | Shows your add-ons. |
-| `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
-| `pnpm addon remove <id>` | Removes one. What it saved stays. |
-| `pnpm addon copy <id> [folder]` | Copies its files into a new folder. |
+| `pilot addon add <folder or Git address>` | Adds an add-on, or updates it. It also takes an SSH address. |
+| `pilot addon list` | Shows your add-ons. |
+| `pilot addon off <id>`, `pilot addon on <id>` | Turns one off or on. |
+| `pilot addon remove <id>` | Removes one. What it saved stays. |
+| `pilot addon copy <id> [folder]` | Copies its files into a new folder. |
 
 [Why add-ons work like this](adr-add-ons.md)
