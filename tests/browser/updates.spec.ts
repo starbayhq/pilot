@@ -49,6 +49,8 @@ test('updates from Settings, waits for the restart and loads the new page', asyn
 test('says what to do when Pilot does not restart by itself, was built from its source, or is current', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   let { region, pilot } = await about(page, { ...found, restarts: false });
+  // Until the check is done, its own button also matches “Update”.
+  await expect(region.getByRole('status')).toContainText('Pilot 1.10.0 is available.');
   await page.route('**/api/v1/updates', route => route.fulfill({ status: 502, json: { error: 'The download is damaged.' } }), { times: 1 });
   await region.getByRole('button', { name: 'Update' }).click();
   await expect(region.getByRole('alert')).toHaveText('The download is damaged.');
