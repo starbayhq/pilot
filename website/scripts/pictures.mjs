@@ -66,17 +66,21 @@ const chat = {
 const projects = ['pantry', 'website'];
 const agent = {
   model: model.id, thinkingLevel: 'medium', workspace: true, defaultLocation: 'local', projects, canCreateProjects: true,
-  locations: [{ id: 'local', projects, canCreateProjects: true }], routineServiceChecks: true
+  locations: [{ id: 'local', projects, canCreateProjects: true, folders: [{ name: 'pantry', directory: '/home/you/code/pantry' }] }],
+  routineServiceChecks: true
 };
-// Most palettes come with an add-on.
+// Most palettes and the Notes panel come with add-ons.
 const themeFiles = join(repo, 'addons/palettes/themes');
 const themes = await Promise.all((await readdir(themeFiles)).map(async file => (
   { id: 'palettes.' + file.replace('.json', ''), ...JSON.parse(await readFile(join(themeFiles, file), 'utf8')) })));
 const common = {
-  addons: [{ id: 'palettes', name: 'Palettes', description: 'More themes.', source: 'Pilot', on: true, themes }],
+  addons: [
+    { id: 'palettes', name: 'Palettes', description: 'More themes.', source: 'Pilot', on: true, themes },
+    { id: 'notes', name: 'Notes', description: 'Keeps Markdown notes beside the chat.', source: 'Pilot', on: true }
+  ],
   access: { mode: 'token' }, 'providers/openai/status': { enabled: false, connected: false },
-  extensions: ['eclipse', 'pilot.clock', 'pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.system-diagnostics',
-    'pilot.web-artifacts', 'pilot.web-search', 'pilot.public-web', 'pilot.coding']
+  extensions: ['pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.plan', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.clock',
+    'pilot.web-search', 'pilot.public-web', 'pilot.attachments', 'pilot.skills', 'pilot.add-ons', 'pilot.other-chats', 'pilot.mcp', 'pilot.coding', 'pilot.bash']
 };
 const answers = {
   ...common,
@@ -96,17 +100,17 @@ const answers = {
 };
 
 const settings = {
-  ...answers, extensions: [...common.extensions, 'pilot.mcp'],
-  telegram: { connected: false }, 'mcp/servers': { servers: [] }
+  ...answers, telegram: { connected: false }, 'mcp/servers': { servers: [] }, 'login-start': {}
 };
 
 /* The train trip, just before approval and after Pilot saves the plan. */
 const topic = 'Do I need a seat reservation?';
+const timetable = { id: 'timetable', name: 'Timetable.pdf', mimeType: 'application/pdf' };
 const save = { id: 'save', name: 'mcp__logbook__write', arguments: JSON.stringify({
   path: 'Travel/Trip plan.md', content: 'Take the 08:15 to York. A seat reservation is optional.'
 }) };
 const trip = { ...rows[1], title: 'Plan a train trip', status: 'idle', partial: '', liveTools: [], contextWindow: chat.contextWindow, messages: [
-  { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18) },
+  { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18), attachments: [timetable] },
   { id: '9.0', role: 'assistant', text: 'I saved the trip plan in Logbook.', timestamp: minutes(2) }
 ] };
 const planning = {
@@ -125,13 +129,13 @@ const planning = {
   liveTools: [{ callId: save.id, name: save.name, status: 'sleeping', output: '', approval: { taskId: '10', park: 1, arguments: save.arguments } }]
 };
 const travel = {
-  ...common, extensions: [...common.extensions, 'pilot.mcp', 'mcp.logbook', 'mcp.discourse'],
+  ...common, extensions: [...common.extensions, 'mcp.logbook', 'mcp.discourse'],
   models: [model], agent, conversations: [trip],
   'conversations/activity': { waiting: [], running: [], asking: [], unread: [] },
   [`conversations/${trip.id}/files`]: {
     files: [
       { messageId: '7.0', artifact: { id: '7', conversationId: trip.id, kind: 'file', title: 'Itinerary.pdf' }, timestamp: minutes(3) },
-      { messageId: '1.0', index: 0, attachment: { id: 'timetable', name: 'Timetable.pdf', mimeType: 'application/pdf' }, timestamp: minutes(18) }
+      { messageId: '1.0', index: 0, attachment: timetable, timestamp: minutes(18) }
     ],
     notes: [
       { path: 'Travel/Trip plan.md', saved: true, timestamp: minutes(2) },
@@ -167,7 +171,7 @@ Keep the previous build handy until the new one is live.`
 const home = {
   ...common, models: [echo], agent: { model: echo.id, locations: [] }, conversations: [],
   'conversations/activity': { waiting: [], running: [], asking: [], unread: [] },
-  [`extensions/eclipse/notes/${note.id}`]: note
+  [`extensions/addon.notes/notes/${note.id}`]: note
 };
 
 /* Which part of it goes into which file. */
@@ -179,16 +183,20 @@ const pictures = [
   ...palettes.map(palette => ({ file: `chat/${palette.id}.webp`, palette, options: desktop, view: '/changes' })),
   ...palettes.map(palette => ({ file: `chat-phone/${palette.id}.webp`, palette, options: phone(780), start: true })),
   ...[day, dawn].map(palette => ({ file: `approval-${palette.scheme}.webp`, palette, options: phone(915) })),
+  ...[day, dawn].flatMap(palette => [
+    { file: `job/desktop-${palette.scheme}.webp`, palette, options: { ...desktop, viewport: { width: 680, height: 720 } }, job: true },
+    { file: `job/phone-${palette.scheme}.webp`, palette, options: phone(780), job: true }
+  ]),
   ...[day, dawn].map(palette => ({ file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: true })),
   ...[day, dawn].flatMap(palette => ['files', 'tasks'].flatMap(tab => [
     { file: `mcp/${tab}-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/' + tab },
     { file: `mcp/${tab}-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/' + tab }
   ])),
   { file: 'welcome.png', palette: dawn, options: gallery },
-  { file: 'notes.png', palette: day, options: gallery, view: 'eclipse' }
+  { file: 'notes.png', palette: day, options: gallery, view: 'addon.notes' }
 ].filter(({ file }) => process.argv.length < 3 || process.argv.slice(2).some(word => file.includes(word)));
 
-async function take(browser, { file, palette, options, view, start, forum }) {
+async function take(browser, { file, palette, options, view, start, forum, job }) {
   const page = await browser.newPage({ locale: 'en-US', colorScheme: palette.scheme, reducedMotion: 'reduce', serviceWorkers: 'block', ...options });
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => { throw error; });
@@ -213,9 +221,9 @@ async function take(browser, { file, palette, options, view, start, forum }) {
     const { scheme } = palette;
     localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: theme }));
     localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: sidebar ? 520 : 360 }));
-    if (view === 'eclipse') {
-      localStorage.setItem(`pilot.eclipse.${base}.notes.last`, last);
-      localStorage.setItem(`pilot.eclipse.${base}.notes.preview`, '1');
+    if (view === 'addon.notes') {
+      localStorage.setItem(`pilot.notes:${base}:last`, last);
+      localStorage.setItem(`pilot.notes:${base}:preview`, '1');
     }
     // Leave the stream open after its first snapshot so the app doesn't start reconnecting.
     window.EventSource = class extends EventTarget {
@@ -228,18 +236,18 @@ async function take(browser, { file, palette, options, view, start, forum }) {
     };
   }, { base, palette, theme, view, sidebar, last: note.id, snapshot });
 
-  await page.goto(url + 'chats/' + (options === gallery ? 'new' : snapshot.id));
+  await page.goto(url + 'chats/' + (options === gallery || job ? 'new' : snapshot.id));
   await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
   if (forum) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Add-ons' }).click();
     await page.getByRole('checkbox', { name: 'Discourse' }).check();
-    await page.getByRole('tab', { name: 'MCP servers' }).click();
+    await page.getByRole('tab', { name: 'MCP' }).click();
     await page.getByRole('button', { name: 'Discourse' }).click();
     await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
     await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
     // Keep the heading and both action buttons in the same frame.
-    await page.getByRole('tabpanel', { name: 'MCP servers' }).evaluate(el => el.scrollTop = 17);
+    await page.getByRole('tabpanel', { name: 'MCP' }).evaluate(el => el.scrollTop = 17);
   } else if (sidebar) {
     if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
     const panel = page.locator('#side-panel');
@@ -252,12 +260,25 @@ async function take(browser, { file, palette, options, view, start, forum }) {
       await expect(panel.getByText('Arguments')).toBeVisible();
       await expect(panel.getByText('Leeds to York trains')).toBeInViewport();
     }
+  } else if (job) {
+    await page.getByRole('button', { name: /^Workspace/ }).click();
+    const picker = page.getByRole('dialog', { name: 'Workspace' });
+    await picker.getByRole('combobox', { name: 'Project' }).fill('pantry');
+    await picker.getByRole('checkbox', { name: 'Work in a separate copy' }).check();
+    await picker.getByRole('button', { name: 'Use workspace' }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Move the importer to the new price API and remove the old client.');
+    await page.getByRole('button', { name: 'Hand over as a job' }).click();
+    const setup = page.getByRole('group', { name: 'Hand over a job' });
+    await setup.getByLabel('Done when this command succeeds').fill('pnpm test');
+    await setup.getByLabel('Cost limit').selectOption('$5');
+    await setup.getByRole('checkbox', { name: /without asking/ }).check();
+    await expect(setup.getByRole('checkbox', { name: /separate copy of pantry/ })).toBeChecked();
   } else if (options === gallery) {
-    await expect(page.getByRole('button', { name: 'Enabled features' })).toContainText('10 server');
+    await expect(page.getByRole('button', { name: 'Enabled features' })).toContainText(/3 interface.*16 server/);
     if (view) await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible();
   } else {
     await expect(page.locator('.activity-line')).toHaveText([
-      '4 steps · Command: pnpm test --reporter=verbose', '1 waiting for approval · Command: pnpm test'
+      '4 steps · 1 command, 1 search, 1 file read, 1 edit · Edited test/importer.test.ts', '1 waiting for approval · Command: pnpm test'
     ]);
     if (view) await expect(page.getByRole('table', { name: 'Changed lines' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
@@ -272,6 +293,7 @@ async function take(browser, { file, palette, options, view, start, forum }) {
   const screenshot = { animations: 'disabled', caret: 'hide' };
   if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
   else if (sidebar) await page.locator('#side-panel').screenshot({ ...screenshot, path });
+  else if (job) await sharp(await page.locator('form.message-form').screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
   else await sharp(await page.screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   await page.close();

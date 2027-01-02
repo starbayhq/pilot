@@ -12,6 +12,10 @@ import { handbook, pagePath, partPath, parts, pilot } from '../data/handbook';
 import { inPilot } from '../data/site';
 import phoneDark from '../assets/screenshots/approval-dark.webp';
 import phoneLight from '../assets/screenshots/approval-light.webp';
+import jobDark from '../assets/screenshots/job/desktop-dark.webp';
+import jobLight from '../assets/screenshots/job/desktop-light.webp';
+import jobPhoneDark from '../assets/screenshots/job/phone-dark.webp';
+import jobPhoneLight from '../assets/screenshots/job/phone-light.webp';
 import welcome from '../assets/screenshots/welcome.png';
 import notes from '../assets/screenshots/notes.png';
 
@@ -20,21 +24,19 @@ const asks = [
   { say: 'Every morning at 7, post the top 15 Hacker News stories in this chat.', does: 'Shows you the schedule and the whole prompt. Once you approve, it runs on the server while your browser is closed.' },
   { say: 'Check Caddy every five minutes and tell me when it goes down or comes back.', does: 'Watches the service, and calls the model only when something changes.' },
   { say: 'Where is this function called?', does: 'Searches the project you select. By default, Pilot asks before it runs a shell command.' },
+  { say: 'Let Grok review these changes.', does: 'Hands the task to another model that you connected, and puts its answer in this chat.' },
   { say: 'Make me a tip calculator.', does: 'Builds a small web page that you open in a sandboxed preview or download.' }
 ];
-const clock = `export default {
-  name: 'example.clock',
-  // It sends nothing to another service, so chats without web access keep it.
-  offline: true,
-  tools: [{
-    name: 'current_time',
-    description: 'Get the current UTC date and time.',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
-    async execute() {
-      return { output: [{ type: 'text', text: new Date().toISOString() }] };
-    }
+const goal = `export default {
+  commands: [{
+    command: '/goal',
+    label: 'Keep going until a goal is met',
+    available: context => context.canEditDraft,
+    run(context) { context.setDraft('Goal: ' + context.draft); }
   }]
 };`;
+const jobs = [{ theme: 'light', wide: jobLight, narrow: jobPhoneLight }, { theme: 'dark', wide: jobDark, narrow: jobPhoneDark }];
+const jobAlt = 'A job for the project pantry: Move the importer to the new price API and remove the old client. It is done when pnpm test succeeds, and has limits of 4 hours and $5. Pilot works in a separate copy and need not ask.';
 const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the tests, with the buttons Approve and Deny.';
 ---
 <Page picture>
@@ -61,11 +63,27 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       </dl>
     </section>
 
+    <section class="wrap split job">
+      <div class="words">
+        <h2>Hand over a job</h2>
+        <p>Say what should be done and name the command that proves it, such as <code>pnpm test</code>. Pilot works until that command succeeds, for up to a day. You can limit what it costs.</p>
+        <p>In a separate copy of the project it can’t get in your way. When you like the result, move the changes to your files, commit them and open a pull request. You do all of that in the browser.</p>
+        <p>If your plan’s limit runs out on the way, Pilot waits and tries again for about a day.</p>
+        <p><a href={pagePath('jobs')}>How a job knows that it is done</a></p>
+      </div>
+      <div class="order">
+        {jobs.map(({ theme, wide, narrow }) => <picture class={`for-${theme}`}>
+          <source media="(width < 40rem)" srcset={narrow.src} width={narrow.width} height={narrow.height} />
+          <img src={wide.src} width={wide.width} height={wide.height} alt={jobAlt} loading="lazy" decoding="async" />
+        </picture>)}
+      </div>
+    </section>
+
     <section class="wrap split phone">
       <div class="words">
         <h2>It asks. <br />You decide.</h2>
         <p>By default, Pilot asks before it edits a project file, runs a shell command or reads a hidden file such as <code>.env</code>. The chat list shows you where to respond.</p>
-        <p>Open <a href={pagePath('using-pilot') + '#open-the-right-sidebar'}>the right sidebar</a> to check the steps in <strong>Tasks</strong> or compare edits with the last commit in <strong>Changes</strong>. Approve or deny the request in the chat, even from your phone.</p>
+        <p>Open <a href={pagePath('using-pilot') + '#open-the-right-sidebar'}>the right sidebar</a> to check the steps in <strong>Tasks</strong> and every edit in <strong>Changes</strong>, where you can also undo what the last reply did. Approve or deny a request in the chat, even from your phone.</p>
         <p><a href={pagePath('approvals-and-yolo')}>What needs your approval</a></p>
       </div>
       <div class="device">
@@ -78,7 +96,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Your machine, your model</h2>
         <p>Pilot stores your chats and uploads on your machine. Your question and the material Pilot reads to answer it go to the model provider you choose.</p>
-        <p>Use your ChatGPT or OpenCode Go plan, or an API key for OpenAI, DeepSeek, Claude, Gemini or OpenRouter.</p>
+        <p>Use your ChatGPT, Grok or OpenCode Go plan, or an API key for Claude, OpenAI, Gemini, DeepSeek, Fireworks or OpenRouter. You can switch in the middle of a chat.</p>
         <p>For private work, <a href={pagePath('tools-and-extensions') + '#a-chat-can-go-without-the-web'}>turn web access off</a> in a chat, or for new chats in a project. Pilot then has no web search or page reading there, and only the connected tools you choose to keep. The model provider still gets the chat.</p>
         <p><a href={pagePath('the-security-model')}>What Pilot protects, and what it can’t</a></p>
       </div>
@@ -89,15 +107,16 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="split">
         <div class="words">
           <h2>Make it yours</h2>
-          <p>This extension gives Pilot a clock. The description tells the model what the tool does. The function returns the current time in UTC.</p>
-          <p>Turn on Discourse in Settings → Extensions to <a href={pagePath('mcp-tools') + '#connect-a-discourse-forum'}>connect a forum</a>. Pilot asks the forum’s own server for read-only access by default. It leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything your account can.</p>
-          <p>You can also <a href={pagePath('mcp-tools') + '#connect-logbook'}>connect Logbook</a> or <a href={pagePath('mcp-tools') + '#add-a-server-by-name'}>another MCP server</a>, add <a href={pagePath('extending-the-ui')}>a theme, a button or a sidebar tab</a>, or replace the whole interface.</p>
+          <p>Is something missing? Ask for it: “Make me an add-on that shows today’s weather beside the chat.” Pilot writes it and shows you the code. Once you approve, it’s there. Nothing has to be built or restarted.</p>
+          <p>An add-on can be a tool, a command, a panel, a theme or instructions for your kind of work. It is one folder, so you can send it to a colleague or keep it in Git. Pilot’s own notes, nine of the themes above and <strong>Goal</strong> are made the same way. This is the part of Goal that adds its command.</p>
+          <p>You can also connect <a href={pagePath('mcp-tools') + '#connect-a-discourse-forum'}>a Discourse forum</a>, <a href={pagePath('mcp-tools') + '#connect-logbook'}>Logbook</a> or <a href={pagePath('mcp-tools') + '#add-a-server-by-name'}>another MCP server</a>.</p>
+          <p><a href={pagePath('add-ons')}>How add-ons work</a></p>
         </div>
-        <Code code={clock} lang="js" meta='title="examples/tools/clock.mjs" source' />
+        <Code code={goal} lang="js" meta='title="addons/goal/web.js" source' />
       </div>
       <div class="gallery">
         <figure><Image src={welcome} alt="Eclipse’s welcome screen in Starship Dawn, with Pilot’s logo drawn in dots beside the model, theme and font in use." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>Eclipse’s welcome screen, for people who like their terminal</figcaption></figure>
-        <figure><Image src={notes} alt="The Notes tab beside a new chat in Starship Day, with a release checklist open." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>A Markdown checklist in the Notes tab</figcaption></figure>
+        <figure><Image src={notes} alt="The Notes tab beside a new chat in Starship Day, with a release checklist open." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>A Markdown checklist in Notes, an add-on that comes with Pilot</figcaption></figure>
       </div>
     </section>
 
@@ -107,6 +126,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
         <p>Run this on Linux or macOS. It puts Pilot and its own Node.js into the folder <code>pilot</code> in your home folder, starts it and opens it in your browser. From then on Pilot runs in the background, and you update it in <strong>Settings</strong>.</p>
         <p>Open Pilot in Safari 17.4, Firefox 125, Chrome 117 or later. On another system, or to change Pilot itself, <a href={`${pilot.repo}#try-it`}>build it from its source</a>.</p>
         <p>No model account yet? Skip step 1. <strong>Local echo</strong> only repeats your message. Connect a model to get an answer.</p>
+        <p>Do you use term-llm or Claude Code on this computer? Pilot can <a href={`${inPilot('docs/using-pilot.md')}#skills`}>copy your skills</a>, and from term-llm <a href={`${inPilot('docs/using-pilot.md')}#mcp-servers`}>its MCP servers</a> too.</p>
         <p>To use it on your phone, <a href={`${pilot.repo}/blob/main/docs/server.md#open-pilot-on-your-phone`}>turn on phone access</a> in <strong>Settings</strong>, or <a href={pagePath('deployment')}>put Pilot on a server</a>.</p>
       </div>
       <div>
@@ -150,6 +170,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
   dd { margin: 0; line-height: 1.6; }
   .device { justify-self: center; }
   .device img { width: 21rem; height: auto; border: var(--line); border-radius: var(--corner); }
+  .order img { display: block; width: 100%; height: auto; border: var(--line); border-radius: var(--corner); }
   .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 2rem; margin-block-start: 3.5rem; }
   .gallery img { width: 100%; height: auto; border: var(--line); border-radius: var(--corner); }
   figure { margin: 0; }
@@ -167,6 +188,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
     .split { grid-template-columns: 5fr 7fr; }
     .asks div { grid-template-columns: 7fr 5fr; align-items: baseline; }
     .phone { grid-template-columns: 1fr 1fr; align-items: center; }
+    .job { align-items: center; }
     .device { grid-row: 1; grid-column: 1; }
     .plates { grid-template-columns: repeat(4, 1fr); gap: 2rem 1.5rem; }
   }
