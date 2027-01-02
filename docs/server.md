@@ -432,7 +432,9 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ### Commit and push
 
-**Changes** can [commit and push](using-pilot.md#work-in-a-project) on **This machine** and an **SSH machine**. Unlike the list of changes, these actions use the Git configuration of the account that runs the project’s commands, and the hooks of the repository. Each may take up to five minutes. A commit takes the whole of each chosen file. Up to 500 files are on offer at once.
+**Changes** can [commit and push](using-pilot.md#work-in-a-project) on **This machine** and an **SSH machine**. A draft, a commit and a push use the Git configuration of the account that runs the project’s commands and of the repository, with its filters and hooks. Each may take up to five minutes. A commit takes the whole of each chosen file. Up to 500 files are on offer at once.
+
+Pilot reads the list of files and the state of the branch by itself while **Changes** is open. That runs no filters, hooks, file system monitor or other command from a Git configuration. Git LFS and similar filters are left out too, so a file they manage can be on the list although its content is the same. Uncommitted edits inside a submodule don’t show.
 
 A file that Git no longer tracks, such as after `git rm --cached .env`, is committed as deleted and stays on disk. Its content goes neither into the commit nor to the model. If a commit is refused or interrupted, what you had staged stays as it was. Pilot doesn’t commit while `.git/index.lock` exists. Delete that file only if no Git command is running.
 

@@ -17,10 +17,26 @@ const target = `branch=$(git symbolic-ref --quiet --short HEAD)
 remote=$(git config "branch.$branch.pushRemote" || git config remote.pushDefault || git config "branch.$branch.remote")
 [ -n "$remote" ] && [ "$remote" != . ] || remote=$( (git remote | grep -Fx origin || git remote) | head -n 1)
 `;
+// The page asks for the status by itself, so nothing that the repository configures may run: filters, hooks or a transport that
+// fetches missing objects. Git takes those from the folder that linked worktrees share. It gets one with the same content here, but
+// with a configuration of only what tells how to read the repository and its files. Commands before this may only read settings.
+const isolate = `
+shared=$(git rev-parse --git-common-dir) own=$(git rev-parse --absolute-git-dir) plain=$(mktemp -d) || exit 1
+trap 'rm -rf "$plain"' EXIT
+shared=$(cd "$shared" && pwd -P) || exit 1
+for name in "$shared"/*; do
+  case \${name##*/} in config* | hooks) ;; *) ln -s "$name" "$plain/" || exit 1 ;; esac
+done
+for name in core.repositoryFormatVersion extensions.objectFormat extensions.refStorage core.fileMode core.symlinks core.ignoreCase core.precomposeUnicode core.autocrlf core.eol core.excludesFile; do
+  ! value=$(git config "$name") || git config --file "$plain/config" "$name" "$value" || exit 1
+done
+export GIT_DIR="$own" GIT_COMMON_DIR="$plain" GIT_WORK_TREE="$PWD" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+`;
 const readStatus = git + target + `
 url= base= commits=0 open=
+[ -z "$branch" ] || [ -z "$remote" ] || url=$(git remote get-url --push "$remote" 2> /dev/null)
+` + isolate + `
 if [ -n "$branch" ] && [ -n "$remote" ] && git rev-parse --verify --quiet HEAD > /dev/null; then
-  url=$(git remote get-url --push "$remote" 2> /dev/null)
   base=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD")
   base=\${base#"$remote/"}
   [ -n "$base" ] || for name in main master; do
@@ -33,7 +49,7 @@ if [ -n "$branch" ] && [ -n "$remote" ] && git rev-parse --verify --quiet HEAD >
   else commits=$(git rev-list --count HEAD --not "--remotes=$remote"); fi
 fi
 printf '%s\\n' "$branch" "$remote" "$url" "$base" "$commits" "$open"
-git status --porcelain -z --no-renames --untracked-files=all | head -c 200000`;
+git status --porcelain -z --no-renames --untracked-files=all --ignore-submodules=dirty | head -c 200000`;
 // Puts the last commit and the chosen files into an index of its own, so a commit that is refused or stopped leaves the real one
 // alone. A file that left the real index is a removal: what is on disk under its name is not for Git. It takes exact names only,
 // because a folder that took the place of a file can hold files that nobody chose.

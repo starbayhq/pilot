@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -136,6 +137,23 @@ localTest('commits a file that left the index as deleted, and reads nothing of w
   expect(await git('cat-file', '--batch-all-objects', '--batch')).not.toContain('real-secret');
   expect(await git('status', '--porcelain')).toBe('M  three.txt\n?? one.txt\n?? two.txt/');
   expect(await readFile(join(site, '.env'), 'utf8')).toBe('KEY=real-secret\n');
+});
+
+localTest('runs nothing that the repository configures until the owner commits', async () => {
+  const ran = join(root, 'ran');
+  await writeFile(join(site, '.git/hooks/post-index-change'), `#!/bin/sh\ntouch "${ran}"\n`, { mode: 0o755 });
+  // Git would fetch the commit of this remote, which is missing here.
+  for (const [name, value] of Object.entries({ 'filter.any.clean': `touch "${ran}"; cat`, 'core.fsmonitor': `touch "${ran}"`, 'core.repositoryFormatVersion': '1',
+    'extensions.partialClone': 'origin', 'remote.origin.promisor': 'true', 'remote.origin.url': `ext::sh -c touch% ${ran}`, 'protocol.ext.allow': 'always' })) await git('config', name, value);
+  await mkdir(join(site, '.git/refs/remotes/origin'), { recursive: true });
+  await write('.git/refs/remotes/origin/main', '1'.repeat(40) + '\n');
+  await write('.gitattributes', '*.txt filter=any\n');
+  await write('one.txt', 'changed\n');
+  await utimes(join(site, 'two.txt'), 1, 1);
+  expect((await status()).files).toEqual([{ path: 'one.txt', change: 'changed' }, { path: '.gitattributes', change: 'new' }]);
+  expect(existsSync(ran)).toBe(false);
+  expect((await commit(['one.txt'])).status).toBe(200);
+  expect(existsSync(ran)).toBe(true);
 });
 
 localTest('leaves no lock behind when a commit is killed, and keeps what a hook adds', async () => {
