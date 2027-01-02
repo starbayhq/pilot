@@ -4,7 +4,7 @@
   import { draftPrefix } from './drafts';
   import { confirmDiscard } from './lazy-dialog';
 
-  type Skill = { name: string; text: string; purpose: string };
+  type Skill = { name: string; text: string; purpose: string; addon?: true };
   /** `base` is the text that the edit started from. A new skill has none. */
   type Draft = { name: string; text: string; base?: string };
   const handleUnauthorized = getUnauthorizedHandler();
@@ -86,10 +86,11 @@
   {:else if skills}
     <p>A skill teaches Pilot how you want one kind of work done. Pilot reads it when a request fits, or when you name it.</p>
     <ul>
-      {#each skills as { name, text, purpose } (name)}
+      {#each skills as { name, text, purpose, addon } (name)}
         <li>
           <div><strong>{name}</strong><span>{purpose}</span></div>
-          <button type="button" aria-label={'Edit ' + name} disabled={busy} onclick={() => show({ name, text, base: text })}>Edit</button>
+          {#if addon}<span>From an add-on</span>
+          {:else}<button type="button" aria-label={'Edit ' + name} disabled={busy} onclick={() => show({ name, text, base: text })}>Edit</button>{/if}
         </li>
       {/each}
     </ul>

@@ -1,0 +1,66 @@
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { addonName, changeAddon, fetchAddon, installAddon, readAddonFolder, addonDir, readAddons, type AddonFiles } from './addon-files.ts';
+
+const usage = `Usage: pnpm addon <command>
+
+  add <folder or Git address>   Add an add-on, or update it. End an address with #tag to choose a tag or a branch.
+  list                          Show your add-ons.
+  on <id>, off <id>             Turn one on or off.
+  remove <id>                   Remove one. What it saved stays.
+
+Add --yes to skip the question.`;
+
+const size = (bytes: number) => bytes < 1024 ? bytes + ' bytes' : Math.round(bytes / 1024) + ' KB';
+
+/** What the owner decides on. Nothing in the add-on has run yet, so this can only name its files. */
+export function describeAddon({ id, name, description, parts, files, source, commit }: AddonFiles & { source: string; commit?: string }) {
+  const part = (path: string, what: string) => `  ${path.padEnd(12)}${what} (${size(files.get(path)!.length)})`;
+  return [
+    `${name} (${id})`, description, '', `From ${source}${commit ? ', commit ' + commit : ''}`, `${files.size} ${files.size === 1 ? 'file' : 'files'}:`,
+    ...parts.server ? [part('server.mjs', 'runs inside Pilot and can use everything that Pilot can')] : [],
+    ...parts.web ? [part('web.js', 'runs in the page and can act as you')] : [],
+    ...parts.skills.map(skill => `  skill       ${skill}`),
+    '', parts.server || parts.web ? 'Nothing limits what an add-on can do. Only add code that you have read or whose author you trust.'
+      : 'It contains instructions for the model and no code of its own.'
+  ].join('\n');
+}
+
+export async function runAddonCommand(args: readonly string[], dataDir: string, { ask = confirm, cwd = process.env.INIT_CWD ?? process.cwd() } = {}) {
+  const [command, subject, ...rest] = args.filter(arg => arg !== '--yes');
+  const sure = args.includes('--yes');
+  const note = 'If Pilot is running, chats get this with their next message. Reload the page for its part there.';
+  if (command === 'list' && !subject) {
+    const addons = Object.entries(await readAddons(dataDir));
+    if (!addons.length) return 'You have no add-ons.';
+    return (await Promise.all(addons.map(async ([id, { version, source, off }]) => {
+      const name = await readAddonFolder(addonDir(dataDir, id, version)).then(addon => addon.name, () => 'Its files are missing or damaged');
+      return `${id}  ${off ? 'off' : 'on'}  ${name}  ${source}`;
+    }))).join('\n');
+  }
+  if (!subject || rest.length || !['add', 'on', 'off', 'remove'].includes(command!)) throw new Error(usage);
+  if (command === 'add') {
+    const addon = await fetchAddon(subject, cwd);
+    const current = (await readAddons(dataDir))[addon.id];
+    if (current?.version === addon.version && !current.off) return `You already have this version of ${addon.name}.`;
+    console.info(describeAddon(addon) + (current ? `\nIt replaces the version from ${current.source}.` : '') + '\n');
+    if (!sure && !await ask(current ? 'Update it?' : 'Add it?')) return 'Nothing was changed.';
+    await installAddon(dataDir, addon);
+    return `${current ? 'Updated' : 'Added'} ${addon.name}. ${note}`;
+  }
+  if (command === 'remove') {
+    if (!(await readAddons(dataDir))[subject]) throw new Error(`There is no add-on ${subject}.`);
+    if (!sure && !await ask(`Remove ${subject}?`)) return 'Nothing was changed.';
+    await changeAddon(dataDir, subject, undefined);
+    return `Removed ${subject}. Anything it saved is still in ${join(dataDir, 'extensions', addonName(subject))}.`;
+  }
+  await changeAddon(dataDir, subject, command === 'on');
+  return `Turned ${subject} ${command}. ${note}`;
+}
+
+async function confirm(question: string) {
+  if (!process.stdin.isTTY) throw new Error('Run this in a terminal to answer the question, or add --yes.');
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try { return /^y(es)?$/i.test((await terminal.question(question + ' [y/N] ')).trim()); }
+  finally { terminal.close(); }
+}

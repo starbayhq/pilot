@@ -15,7 +15,7 @@ mkdir -p "$HOME/pilot-backups" &&
 
 ## What the archive holds
 
-Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records and Telegram bot token. The files `chatgpt-auth.json` and `grok-auth.json` can contain access and refresh tokens. The file `providers-auth.json` contains model overrides and any API keys entered in Settings. Keep these files private (mode `0600`).
+Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, add-ons, extension data and any saved access token, passkey records and Telegram bot token. The files `chatgpt-auth.json` and `grok-auth.json` can contain access and refresh tokens. The file `providers-auth.json` contains model overrides and any API keys entered in Settings. Keep these files private (mode `0600`).
 
 | MCP files in the data directory | What they hold |
 | --- | --- |
@@ -41,7 +41,7 @@ restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
 
 Point `storage.data_dir` in a copy of the config to the restored directory. Check paths to instructions, extensions and programs. Pilot finds its Discourse profiles by filename in the restored directory. Leave their `--profile` arguments alone.
 
-**Before starting Pilot**, check which commands and connections the backup enables and which actions already happened. MCP programs, Telegram and overdue routines can start before you sign in. An old backup can also bring back an old workspace token or a passkey you removed. [Passkey recovery and hostname changes](server.md#sign-in-with-a-passkey)
+**Before starting Pilot**, check which commands and connections the backup enables and which actions already happened. Add-ons, MCP programs, Telegram and overdue routines can start before you sign in. An old backup can also bring back an old workspace token or a passkey you removed. [Passkey recovery and hostname changes](server.md#sign-in-with-a-passkey)
 
 Start the matching build with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` (or use `pnpm dev` for development). Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments.
 

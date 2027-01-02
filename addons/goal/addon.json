@@ -1,0 +1,5 @@
+{
+  "id": "goal",
+  "name": "Goal",
+  "description": "Keeps Pilot working in a chat until a goal you set is met."
+}

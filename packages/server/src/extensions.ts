@@ -36,12 +36,13 @@ const tool = obj({
   approval: opt(obj({ scope: str({ minLength: 1 }), review: opt(unknown()) }, { open: true }))
 }, { open: true });
 export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
-type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
+export type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
+  hooks: opt(arr(unknown(), { minItems: 1 })),
   providers: opt(arr(unknown(), { minItems: 1 })),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
@@ -50,42 +51,48 @@ const extension = compile(obj({
 
 /** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
 export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
-  return modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, offline, providers, ...extension }) =>
+  return modules.filter(mod => mod.tools?.length || mod.sections?.length || mod.hooks?.length).map(({ fetch, offline, providers, ...extension }) =>
     ({ ...extension, ...(!offline && { online: true as const }) }));
+}
+
+/** Check what a module exports. Pi would only find a wrong type in the middle of a reply. */
+export function checkModule(exported: unknown): HostModule {
+  if (exported === undefined) throw new Error('The module has no default export.');
+  if (!extension.check(exported)) {
+    throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
+  }
+  if (exported.fetch !== undefined && typeof exported.fetch !== 'function') throw new Error('Expected fetch to be a function.');
+  for (const { key, render } of exported.sections ?? []) {
+    if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
+  }
+  for (const { name, parameters, execute, approval } of exported.tools ?? []) {
+    if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters)) {
+      throw new Error(`Expected parameters for ${name} to be an object.`);
+    }
+    if (typeof execute !== 'function') throw new Error(`Expected execute for ${name} to be a function.`);
+    if (approval?.review !== undefined && typeof approval.review !== 'function') {
+      throw new Error(`Expected approval.review for ${name} to be a function.`);
+    }
+  }
+  if (!exported.tools && !exported.sections && !exported.hooks && !exported.fetch && !exported.providers) {
+    throw new Error('Provide tools, prompt sections, hooks, model providers or a request handler.');
+  }
+  return exported as unknown as HostModule;
 }
 
 export async function loadExtensionModules(modules: readonly { name: string; file: string }[], dataDir: string): Promise<HostModule[]> {
   const extensions: HostModule[] = [];
   for (const { name, file } of modules) {
     try {
-      let exported = (await import(pathToFileURL(file).href)).default;
+      let source = (await import(pathToFileURL(file).href)).default;
       // A module that keeps its own data exports a function and receives a private directory for it.
-      if (typeof exported === 'function') {
+      if (typeof source === 'function') {
         const dir = join(dataDir, 'extensions', name);
         if (basename(dir) !== name) throw new Error('Use a name without slashes or dot segments for an extension that stores data.');
         await mkdir(dir, { mode: 0o700, recursive: true });
-        exported = await exported({ dataDir: dir });
+        source = await source({ dataDir: dir });
       }
-      if (exported === undefined) throw new Error('The module has no default export.');
-      if (!extension.check(exported)) {
-        throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
-      }
-      if (exported.fetch !== undefined && typeof exported.fetch !== 'function') throw new Error('Expected fetch to be a function.');
-      for (const { key, render } of exported.sections ?? []) {
-        if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
-      }
-      for (const { name, parameters, execute, approval } of exported.tools ?? []) {
-        if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters)) {
-          throw new Error(`Expected parameters for ${name} to be an object.`);
-        }
-        if (typeof execute !== 'function') throw new Error(`Expected execute for ${name} to be a function.`);
-        if (approval?.review !== undefined && typeof approval.review !== 'function') {
-          throw new Error(`Expected approval.review for ${name} to be a function.`);
-        }
-      }
-      if (!exported.tools && !exported.sections && !exported.fetch && !exported.providers) {
-        throw new Error('Provide tools, prompt sections, model providers or a request handler.');
-      }
+      const exported = checkModule(source);
       if (exported.name !== name) throw new Error(`Expected the exported name to be ${name}.`);
       const { providers, ...rest } = exported;
       const loaded = rest as HostModule;

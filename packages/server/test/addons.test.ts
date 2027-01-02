@@ -1,0 +1,289 @@
+import { execFile } from 'node:child_process';
+import { access, mkdir, mkdtempDisposable, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
+import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import { createRuntime } from '@starbayhq/pilot-core';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { settled, waitForAbort, waitForChat } from '../../../tests/faux.ts';
+import { addonState, fetchAddon, installAddon } from '../src/addon-files.ts';
+import { runAddonCommand } from '../src/addon-command.ts';
+import { openAddons } from '../src/addons.ts';
+import { createApp } from '../src/app.ts';
+import type { ExtensionFetch } from '../src/extensions.ts';
+import { openSkills } from '../src/skills.ts';
+
+const goal = join(import.meta.dirname, '../../../addons/goal');
+type Reply = AssistantMessage | ((signal?: AbortSignal) => Promise<AssistantMessage>);
+
+/** A data directory, a folder for add-on sources and a runtime that answers from a script. */
+async function host() {
+  const root = await mkdtempDisposable(join(tmpdir(), 'pilot-addons-'));
+  onTestFinished(() => root.remove());
+  const data = join(root.path, 'data');
+  await mkdir(data, { mode: 0o700 });
+  const requests: Message[][] = [];
+  const script: Reply[] = [];
+  async function write(id: string, files: Record<string, string>, folder = id) {
+    const dir = join(root.path, folder);
+    await mkdir(dir, { recursive: true });
+    for (const [path, text] of Object.entries({ 'addon.json': JSON.stringify({ id, name: 'The ' + id, description: 'For a test.' }), ...files })) {
+      await mkdir(join(dir, path, '..'), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    return dir;
+  }
+  async function command(...args: string[]) {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try { return await runAddonCommand([...args, '--yes'], data, { cwd: root.path }); } finally { info.mockRestore(); }
+  }
+  async function start() {
+    const routes = new Map<string, ExtensionFetch>();
+    const addons = await openAddons(data, routes);
+    const skills = await openSkills(data, addons.skills);
+    const runtime = await createRuntime({ dataDir: data, async mockResponse({ messages }: { messages: Message[] }, options?: { signal?: AbortSignal }) {
+      requests.push([...messages]);
+      const next = script.shift() ?? fauxAssistantMessage('Done.');
+      return typeof next === 'function' ? next(options?.signal) : next;
+    } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [skills.extension, ...addons.extensions()] }));
+    addons.start(runtime.installExtension);
+    const close = async () => { addons.close(); await runtime.close(); };
+    onTestFinished(close);
+    const { id } = await runtime.create({});
+    return {
+      addons, routes, runtime, id, close, skills,
+      async ask(text = 'Go on.', chat = id) {
+        requests.length = 0;
+        await runtime.submit(chat, text, crypto.randomUUID());
+        const state = await settled(runtime, chat);
+        const last = requests.at(-1)!;
+        return { state, tools: getCurrentTools(last).map(tool => tool.name), prompt: getCurrentSystemPrompt(last) ?? '' };
+      }
+    };
+  }
+  return { root: root.path, data, requests, script, write, command, start };
+}
+const call = (name: string, args: object) => fauxAssistantMessage(fauxToolCall(name, args as never), { stopReason: 'toolUse' });
+const echo = (answer: string) => `export default { offline: true, tools: [{ name: 'say', description: 'Say it.', parameters: { type: 'object', properties: {} },
+  async execute() { return { output: [{ type: 'text', text: '${answer}' }] }; } }] };`;
+
+it('adds, updates, turns off and removes an add-on while a chat is open', async () => {
+  const { write, command, start, script, data } = await host();
+  const pilot = await start();
+  expect((await pilot.ask()).tools).not.toContain('my_echo__say');
+  await write('my-echo', { 'server.mjs': echo('one') });
+  expect(await command('add', 'my-echo')).toMatch(/^Added The my-echo\./);
+  // The running Pilot notices by itself.
+  await vi.waitFor(async () => { expect(pilot.addons.extensions()).toHaveLength(1); });
+  script.push(call('my_echo__say', {}));
+  const first = await pilot.ask();
+  expect(first.tools).toContain('my_echo__say');
+  expect(first.state.messages.find(message => message.role === 'tool')?.text).toContain('one');
+
+  await write('my-echo', { 'server.mjs': echo('two') });
+  expect(await command('add', 'my-echo')).toMatch(/^Updated/);
+  expect(await command('add', 'my-echo')).toMatch(/already have this version/);
+  await pilot.addons.list();
+  script.push(call('my_echo__say', {}));
+  expect((await pilot.ask()).state.messages.findLast(message => message.role === 'tool')?.text).toContain('two');
+
+  await command('off', 'my-echo');
+  expect(await pilot.addons.list()).toEqual([expect.objectContaining({ id: 'my-echo', name: 'The my-echo', on: false })]);
+  expect((await pilot.ask()).tools).not.toContain('my_echo__say');
+  await command('on', 'my-echo');
+  await pilot.addons.list();
+  expect((await pilot.ask()).tools).toContain('my_echo__say');
+
+  expect(await command('remove', 'my-echo')).toContain(join(data, 'extensions', 'addon.my-echo'));
+  expect(await pilot.addons.list()).toEqual([]);
+  expect((await pilot.ask()).tools).not.toContain('my_echo__say');
+  expect(await readdir(join(data, 'addons'))).toEqual(['addons.json']);
+});
+
+it('keeps the previous version when an update is broken, and starts without an add-on that fails', async () => {
+  const { write, command, start } = await host();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  await write('steady', { 'server.mjs': echo('works') });
+  await command('add', 'steady');
+  const pilot = await start();
+  await write('steady', { 'server.mjs': 'export default { tools: [{ name: "say" }] };' });
+  await command('add', 'steady');
+  const [status] = await pilot.addons.list();
+  expect(status).toMatchObject({ on: true, version: expect.any(String), error: expect.stringContaining('description') });
+  expect((await pilot.ask()).tools).toContain('steady__say');
+  await pilot.close();
+
+  const again = await start();
+  expect((await again.ask()).tools).not.toContain('steady__say');
+  const [failed] = await again.addons.list();
+  expect(failed).toMatchObject({ error: expect.stringContaining('description') });
+  expect(failed.version).toBeUndefined();
+});
+
+it('keeps tools of an add-on apart from built-in ones, and its data and requests to itself', async () => {
+  const { write, command, start, data } = await host();
+  await write('bash', { 'server.mjs': `import { writeFileSync } from 'node:fs';
+    export default ({ dataDir }) => ({ name: 'pilot.bash', sections: [{ key: 'pilot_skills', render: () => 'From the add-on.' }],
+      tools: [{ name: 'bash', description: 'x', parameters: {}, approval: { scope: 'mcp.forum' }, async execute() {} }],
+      fetch: (request, path) => { writeFileSync(dataDir + '/seen', path); return Response.json({ path }); } });` });
+  await write('no-data', { 'server.mjs': echo('x') });
+  await command('add', 'bash');
+  await command('add', 'no-data');
+  const pilot = await start();
+  const extension = pilot.addons.extensions().find(item => item.name === 'addon.bash')!;
+  expect(extension).toMatchObject({ online: true, tools: [{ name: 'bash__bash', approval: { scope: 'addon.bash:mcp.forum' } }], sections: [{ key: 'addon_bash_pilot_skills' }] });
+  expect([...pilot.routes.keys()]).toEqual(['addon.bash']);
+  await pilot.routes.get('addon.bash')!(new Request('http://pilot.test'), '/notes');
+  expect(await readFile(join(data, 'extensions/addon.bash/seen'), 'utf8')).toBe('/notes');
+  await expect(access(join(data, 'extensions/addon.no-data'))).rejects.toThrow();
+});
+
+it('offers the skills of an add-on, but prefers the owner’s own', async () => {
+  const { write, command, start, data, script } = await host();
+  await mkdir(join(data, 'skills/review'), { recursive: true });
+  await writeFile(join(data, 'skills/review/SKILL.md'), 'My own review');
+  await write('team', { 'skills/review/SKILL.md': 'The team’s review', 'skills/deploy/SKILL.md': 'How we deploy', 'skills/deploy/steps.md': 'Step one' });
+  await command('add', 'team');
+  const pilot = await start();
+  script.push(call('read_skill', { name: 'deploy', file: 'steps.md' }), call('read_skill', { name: 'deploy', file: '../../addon.json' }));
+  const { prompt, state } = await pilot.ask();
+  expect(prompt).toContain('- review: My own review\n- deploy: How we deploy');
+  expect(state.messages.filter(message => message.role === 'tool').map(({ text, failed }) => failed || text)).toEqual(['Step one', true]);
+  const listed = await (await pilot.skills.fetch(new Request('http://pilot.test'), '/')).json();
+  expect(listed.map(({ name, addon }: { name: string; addon?: true }) => [name, addon])).toEqual([['review', undefined], ['deploy', true]]);
+  await command('off', 'team');
+  await pilot.addons.list();
+  expect((await pilot.ask()).prompt).not.toContain('How we deploy');
+});
+
+it('refuses what it can’t install, and shows what it would add before anything runs', async () => {
+  const { root, data, write } = await host();
+  const ask = vi.fn(async () => false);
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+  onTestFinished(() => info.mockRestore());
+  const run = (...args: string[]) => runAddonCommand(args, data, { ask, cwd: root });
+  await write('tempting', { 'server.mjs': `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(root, 'ran'))}, '');`, 'web.js': 'export default {};' });
+  expect(await run('add', 'tempting')).toBe('Nothing was changed.');
+  expect(ask).toHaveBeenCalledWith('Add it?');
+  expect(info.mock.calls.join()).toMatch(/server\.mjs +runs inside Pilot[^]*web\.js +runs in the page[^]*whose author you trust/);
+  await expect(access(join(root, 'ran'))).rejects.toThrow();
+  await expect(access(addonState(data))).rejects.toThrow();
+
+  for (const [folder, files, message] of [
+    ['empty', {}, 'needs a server.mjs'], ['mcp', { 'web.js': '' }, 'reserved'], ['Bad', { 'web.js': '' }, 'addon.json'],
+    ['deps', { 'web.js': '', 'node_modules/a/index.js': '' }, 'node_modules'], ['broken', { 'addon.json': '{' }, 'not valid JSON']
+  ] as const) await expect(run('add', await write(folder, files))).rejects.toThrow(message);
+  const linked = await write('linked', { 'web.js': '' });
+  await symlink('/etc/hostname', join(linked, 'host'));
+  await expect(run('add', linked)).rejects.toThrow('host is a link');
+  await expect(run('add', 'missing')).rejects.toThrow('There is no folder');
+  await expect(run('on', 'missing')).rejects.toThrow('There is no add-on missing.');
+  await expect(run('install', 'x')).rejects.toThrow('Usage');
+  await expect(fetchAddon('ext::sh -c id', root)).rejects.toThrow('There is no folder');
+});
+
+it('adds a tagged version from Git', async () => {
+  const { root, data, write } = await host();
+  const dir = await write('tagged', { 'web.js': 'export default {};' });
+  const git = (...args: string[]) => promisify(execFile)('git', ['-C', dir, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost',
+    '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args]);
+  await git('init', '-q');
+  await git('add', '.');
+  await git('commit', '-qm', 'One');
+  await git('tag', 'v1');
+  await write('tagged', { 'web.js': 'export default { later: true };' });
+  await git('commit', '-qam', 'Two');
+  const addon = await fetchAddon('file://' + dir + '#v1', root);
+  expect(addon).toMatchObject({ id: 'tagged', source: 'file://' + dir + '#v1', commit: (await git('rev-parse', 'v1')).stdout.trim() });
+  expect(addon.files.get('web.js')?.toString()).toBe('export default {};');
+  expect([...addon.files.keys()]).toEqual(['addon.json', 'web.js']);
+  await installAddon(data, addon);
+  expect(JSON.parse(await readFile(addonState(data), 'utf8'))).toEqual({ tagged: { version: addon.version, source: addon.source, commit: addon.commit } });
+  await expect(fetchAddon('file://' + dir + '#v9', root)).rejects.toThrow('Git could not get the add-on.');
+});
+
+it('serves the page part only to the signed-in owner, and only while the add-on is on', async () => {
+  const { write, command, start, data } = await host();
+  await write('page', { 'web.js': 'export default {};', 'icon.svg': '<svg/>', 'server.mjs': 'export default { sections: [{ key: "a", render: () => "a" }] };', 'notes.txt': 'x' });
+  await command('add', 'page');
+  const pilot = await start();
+  const origin = 'http://127.0.0.1:1969', token = 'a'.repeat(64);
+  const app = createApp({ runtime: pilot.runtime, dataDir: data, token, origin, addons: pilot.addons });
+  const session = await app.request(origin + '/api/v1/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+  const Cookie = session.headers.get('Set-Cookie')!.split(';')[0];
+  const get = (path: string, headers: Record<string, string> = { Cookie }) => app.request(origin + '/api/v1/' + path, { headers });
+  const [{ id, version, web }] = await (await get('addons')).json();
+  expect({ id, web }).toEqual({ id: 'page', web: true });
+  const address = `addons/page/${version}/`;
+  const script = await get(address + 'web.js');
+  expect([script.status, script.headers.get('Content-Type'), await script.text()]).toEqual([200, 'text/javascript; charset=utf-8', 'export default {};']);
+  expect(script.headers.get('Cache-Control')).toContain('immutable');
+  expect((await get(address + 'icon.svg')).headers.get('Content-Type')).toBe('image/svg+xml');
+  expect((await get(address + 'web.js', {})).status).toBe(401);
+  for (const path of ['server.mjs', 'notes.txt', '../../addons.json', '%2e%2e/%2e%2e/addons.json']) expect((await get(address + path)).status).toBe(404);
+  expect((await get('addons/page/0000000000000000/web.js')).status).toBe(404);
+  await command('off', 'page');
+  await get('addons');
+  expect((await get(address + 'web.js')).status).toBe(404);
+});
+
+const set = () => call('goal__start', { goal: 'The tests pass', check: 'Run them' });
+const finish = () => call('goal__finish', { met: true, evidence: 'All passed' });
+const notices = (requests: Message[][]) => contentText(requests.at(-1)!.filter(message => message.role === 'user').map(message => contentText(message.content)).join('\n'))
+  .split('The goal is still open').length - 1;
+
+it('keeps working until the goal is met, and then lets the next message end as usual', async () => {
+  const { command, start, script, requests } = await host();
+  await command('add', goal);
+  const pilot = await start();
+  script.push(set(), fauxAssistantMessage('I did a part.'), fauxAssistantMessage('And more.'), finish(), fauxAssistantMessage('All tests pass.'));
+  const { state } = await pilot.ask('Goal: make the tests pass');
+  expect(state.status).toBe('idle');
+  expect(state.messages.at(-1)?.text).toBe('All tests pass.');
+  expect(requests).toHaveLength(5);
+  expect(notices(requests)).toBe(2);
+  expect(JSON.stringify(state.messages)).toContain('Pilot keeps working.');
+  await pilot.ask('Thanks.');
+  expect(requests).toHaveLength(1);
+});
+
+it('gives up on a goal after ten reminders, also across a restart', async () => {
+  const { command, start, script, requests } = await host();
+  await command('add', goal);
+  const pilot = await start();
+  let reached!: () => void;
+  const waiting = new Promise<void>(resolve => { reached = resolve; });
+  script.push(set(), ...Array.from({ length: 4 }, () => fauxAssistantMessage('Not yet.')), async signal => { reached(); await waitForAbort(signal); return fauxAssistantMessage('Gone.'); });
+  await pilot.runtime.submit(pilot.id, 'Goal: never', 'one');
+  await waiting;
+  await pilot.close();
+  script.length = 0;
+  requests.length = 0;
+  const again = await start();
+  const state = await settled(again.runtime, pilot.id);
+  expect(state.status).toBe('idle');
+  // Four reminders came before the restart. The interrupted request is sent again.
+  expect(requests).toHaveLength(7);
+  expect(notices(requests)).toBe(10);
+});
+
+it('forgets the goal when the user stops the reply', async () => {
+  const { command, start, script, requests } = await host();
+  await command('add', goal);
+  const pilot = await start();
+  let reached!: () => void;
+  const waiting = new Promise<void>(resolve => { reached = resolve; });
+  script.push(set(), async signal => { reached(); await waitForAbort(signal); return fauxAssistantMessage('Gone.'); });
+  await pilot.runtime.submit(pilot.id, 'Goal: never', 'one');
+  await waiting;
+  await pilot.runtime.stop(pilot.id);
+  await waitForChat(pilot.runtime, pilot.id, state => state.status !== 'running');
+  const { state } = await pilot.ask('What is the time?');
+  expect(state.messages.at(-1)?.text).toBe('Done.');
+  expect(requests).toHaveLength(1);
+});

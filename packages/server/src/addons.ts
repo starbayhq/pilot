@@ -1,0 +1,170 @@
+import { mkdirSync, watch, type FSWatcher } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { JsonValue } from '@earendil-works/chord/json';
+import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
+import type { HostExtension } from '@starbayhq/pilot-core';
+import { addonDir, addonName, addonRoot, readAddonFolder, readAddons, type AddonFiles, type SavedAddon } from './addon-files.ts';
+import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
+
+/** What Settings shows. An add-on with an error may still run its previous version. */
+export type AddonStatus = {
+  id: string; name: string; description: string; source: string; on: boolean;
+  /** The version in use. */
+  version?: string;
+  web?: true;
+  error?: string;
+};
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts'> & { extension?: HostExtension; fetch?: ExtensionFetch };
+
+const webTypes: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wasm': 'application/wasm'
+};
+
+/**
+ * Pi compares hooks, documents and signals by identity, and a bundled Pilot has Pi inside it. An add-on gets this Pi
+ * because its own copy would silently do nothing.
+ */
+function piFor(id: string) {
+  return {
+    hook, GenerationTask, ToolTask, CompactionTask, LiveDoc,
+    /** State of one chat. It is saved together with the messages. */
+    chatState: <T extends Record<string, JsonValue>>(key: string, initial: () => T) => defineDoc<T>({
+      kind: `${addonName(id)}.${key}`, version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial, checkpointWhen: () => true
+    }),
+    /** A follow-up for the model. The chat shows `shown` as a notice, not as a message from the user. */
+    notice: (shown: string, text: string) => [{ type: 'text' as const, notice: shown,
+      text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n' + text }]
+  };
+}
+export type AddonPi = ReturnType<typeof piFor>;
+
+async function loadServer(dataDir: string, id: string, file: string) {
+  let exported = (await import(pathToFileURL(file).href)).default;
+  if (typeof exported === 'function') {
+    exported = await exported({
+      pi: piFor(id),
+      get dataDir() {
+        const dir = join(dataDir, 'extensions', addonName(id));
+        mkdirSync(dir, { mode: 0o700, recursive: true });
+        return dir;
+      }
+    });
+  }
+  const mod = checkModule(typeof exported === 'object' && exported ? { ...exported, name: addonName(id) } : exported);
+  if (mod.providers) throw new Error('An add-on can’t supply models yet. Use an extension module in config.toml.');
+  const prefix = id.replaceAll('-', '_');
+  const tools = mod.tools?.map((tool: NonNullable<HostExtension['tools']>[number] & { approval?: { scope: string } }) => {
+    const name = prefix + '__' + tool.name;
+    if (!/^[\w-]{1,64}$/.test(name)) throw new Error(`Use up to ${62 - prefix.length} letters, digits, hyphens and underscores for the tool name ${tool.name}.`);
+    // One answer covers a scope, so two add-ons must never share one.
+    return { ...tool, name, ...tool.approval && { approval: { ...tool.approval, scope: `${addonName(id)}:${tool.approval.scope}` } } };
+  });
+  if (tools && new Set(tools.map(tool => tool.name)).size !== tools.length) throw new Error('Two tools have the same name.');
+  const sections = mod.sections?.map(section => ({ ...section, key: `addon_${prefix}_${section.key}` }));
+  const [extension] = chatExtensions([{ ...mod, ...tools && { tools }, ...sections && { sections } }]);
+  return { extension, fetch: mod.fetch };
+}
+
+export type Addons = Awaited<ReturnType<typeof openAddons>>;
+
+/** Add-ons in the data directory. They load at the start and again whenever the owner changes them. */
+export async function openAddons(dataDir: string, routes: Map<string, ExtensionFetch>) {
+  const loaded = new Map<string, Loaded>();
+  let statuses: AddonStatus[] = [];
+  let install: ((extension: HostExtension) => void) | undefined;
+  let closed = false;
+
+  function unload(id: string) {
+    const addon = loaded.get(id);
+    if (!addon) return;
+    loaded.delete(id);
+    routes.delete(addonName(id));
+    // Pi keeps an extension that chats have selected. An empty one in its place gives them nothing.
+    if (addon.extension) install?.({ name: addonName(id), available: () => false });
+  }
+
+  async function load(id: string, { version }: SavedAddon) {
+    const dir = addonDir(dataDir, id, version);
+    const addon = await readAddonFolder(dir).catch(error => {
+      throw error.code === 'ENOENT' ? new Error('Its files are missing. Add it again.') : error;
+    });
+    if (addon.id !== id || addon.version !== version) throw new Error('Its files have changed on disk. Add it again.');
+    const server = addon.parts.server ? await loadServer(dataDir, id, join(dir, 'server.mjs')) : undefined;
+    if (closed) return;
+    const before = loaded.get(id);
+    if (server?.extension) install?.(server.extension);
+    else if (before?.extension) install?.({ name: addonName(id), available: () => false });
+    if (server?.fetch) routes.set(addonName(id), server.fetch);
+    else routes.delete(addonName(id));
+    // The rest is on disk.
+    const files = new Map([...addon.files].filter(([path]) => path.endsWith('/SKILL.md') || (addon.parts.web && extname(path) in webTypes)));
+    loaded.set(id, { ...addon, files, ...server });
+  }
+
+  async function sync() {
+    const saved = await readAddons(dataDir);
+    for (const id of loaded.keys()) if (!saved[id] || saved[id].off) unload(id);
+    const next: AddonStatus[] = [];
+    for (const [id, addon] of Object.entries(saved)) {
+      let error: string | undefined;
+      if (!addon.off && loaded.get(id)?.version !== addon.version) {
+        // Node remembers a failed import, so trying the same files again needs a restart or a new version.
+        const known = statuses.find(status => status.id === id);
+        try { await load(id, addon); }
+        catch (cause) {
+          error = cause instanceof Error ? cause.message : String(cause);
+          if (known?.error !== error) console.warn(`Add-on ${id} could not load. ${error}`);
+        }
+      }
+      const current = loaded.get(id);
+      // Show an add-on that is off, or that never loaded, by the name it gives itself.
+      const info = current ?? await readAddonFolder(addonDir(dataDir, id, addon.version)).catch(() => undefined);
+      next.push({ id, name: info?.name ?? id, description: info?.description ?? '', source: addon.source, on: !addon.off,
+        ...current && { version: current.version }, ...current?.parts.web && { web: true as const }, ...error && { error } });
+    }
+    statuses = next;
+  }
+
+  // One at a time: a change during a load waits, and the last one sees the final state.
+  let line: Promise<void> = Promise.resolve();
+  const queue = () => line = line.then(() => closed ? undefined : sync()).catch(error => { console.warn(error.message); });
+  await mkdir(addonRoot(dataDir), { mode: 0o700, recursive: true });
+  await queue();
+  let pending: NodeJS.Timeout | undefined;
+  let watcher: FSWatcher | undefined;
+  try {
+    watcher = watch(addonRoot(dataDir), { persistent: false }, (_event, file) => {
+      if (file !== null && file !== 'addons.json') return;
+      clearTimeout(pending);
+      pending = setTimeout(queue, 50);
+    });
+    watcher.on('error', () => watcher?.close());
+  } catch { /* The system can run out of watchers. Opening Settings → Extensions still loads what changed. */ }
+
+  return {
+    extensions: () => [...loaded.values()].flatMap(addon => addon.extension ?? []),
+    /** From now on, chats get changes while Pilot runs. */
+    start(installExtension: (extension: HostExtension) => void) { install = installExtension; },
+    async list() {
+      await queue();
+      return statuses;
+    },
+    /** A file for the page. Only add-ons that are on have any. */
+    file(id: string, version: string, path: string) {
+      const addon = loaded.get(id);
+      const type = webTypes[extname(path)];
+      const data = type && addon?.version === version ? addon.files.get(path) : undefined;
+      return data && { data, type: type! };
+    },
+    skills: () => [...loaded.values()].flatMap(({ id, version, parts, files }) =>
+      parts.skills.map(name => ({ name, text: files.get(`skills/${name}/SKILL.md`)!.toString(), dir: join(addonDir(dataDir, id, version), 'skills', name) }))),
+    close() {
+      closed = true;
+      clearTimeout(pending);
+      watcher?.close();
+    }
+  };
+}

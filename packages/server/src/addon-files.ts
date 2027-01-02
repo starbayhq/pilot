@@ -1,0 +1,142 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, mkdtempDisposable, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { bool, compile, map, obj, opt, str } from '@earendil-works/pi-schema';
+import { replacePrivateFile } from './private-file.ts';
+
+const limits = { files: 1000, bytes: 20 * 1024 * 1024 };
+const idPattern = '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$';
+const versionPattern = '^[0-9a-f]{16}$';
+// Tools of the add-on `mcp` would look like those of an MCP server.
+const reserved = ['mcp', 'pilot'];
+
+const manifest = compile(obj({
+  id: str({ pattern: idPattern, maxLength: 24 }),
+  name: str({ minLength: 1, maxLength: 60 }),
+  description: str({ minLength: 1, maxLength: 300 })
+}, { open: true }));
+const saved = compile(map(obj({
+  version: str({ pattern: versionPattern }), source: str(), commit: opt(str()), off: opt(bool())
+})));
+
+export type SavedAddon = { version: string; source: string; commit?: string; off?: boolean };
+export type AddonParts = { server: boolean; web: boolean; skills: string[] };
+export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; files: Map<string, Buffer> };
+
+export const addonRoot = (dataDir: string) => join(dataDir, 'addons');
+export const addonState = (dataDir: string) => join(addonRoot(dataDir), 'addons.json');
+export const addonDir = (dataDir: string, id: string, version: string) => join(addonRoot(dataDir), id, version);
+/** Its name among the extensions, and the folder of its own data. */
+export const addonName = (id: string) => 'addon.' + id;
+
+export async function readAddons(dataDir: string): Promise<Record<string, SavedAddon>> {
+  const text = await readFile(addonState(dataDir), 'utf8').catch(error => { if (error.code === 'ENOENT') return '{}'; throw error; });
+  let state: unknown;
+  try { state = JSON.parse(text); } catch { /* Reported below. */ }
+  if (!saved.check(state) || Object.keys(state).some(id => !new RegExp(idPattern).test(id) || reserved.includes(id))) {
+    throw new Error(`${addonState(dataDir)} is damaged. Correct it, or remove it and add your add-ons again.`);
+  }
+  return state;
+}
+
+async function readFiles(root: string) {
+  const files = new Map<string, Buffer>();
+  let bytes = 0;
+  async function visit(folder: string) {
+    for (const entry of await readdir(join(root, folder), { withFileTypes: true })) {
+      const path = folder + entry.name;
+      if (path === '.git' || entry.name === '.DS_Store') continue;
+      if (entry.name === 'node_modules') throw new Error('Leave out node_modules. Bundle what the add-on uses into server.mjs and web.js.');
+      if (/[\\\x00-\x1f]/.test(path)) throw new Error(`Rename ${JSON.stringify(path)}.`);
+      if (entry.isDirectory()) await visit(path + '/');
+      else if (!entry.isFile()) throw new Error(`${path} is a link or a special file. An add-on can only have ordinary files.`);
+      else {
+        const data = await readFile(join(root, path));
+        bytes += data.length;
+        files.set(path, data);
+        if (files.size > limits.files || bytes > limits.bytes) throw new Error(`An add-on can have up to ${limits.files} files and ${limits.bytes / 1024 / 1024} MB.`);
+      }
+    }
+  }
+  await visit('');
+  return new Map([...files].sort(([a], [b]) => a < b ? -1 : 1));
+}
+
+/** Read and check a folder without running anything in it. */
+export async function readAddonFolder(root: string): Promise<AddonFiles> {
+  const files = await readFiles(root);
+  const source = files.get('addon.json');
+  if (!source) throw new Error('This folder has no addon.json.');
+  let info: unknown;
+  try { info = JSON.parse(source.toString()); } catch { throw new Error('addon.json is not valid JSON.'); }
+  if (!manifest.check(info)) throw new Error('addon.json: ' + manifest.errors(info).map(({ path, message }) => `${path} ${message}`.trim()).join(', '));
+  if (reserved.includes(info.id)) throw new Error(`The ID ${info.id} is reserved. Choose another in addon.json.`);
+  const parts = {
+    server: files.has('server.mjs'), web: files.has('web.js'),
+    skills: [...files.keys()].flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1] ?? [])
+  };
+  if (!parts.server && !parts.web && !parts.skills.length) throw new Error('An add-on needs a server.mjs, a web.js or a skills/<name>/SKILL.md.');
+  const hash = createHash('sha256');
+  for (const [path, data] of files) hash.update(JSON.stringify([path, data.length]) + '\n').update(data);
+  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, files };
+}
+
+/** Anything that Git reads as an address, and not as a folder on this machine. */
+const isAddress = (source: string) => /^(?:https?|ssh|git|file):\/\//i.test(source) || /^[\w.-]+@[\w.-]+:/.test(source);
+
+/** Hold the files of a source in memory. Keeps access tokens in an address out of what Pilot saves. */
+export async function fetchAddon(source: string, cwd: string): Promise<AddonFiles & { source: string; commit?: string }> {
+  if (!isAddress(source)) {
+    const folder = resolve(cwd, source);
+    if (!(await lstat(folder).catch(() => undefined))?.isDirectory()) throw new Error(`There is no folder at ${folder}.`);
+    return { ...await readAddonFolder(folder), source: folder };
+  }
+  const [address, ref] = source.split(/#(.*)/s, 2);
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));
+  const git = async (...args: string[]) => (await promisify(execFile)('git', args, {
+    // Transports such as ext:: run a command from the address.
+    env: { ...process.env, GIT_ALLOW_PROTOCOL: 'https:http:ssh:git:file', GIT_TERMINAL_PROMPT: '0' }
+  })).stdout.trim();
+  const checkout = join(temp.path, 'addon');
+  try {
+    await git('clone', '--quiet', '--depth', '1', ...ref ? ['--branch', ref] : [], '--', address, checkout);
+  } catch (error) {
+    const { code, stderr = '' } = error as { code?: unknown; stderr?: string };
+    throw new Error(code === 'ENOENT' ? 'Install Git to add an add-on from an address.' : `Git could not get the add-on. ${stderr.trim()}`);
+  }
+  const shown = /^\w+:\/\//.test(address) ? Object.assign(new URL(address), { username: '', password: '', search: '' }).href : address;
+  return { ...await readAddonFolder(checkout), source: shown + (ref ? '#' + ref : ''), commit: await git('-C', checkout, 'rev-parse', 'HEAD') };
+}
+
+/** Save the files as a new version, then make it the active one. A crash in between leaves the previous one active. */
+export async function installAddon(dataDir: string, addon: AddonFiles & { source: string; commit?: string }) {
+  const { id, version, source, commit, files } = addon;
+  const state = await readAddons(dataDir);
+  const folder = join(addonRoot(dataDir), id), target = addonDir(dataDir, id, version);
+  await mkdir(folder, { mode: 0o700, recursive: true });
+  const staging = await mkdtemp(join(folder, '.new-'));
+  try {
+    for (const [path, data] of files) {
+      await mkdir(dirname(join(staging, path)), { mode: 0o700, recursive: true });
+      await writeFile(join(staging, path), data, { mode: 0o600, flag: 'wx' });
+    }
+    // The name is a hash of the contents, so a folder that is there already has the same files.
+    await rename(staging, target).catch(error => { if (!['ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; });
+  } finally { await rm(staging, { recursive: true, force: true }); }
+  const before = state[id]?.version;
+  await replacePrivateFile(addonState(dataDir), JSON.stringify({ ...state, [id]: { version, source, ...commit && { commit } } }, null, 2) + '\n');
+  // A running Pilot can still be reading the version before this one.
+  for (const name of await readdir(folder)) if (name !== version && name !== before) await rm(join(folder, name), { recursive: true, force: true });
+}
+
+/** Turn an add-on on or off, or remove it with undefined. */
+export async function changeAddon(dataDir: string, id: string, on: boolean | undefined) {
+  const { [id]: addon, ...others } = await readAddons(dataDir);
+  if (!addon) throw new Error(`There is no add-on ${id}.`);
+  const { off, ...rest } = addon;
+  await replacePrivateFile(addonState(dataDir), JSON.stringify(on === undefined ? others : { ...others, [id]: { ...rest, ...!on && { off: true } } }, null, 2) + '\n');
+  if (on === undefined) await rm(join(addonRoot(dataDir), id), { recursive: true, force: true });
+}

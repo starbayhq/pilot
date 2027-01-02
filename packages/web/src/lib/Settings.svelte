@@ -198,6 +198,10 @@
             <ModelProviders {subscriptions} {runtime} {passkeyMode} bind:dirty={providerDirty} bind:saving={savingProvider}/>
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Extensions'}
+          {#if visited.Extensions}
+            {#await import('./Addons.svelte') then { default: Addons }}<Addons/>
+            {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
+          {/if}
           <section class="extensions" aria-labelledby="extensions-title">
             <div class="extension-heading">
               <h3 id="extensions-title">Browser extensions</h3>

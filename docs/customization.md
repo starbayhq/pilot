@@ -1,5 +1,7 @@
 # Build and install a Pilot extension
 
+**Start with [an add-on](add-ons.md).** It is one folder that you add to a running Pilot, without a build or a change to the configuration. This guide covers what add-ons can’t do yet: Svelte components that are compiled into Pilot, themes and models.
+
 Publish your extension as a Git repository. The operator clones it on the machine that runs Pilot. A single checkout can supply UI commands, [Svelte](https://svelte.dev/docs/svelte/overview) components and model-callable tools. Installed UI extensions are available to everyone who opens that Pilot instance.
 
 ## Learn from the bundled extensions
@@ -86,6 +88,7 @@ Restart Pilot. Existing chats pick up the tools on their next message. A tools-o
 
 | I want to… | Start here |
 | --- | --- |
+| Add tools, skills, commands or a panel without a rebuild | [Make an add-on](add-ons.md#make-one) |
 | Add a slash command or quick-switcher action | [Write a UI command](#write-your-first-ui-command) in JavaScript or TypeScript |
 | Put a control in the composer or content on the new-chat screen | [Add a Svelte component](#add-a-component) to the extension |
 | Change the workspace colors, typography or layout | [Add a CSS theme](#add-a-theme) |
@@ -208,7 +211,7 @@ sections: [{ key: 'todos', render: ({ conversationId }) =>
   pending.has(conversationId) ? 'Check the pending tasks.' : undefined }]
 ```
 
-Pi calls `render` before each model request, possibly several times per reply. Return `undefined` to omit the section. If it throws, Pi logs `extension_error` and keeps any previous text. Omit unused `tools` or `sections` arrays. Custom modules cannot register Pi task hooks. Update state in `execute` or handle a UI action in `fetch` below.
+Pi calls `render` before each model request, possibly several times per reply. Return `undefined` to omit the section. If it throws, Pi logs `extension_error` and keeps any previous text. Omit unused `tools` or `sections` arrays. For Pi’s hooks, [make an add-on](add-ons.md#hooks). Update state in `execute` or handle a UI action in `fetch` below.
 
 ### Give a host tool its own database
 

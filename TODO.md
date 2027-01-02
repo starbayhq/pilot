@@ -1,5 +1,35 @@
 # TODO
 
+## Add-ons
+
+The goal is a small Pilot that people build up from pieces. [The design](docs/adr-add-ons.md)
+
+- [x] **Load add-ons into a running Pilot.** One folder can bring tools, instructions, hooks, skills, commands and a panel. `pnpm addon` adds, updates and removes it. The Goal add-on is the first. [Guide](docs/add-ons.md)
+
+- [ ] **Move Eclipse’s notes into an add-on, and let add-ons bring themes.** Anyone who has notes keeps them and the app.
+
+- [ ] **Publish a ready-built release with a one-line install.** Today a new user clones the repository, installs pnpm and builds. In a test, a ready-built copy took 20 MB without Node.js.
+
+- [ ] **Add from Settings, and “make me an add-on that…” in a chat.** Ask the owner the same question before anything runs.
+
+- [ ] **Move the rest of Eclipse, routines, Telegram, Discourse and Logbook into add-ons.** They are about a fifth of the source.
+
+- [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
+
+- [ ] **Fail the build when Pilot grows past a size limit.**
+
+## For people who use term-llm
+
+- [ ] **Bring a term-llm setup along.** One command copies its skills and adds its MCP servers, after showing both. The skills have the same format already.
+
+- [ ] **Connect to `term-llm serve mcp`.** Test it, then document it, so that Pilot can use tools such as image generation without code of its own.
+
+- [ ] **Mention a project file with `@` in a message.**
+
+- [ ] **Notify in the browser when a reply is done or needs an answer.**
+
+- [ ] **Pick a named agent for a chat.** An add-on could bring its instructions, model and tools.
+
 ## ideas from do.computer
 
 - [x] **Track local background commands by job ID.** Start an approved background command, then inspect its status and output or stop it from another chat bound to the same project. A Pilot process restart preserves the job and its output. If the job supervisor disappears, the job reports its last known output and a lost status. [Pilot project tools](docs/server.md#project-tools-and-shells) · [Do Computer job interface](https://github.com/SawyerHood/do-computer/blob/862e73a4dc6c4e913588ec95dd1c33bae24b2377/packages/sandbox/src/jobs.ts#L50)
@@ -22,7 +52,7 @@
 
 - [x] **Undo the last reply’s changes.** **Undo** in the **Last reply** view restores files from its snapshots. It leaves alone any file that changed after the reply, names it, and tells the model. [How it works](docs/server.md#project-tools-and-shells)
 
-- [ ] **Keep working on a goal.** Let the user set a goal and a budget. Start the next reply by itself until the goal is done and checked. Stop when the user presses Stop, when Pilot needs an answer or approval, when it keeps failing, and when the budget runs out. The saved plan and **Resume** are the base for this. Build it once real tasks run into the limit of 200 turns or 40 minutes. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
+- [ ] **Keep working on a goal.** The [Goal add-on](addons/goal/server.mjs) continues up to ten times within one reply. What is left: let the user set a goal and a budget. Start the next reply by itself until the goal is done and checked. Stop when the user presses Stop, when Pilot needs an answer or approval, when it keeps failing, and when the budget runs out. The saved plan and **Resume** are the base for this. Build it once real tasks run into the limit of 200 turns or 40 minutes. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
 
 - [ ] **Work in Git worktrees.** Show the diff of a linked worktree in **Changes**, then create a worktree and branch from a new chat. Leave merging to Git. This helps when several chats work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
 

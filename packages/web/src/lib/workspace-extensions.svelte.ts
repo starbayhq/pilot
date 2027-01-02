@@ -1,3 +1,5 @@
+import { untrack } from 'svelte';
+import type { Addon } from './addon-page';
 import { api } from './api';
 import { bundledMcpForms } from './bundled-ui-extensions';
 import type { SwitcherItem } from './CommandSwitcher.svelte';
@@ -38,6 +40,17 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
       if (!signal.aborted) handleUnauthorized(error);
     } finally { if (!signal.aborted) { request = undefined; checked = true; } }
   }
+  // The workspace doesn't wait for add-ons. Most have no page part, and then this is one small request.
+  async function loadAddons() {
+    try {
+      const addons = (await api<Addon[]>('addons')).filter(addon => addon.web);
+      if (!addons.length) return;
+      const { pageModules } = await import('./addon-page');
+      const added = await loadUiExtensions(reserved, { ...modules, ...pageModules(addons) }, disabled);
+      registry = added;
+    } catch (error) { if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
+  }
+  $effect(() => { if (ready()) untrack(() => void loadAddons()); });
   $effect(() => {
     if (!ready()) return;
     if (registry.usesHostExtensions) void refresh();

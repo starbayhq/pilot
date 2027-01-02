@@ -498,6 +498,8 @@ Pilot keeps folders by server address in `logbook-folders.json`, even across key
 
 ## Custom tool extensions
 
+To add tools without a restart or a change to the configuration, [make an add-on](add-ons.md). Its tools have the options described here.
+
 The [example UTC clock](../examples/tools/clock.mjs) has a default export with a stable `name` and a `tools` array. Each tool supplies a name, description, JSON Schema `parameters` and an async `execute(args, api, context)` function. Pi validates the model’s arguments before calling it. A module can also [supply instructions](customization.md#extend-what-the-model-can-do) or [receive a private directory and serve HTTP requests](customization.md#give-a-host-tool-its-own-database).
 
 1. Register the local module in your TOML file and select its name in `extensions.add`. This example disables the default `pilot.clock`, because the module supplies the same `current_time` tool.
@@ -722,6 +724,9 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages`, `thinkingLevels` and an optional `defaultThinkingLevel`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
+| GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,error?}`. |
+| GET | `/addons/:id/:version/:path` | A file for the page from an add-on that is on. |
+| * | `/extensions/addon.:id/*` | Requests to an add-on’s own `fetch`. |
 | GET, PUT, DELETE | `/extensions/pilot.skills/` | List skills as `{name,text,purpose}` entries. PUT `{name,text,base?}` to save, DELETE `{name,base}` to remove the whole folder. Send the previous text as `base` for changes. A conflict returns 409. |
 | GET | `/extensions/mcp.logbook/open`, `/extensions/mcp.logbook/new` | Redirect to Logbook or its new entry page. `open?path=Daily/Brief.md` leads to that note. |
 | POST | `/extensions/mcp.logbook/notes` | Send `{id,body,source:{url,title}}` to [save a passage](#connect-logbook). Returns 201 with `{url}`, or 502 if Logbook did not confirm the save. |

@@ -12,6 +12,7 @@ import { grokLogin, mountGrokLogin } from './grok-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
+import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
 import { logbookPath, savedPath } from './logbook.ts';
@@ -117,6 +118,7 @@ export function createApp(options: {
   build?: AgentInfo['build'];
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
+  addons?: Addons;
   mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
@@ -280,6 +282,14 @@ export function createApp(options: {
     // Eclipse replaces Notes only when the host can open and save to Logbook.
     if (mcp && !mcp.logbook && !options.extensionRoutes?.has(logbookExtensionName)) enabled.delete(logbookExtensionName);
     return c.json([...enabled]);
+  });
+  api.get('/addons', async c => c.json(await options.addons?.list() ?? []));
+  api.get('/addons/:id/:version/:path{.+}', c => {
+    const file = options.addons?.file(c.req.param('id'), c.req.param('version'), c.req.param('path'));
+    if (!file) return c.json({ error: 'This add-on is off or has changed. Reload the page.' }, 404);
+    // The address contains a hash of the add-on's files.
+    c.header('Cache-Control', 'private, max-age=31536000, immutable');
+    return c.body(new Uint8Array(file.data), 200, { 'Content-Type': file.type });
   });
   api.all('/extensions/:name/*', async c => {
     const name = c.req.param('name');

@@ -10,6 +10,8 @@ import { skillsExtensionName } from './extension-names.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import { replacePrivateFile } from './private-file.ts';
 
+export type AddonSkill = { name: string; text: string; dir: string };
+
 const maxBytes = 128 * 1024;
 const folder = /^[\p{L}\p{M}\p{N}]+(?:[ _-][\p{L}\p{M}\p{N}]+)*$/u;
 const change = compile(obj({ name: str({ maxLength: 64 }), text: opt(str()), base: opt(str()) }));
@@ -31,8 +33,8 @@ async function readText(dir: string, file: string) {
   return bytes.toString();
 }
 
-/** Skills are the owner's instructions for one kind of work each, in `skills/<name>/SKILL.md` in the data directory. */
-export async function openSkills(dataDir: string): Promise<{ extension: HostExtension; fetch: ExtensionFetch }> {
+/** Skills are the owner's instructions for one kind of work each, in `skills/<name>/SKILL.md` in the data directory. Add-ons can bring more. */
+export async function openSkills(dataDir: string, fromAddons: () => readonly AddonSkill[] = () => []): Promise<{ extension: HostExtension; fetch: ExtensionFetch }> {
   const root = join(dataDir, 'skills');
   let skills = new Map<string, string>();
   async function load() {
@@ -47,18 +49,22 @@ export async function openSkills(dataDir: string): Promise<{ extension: HostExte
   }
   await load().catch(error => console.warn('Could not read the skills.', error));
 
+  // The owner's own skill wins over one with the same name.
+  const added = () => fromAddons().filter(({ name, text }) => !skills.has(name) && folder.test(name) && text.trim());
+
   const extension: HostExtension = {
     name: skillsExtensionName,
-    available: () => skills.size > 0,
+    available: () => skills.size > 0 || added().length > 0,
     sections: [section('pilot_skills', () => 'The owner saved these skills, each with instructions for one kind of work. When a request fits one, read it with read_skill first and follow it. A skill replaces no approval.\n'
-      + Array.from(skills, ([name, text]) => `- ${name}: ${purpose(text)}`).join('\n'))],
+      + [...skills, ...added().map(({ name, text }) => [name, text] as const)].map(([name, text]) => `- ${name}: ${purpose(text)}`).join('\n'))],
     tools: [defineTool({
       name: 'read_skill', description: 'Read a skill, or another file in its folder that the skill names.', replay: 'safe',
       outputLimits: { maxBytes, maxLines: Infinity },
       parameters: obj({ name: str(), file: opt(str()) }),
       async execute({ name, file = 'SKILL.md' }) {
-        if (!skills.has(name)) throw new Error('There is no such skill. Use a name from the list of skills.');
-        const text = await readText(join(root, name), file).catch(() => {
+        const dir = skills.has(name) ? join(root, name) : added().find(skill => skill.name === name)?.dir;
+        if (!dir) throw new Error('There is no such skill. Use a name from the list of skills.');
+        const text = await readText(dir, file).catch(() => {
           throw new Error('This skill has no such file, or it is hidden, not text or over 128 KiB.');
         });
         return { output: [{ type: 'text', text }] };
@@ -94,7 +100,8 @@ export async function openSkills(dataDir: string): Promise<{ extension: HostExte
         await load();
       }
     }
-    return Response.json(Array.from(skills, ([name, text]) => ({ name, text, purpose: purpose(text) })));
+    return Response.json([...Array.from(skills, ([name, text]) => ({ name, text, purpose: purpose(text) })),
+      ...added().map(({ name, text }) => ({ name, text, purpose: purpose(text), addon: true }))]);
   }
   // One at a time, so that a save compares with what the one before it wrote.
   let line: Promise<unknown> = Promise.resolve();

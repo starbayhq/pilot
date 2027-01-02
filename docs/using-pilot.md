@@ -262,6 +262,8 @@ A skill is a text that tells Pilot how you want one kind of work done, such as y
 
 To copy a skill into Pilot, put its folder under `skills` in the data directory, for example `data/skills/weekly-review/SKILL.md`. Use letters and digits in the folder name, with single spaces, hyphens or underscores between words. Settings can save names of up to 64 characters. Deleting a skill removes its whole folder. Read the skill first, because Pilot follows it like your own words. If the file has a `description` at the top, Pilot uses that instead of the first line. Open **Settings → Skills** once, or restart Pilot, so that it finds the new folder. A skill can hold other text files, and Pilot can read them when the skill mentions them. Each file can have up to 128 KiB. Pilot leaves out hidden files and links that lead out of the folder, and does not run scripts from there. Skills work in all chats, also with web access off, and approvals still apply. Their text goes to the model that you chose for the chat.
 
+An [add-on](add-ons.md) can bring skills too. **Settings → Skills** marks them **From an add-on**. To change one, save your own skill under the same name.
+
 ## Instructions and tools
 
 Every conversation uses **Pilot**, one agent for research, writing, planning, coding, review, and host diagnostics. It calls the enabled tools directly, so a request that combines research and another action stays in the same conversation. In a new chat, open **Starters** in the composer toolbar for editable prompts, or type `/starter` to insert one.

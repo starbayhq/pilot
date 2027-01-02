@@ -31,6 +31,7 @@ vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async 
   extensions: [{ name: 'pilot.bash' }], workspaceApproval: { scope: 'workspace-locations', extensions: ['pilot.bash'] }
 }) }));
 vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => ({ extensions: () => [{ name: 'mcp.docs' }], close() {}, start() {} }) }));
+vi.mock('../src/addons.ts', () => ({ openAddons: async () => ({ extensions: () => [{ name: 'addon.goal' }], skills: () => [], close() {}, start() {} }) }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 afterEach(() => {
@@ -115,7 +116,7 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
     listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {}
   });
   createServer.mockReturnValueOnce(probe).mockImplementationOnce(() => { throw new Error('listener failed'); });
-  const order = ['example.clock', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
+  const order = ['example.clock', 'addon.goal', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
     'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
   loadConfig.mockResolvedValue({
     dataDir: '/tmp/pilot-startup-store', codingRoot: '/project', workspaceRoot: '/files', authMode: 'token',

@@ -8,6 +8,7 @@ import { getRequestListener } from '@hono/node-server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
+import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
 import { loadAccessToken } from './auth.ts';
 import { sourceBuild } from './build.ts';
@@ -54,6 +55,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
   const extensionRoutes = new Map<string, ExtensionFetch>();
   let mcp: McpServers | undefined;
+  let addOns: Addons | undefined;
   await using resources = new AsyncDisposableStack();
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
@@ -67,8 +69,11 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const modules = await loadExtensionModules(config.extensionModules, data);
       const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
-      const extensions = chatExtensions(modules);
-      const context = { dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
+      const addons = await openAddons(data, extensionRoutes);
+      resources.defer(addons.close);
+      addOns = addons;
+      const extensions = [...chatExtensions(modules), ...addons.extensions()];
+      const context = { addonSkills: addons.skills, dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
       async function openLocations() {
         const project = await loadWorkspaceLocations({ ...config, dataDir: data });
         extensions.push(...project.extensions);
@@ -98,8 +103,9 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
+    addOns?.start(runtime.installExtension);
     void mcp?.start(runtime.installExtension);
-    const options = { ...config, build, extensionRoutes, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, build, extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

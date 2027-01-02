@@ -1,0 +1,136 @@
+# Add-ons
+
+An add-on gives Pilot something new: tools for the model, instructions, a command, a button or a side panel. It is one folder, and you add it while Pilot runs. There is nothing to build, configure or restart.
+
+## Add one
+
+Pilot comes with an add-on that isn’t switched on, [Goal](../addons/goal/server.mjs). Run this in Pilot’s folder:
+
+```sh
+pnpm addon add addons/goal
+```
+
+The command shows the files and asks before it adds them. Reload the page, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. End a Git address with `#v1` to choose a tag or a branch. |
+| `pnpm addon list` | Shows your add-ons. |
+| `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
+| `pnpm addon remove <id>` | Removes one. What it saved stays. |
+
+Chats get a change with their next message, and the page after a reload. **Settings → Extensions** lists your add-ons and says why one could not load. If an update fails to load, the previous version runs until Pilot restarts.
+
+**Only add code that you have read or whose author you trust.** An add-on can do everything that Pilot can. Its `server.mjs` can read your chats, keys and files, and its `web.js` acts as you. Pilot keeps its own copy of the files, so a later change at the source reaches you only when you add it again.
+
+## Make one
+
+Make a folder with an `addon.json` and at least one of the other parts.
+
+```text
+standup/
+  addon.json              ID, name and description
+  server.mjs              Tools, instructions, hooks and HTTP requests
+  web.js                  Commands, a side panel and controls for the page
+  skills/<name>/SKILL.md  Instructions for one kind of work
+```
+
+```json
+{ "id": "standup", "name": "Standup", "description": "Collects what you did today." }
+```
+
+The ID can have up to 24 lowercase letters, digits and single hyphens, and starts with a letter. Files are used as they are. To write Svelte, React or TypeScript, compile it first and publish the result. Pilot installs no packages, so bundle what you need. A folder can hold up to 1,000 files and 20 MB, without links.
+
+To share an add-on, put the folder in a Git repository with `addon.json` at the top.
+
+### Skills only
+
+An add-on with only `skills/` contains no code. It is the simplest way to share how your team works. Each skill has [the usual format](using-pilot.md#skills). If you have a skill of the same name in **Settings → Skills**, Pilot uses yours.
+
+### Tools and instructions
+
+`server.mjs` exports an object, or a function that returns one.
+
+```js
+import { appendFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export default ({ dataDir }) => {
+  const file = join(dataDir, 'today.txt');
+  return {
+    offline: true,
+    sections: [{ key: 'rules', render: () => 'When the user finishes something, note it with standup__note.' }],
+    tools: [{
+      name: 'note',
+      description: 'Note one thing the user finished today.',
+      parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+      async execute({ text }) {
+        await appendFile(file, text + '\n');
+        return { output: [{ type: 'text', text: 'Noted.' }] };
+      }
+    }],
+    async fetch(request, path) {
+      if (path !== '/today') return new Response(null, { status: 404 });
+      return new Response(await readFile(file, 'utf8').catch(() => 'Nothing yet.'));
+    }
+  };
+};
+```
+
+- **Tool names** get the add-on’s ID in front. The model sees `note` as `standup__note`. In tool names, hyphens of the ID become underscores.
+- **`dataDir`** is a private folder for your files.
+- **`offline: true`** says that the add-on sends nothing to another service. Without it, chats with [web access off](using-pilot.md#keep-a-chat-off-the-web) go without the add-on.
+- **`approval`** makes Pilot ask before a tool runs. [Tool options](server.md#custom-tool-extensions)
+- **`fetch`** answers requests from your own page part. Only someone who is signed in can reach it.
+
+### Hooks
+
+A hook changes what happens around a request to the model or a tool call. The function gets Pi as `pi`. Never import Pi yourself, because hooks of another copy of Pi do nothing.
+
+```js
+export default ({ pi }) => ({
+  hooks: [pi.hook(pi.GenerationTask, { onYield(answer, api, ctx) { /* After an answer without tool calls. */ } })]
+});
+```
+
+`pi` has `hook`, `GenerationTask`, `ToolTask`, `CompactionTask` and `LiveDoc` from Pi Durable. Two helpers are Pilot’s own: `chatState(key, initial)` saves something with a chat, and `notice(shown, text)` writes a follow-up for the model that the chat shows as a notice. [Goal](../addons/goal/server.mjs) uses all of this in 70 lines. A hook that always continues never lets a reply end, so give yours a limit.
+
+### The page
+
+`web.js` exports plain functions. This one adds a command and a panel in the sidebar:
+
+```js
+const today = async context => (await context.request('/today')).text();
+
+function view(element, context) {
+  const text = element.appendChild(document.createElement('pre'));
+  today(context).then(notes => { text.textContent = notes; });
+}
+
+export default {
+  commands: [{
+    command: '/standup',
+    label: 'Write my standup',
+    run: async context => context.setDraft('Write my standup from these notes:\n\n' + await today(context))
+  }],
+  panel: () => ({ title: 'Standup', view })
+};
+```
+
+`context.request` calls your own `fetch`. The other fields of `context` are those of [UiContext](../packages/web/src/lib/ui-extensions.ts).
+
+To put something in another place, export a function under the name of that place: `composerActions`, `newConversation`, `sidebar`, `headerActions` or `appearance`. Every view gets an empty element and can return these functions:
+
+| Function | When Pilot calls it |
+| --- | --- |
+| `update(context)` | Something in `context` changed, such as the draft. |
+| `destroy()` | The view goes away. |
+| `beforeLeave(back)` | Only in a panel, before the user leaves it. Return `false` to keep it open. |
+
+The styles of the page apply to your elements. Use its colors, such as `var(--muted)`, `var(--line)` and `var(--accent-text)`, to follow the theme.
+
+### Try a change
+
+Run `pnpm addon add <folder>` again after each change. Chats get the new version with their next message. Without an error in **Settings → Extensions**, it loaded.
+
+[Why add-ons work like this](adr-add-ons.md)

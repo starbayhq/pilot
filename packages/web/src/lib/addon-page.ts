@@ -1,0 +1,52 @@
+import AddonView from './AddonView.svelte';
+import { apiPath } from './api';
+import type { PanelComponent, UiComponent, UiContext, UiExtension } from './ui-extensions';
+
+export type Addon = { id: string; name: string; description: string; source: string; on: boolean; version?: string; web?: true; error?: string };
+
+/** What an add-on's page part gets. It has no access to Svelte, so a change reaches it through `update`. */
+export type AddonContext = UiContext & {
+  /** Call the add-on's own request handler on the server. */
+  request(path: string, init?: RequestInit): Promise<Response>;
+};
+export type AddonMounted = { update?(context: AddonContext): void; destroy?(): void; beforeLeave?(back: boolean): boolean | Promise<boolean> };
+export type AddonMount = (element: HTMLElement, context: AddonContext) => AddonMounted | void;
+
+const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
+
+/** Turn an add-on's plain functions into an extension of the page. The caller checks commands, search and names. */
+export function pageExtension(id: string, page: Record<string, unknown> | undefined): UiExtension {
+  if (typeof page !== 'object' || page === null) throw new Error('web.js has no default export.');
+  const withRequest = (context: UiContext): AddonContext => ({ ...context,
+    request: (path, init) => fetch(apiPath(`extensions/${id}/${path.replace(/^\//, '')}`), init) });
+  function component(name: string, mount: unknown) {
+    if (typeof mount !== 'function') throw new Error(`Expected a function for ${name}.`);
+    const view: PanelComponent = (anchor, props) => AddonView(anchor, { mount: mount as AddonMount, get context() { return withRequest(props.context); } });
+    return view;
+  }
+  const { commands, search, panel } = page as Pick<UiExtension, 'commands' | 'search'> & {
+    panel?(context: AddonContext): { title: string; view: AddonMount } | undefined;
+  };
+  let view: { mount: AddonMount; component: PanelComponent } | undefined;
+  return {
+    id,
+    ...commands && { commands: !Array.isArray(commands) ? commands : commands.map(command => command && { ...command,
+      ...command.available && { available: (context: UiContext) => command.available!(withRequest(context)) },
+      run: typeof command.run === 'function' ? (context: UiContext) => command.run(withRequest(context)) : command.run }) },
+    ...search && { search: typeof search === 'function' ? (query: string, context: UiContext) => search(query, withRequest(context)) : search },
+    ...panel && { panel: typeof panel !== 'function' ? panel : (context: UiContext) => {
+      const shown = panel(withRequest(context));
+      if (!shown) return;
+      // The same function keeps its view. A new component would rebuild it with every change to the draft.
+      if (!view || view.mount !== shown.view) view = { mount: shown.view, component: component('the panel’s view', shown.view) };
+      return { title: shown.title, component: view.component };
+    } },
+    ...Object.fromEntries(slots.flatMap(slot => page[slot] === undefined ? [] : [[slot, component(slot, page[slot]) as UiComponent]]))
+  };
+}
+
+/** One loader for each add-on with a page part. The address holds its version, so an update is never served from a cache. */
+export const pageModules = (addons: readonly Addon[]) => Object.fromEntries(addons.filter(addon => addon.web).map(({ id, version }) => {
+  const name = 'addon.' + id;
+  return [name, async () => pageExtension(name, (await import(/* @vite-ignore */ apiPath(`addons/${id}/${version}/web.js`))).default)];
+}));

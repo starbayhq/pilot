@@ -2,10 +2,11 @@ import { resolve } from 'node:path';
 import type { HostExtension, PilotRuntime, RuntimeOptions } from '@starbayhq/pilot-core';
 import { hostedSearchExtensionName, planExtensionName, questionExtensionName } from '@starbayhq/pilot-core/contracts';
 import { mcpSettingsName, otherChatsExtensionName, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
+import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 
 export type RuntimeFlag = Extract<keyof RuntimeOptions, `${string}Enabled`>;
-type Context = { dataDir: string; codingRoot?: string; workspaceRoot?: string; started: () => Promise<PilotRuntime> };
+type Context = { addonSkills: Addons['skills']; dataDir: string; codingRoot?: string; workspaceRoot?: string; started: () => Promise<PilotRuntime> };
 type Builtin = {
   name: string; optIn?: boolean; flag?: RuntimeFlag; file?: string; afterLocations?: boolean;
   open?(context: Context): Promise<{
@@ -23,7 +24,7 @@ export const builtins: readonly Builtin[] = [
   { name: 'pilot.clock', open: async () => ({ extension: (await import('./clock.ts')).clockExtension }) },
   { name: hostedSearchExtensionName, flag: 'hostedSearchEnabled' },
   { name: publicWebExtensionName, open: async () => ({ extension: (await import('./public-web.ts')).publicWebExtension }) },
-  { name: skillsExtensionName, open: async ({ dataDir }) => (await import('./skills.ts')).openSkills(dataDir) },
+  { name: skillsExtensionName, open: async ({ dataDir, addonSkills }) => (await import('./skills.ts')).openSkills(dataDir, addonSkills) },
   { name: otherChatsExtensionName, open: async ({ started }) => ({ extension: (await import('./other-chats.ts')).createOtherChats(started) }) },
   { name: mcpSettingsName },
   { name: projectReadExtensionName, optIn: true, async open({ codingRoot, dataDir }) {
