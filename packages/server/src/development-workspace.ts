@@ -40,12 +40,14 @@ export async function createLocalTools(directory: string, dataDir: string, lifec
   const { account, setup } = localWorkspaceAccount();
   if (setup) throw new Error(setup);
   await mkdir(directory, { recursive: true, mode: 0o700 });
+  // Most containers have no machine ID, or an empty one.
+  let machine = (await readFile('/etc/machine-id', 'utf8').catch(() => '')).trim() || 'container';
   // macOS hostnames can change with the network. Pin the platform UUID across restarts.
-  let machine: string | undefined;
   if (process.platform === 'darwin') {
     const { stdout } = await promisify(execFile)('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { timeout: 8000 });
-    machine = /"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i.exec(stdout)?.[1];
-    if (!machine) throw new Error('Could not identify this Mac for the local workspace.');
+    const id = /"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i.exec(stdout)?.[1];
+    if (!id) throw new Error('Could not identify this Mac for the local workspace.');
+    machine = id;
   }
   return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { dataDir, machine, jobs });
 }
@@ -61,7 +63,7 @@ function localProjectEnvironment() {
 }
 
 async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle,
-  local?: { dataDir: string; machine?: string; jobs: ReturnType<typeof localBackgroundJobs> }) {
+  local?: { dataDir: string; machine: string; jobs: ReturnType<typeof localBackgroundJobs> }) {
   const runnerUrl = new URL('../src/development-runner.mjs', import.meta.url);
   const sources = [searchWorker, changesWorker];
   if (!local) sources.push(runnerUrl, new URL('../src/project-files.mjs', import.meta.url));
