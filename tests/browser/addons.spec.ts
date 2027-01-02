@@ -199,8 +199,9 @@ test('adds the add-on that comes with Pilot in Settings, turns it off and remove
     const offered = page.getByText('Keep going until a goal is met');
     async function look(shown: boolean) {
       await page.keyboard.press('Escape');
-      // The browser reports a closed dialog in its next frame. Until then Settings still counts as open.
-      await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
+      // The browser reports a closed dialog in its next frame, and only then the page removes it and can open it again.
+      // A closed one has no role, so look for the element.
+      await expect(page.locator('dialog.settings')).toHaveCount(0);
       await message.fill('/goal');
       await expect(offered).toHaveCount(shown ? 1 : 0);
       await message.fill('/settings');
