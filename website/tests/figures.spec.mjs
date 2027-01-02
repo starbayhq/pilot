@@ -5,7 +5,7 @@ const guide = `${origin}/handbook/style-guide/`;
 const samples = [
   {
     id: 'startup-flow', mobile: 'The host locates the built web files',
-    text: ['const base = baseFile.trim()', 'The server begins listening', 'Startup stops before the runtime opens']
+    text: ['const { web, base } = await readWebBuild()', 'The server begins listening', 'Startup stops before the runtime opens']
   },
   { id: 'startup-files', mobile: 'Generated web assets', text: ['pilot-base-path.txt', 'host.ts'] },
   {

@@ -157,8 +157,6 @@ App’s `setDraft()` checks that the chat is still the same and the draft is edi
 
 </DeepDive>
 
-<span id="eclipse-combines-the-extension-hooks"></span>
-
 ## Notes combines the extension hooks
 
 In a new chat, look beside the rocket and sun for the model, theme and fonts. Eclipse draws this with just two slots, `newConversation` for the panel and `appearance` for its controls in the picker. Open **Enabled features** to see which extensions run in the browser and which the server offers. <Source file="packages/web/src/extensions/eclipse/Home.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" />
@@ -174,7 +172,9 @@ export default {
     { command: '/notes', label: 'Open notes', run: context => openNote(context, { view: 'resume' }) },
     { command: '/new-note', label: 'New note', run: context => openNote(context, { view: 'new' }) }
   ],
-  selectionActions: [{ label: 'Save note', async run(passage, context) { openNote(context, { view: 'note', record: await saveNote(passage) }); } }],
+  selectionActions: [{ label: 'Save note', async run(passage, context) {
+    // …
+  } }],
   async search(query, context) {
     // …
   }

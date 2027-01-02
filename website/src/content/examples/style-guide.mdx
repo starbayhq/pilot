@@ -17,7 +17,7 @@ export const startup = [
   { from: 'host', to: 'web', label: 'readFile',
     title: 'The host reads the base path',
     body: 'The build records the path to the client in `pilot-base-path.txt`. The host checks that the path starts and ends with a slash.',
-    code: { lang: 'ts', file: 'packages/server/src/host.ts', text: 'const base = baseFile.trim();' } },
+    code: { lang: 'ts', file: 'packages/server/src/host.ts', text: 'const { web, base } = await readWebBuild();' } },
   { from: 'host', to: 'core', label: 'createRuntime',
     title: 'The host opens the core runtime',
     body: 'It passes the resolved data directory as `dataDir`.' },

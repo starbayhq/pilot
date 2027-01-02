@@ -56,8 +56,8 @@ test('every fenced example keeps its language, line breaks and indentation', () 
 test('Markdown keeps usable examples, diagrams, deep dives, sources and API tables', () => {
   const intro = markdown('meet-pilot');
   expect(intro).toContain('The receipt includes a snapshot of the conversation');
-  expect(intro).toMatch(/Deep dive\b.*What starts when you run pnpm dev/);
-  expect(intro).toContain('The token loader uses an exclusive create');
+  expect(intro).toMatch(/Deep dive\b.*What the install line does/);
+  expect(intro).toContain('It refuses a folder that it didn’t make');
   expect(intro).toContain(`${pilot.repo}/blob/${pilot.commit}/packages/server/src/host.ts`);
   expect(intro).toContain(origin + '/handbook/agent-and-models');
   const shots = [...markdown('mcp-tools').matchAll(/!\[.+?\]\(([^)]+)\)/g)];

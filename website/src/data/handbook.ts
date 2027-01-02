@@ -16,10 +16,10 @@ export const handbook = {
 /** The version of Pilot that every explanation, quote and source link was checked against. */
 export const pilot = {
   version: '0.9.2',
-  checked: '2026-12-29',
+  checked: '2027-01-02',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '7a3054d69ba49852728db95a7ac12aae25103d73',
+  commit: '29863c5f7bfa7922a9876b7eae349914d52b7ff7',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
@@ -804,7 +804,7 @@ export const paths = [
   {
     id: 'use', title: 'Use Pilot',
     blurb: 'Find a chat, choose a model and set up a routine.',
-    chapters: ['meet-pilot', 'using-pilot', 'agent-and-models', 'files-and-artifacts', 'routines', 'three-ways-to-reach-a-project', 'approvals-and-yolo']
+    chapters: ['meet-pilot', 'using-pilot', 'agent-and-models', 'files-and-artifacts', 'routines', 'add-ons', 'three-ways-to-reach-a-project', 'jobs', 'approvals-and-yolo']
   },
   {
     id: 'run', title: 'Run a server',
@@ -819,7 +819,7 @@ export const paths = [
   {
     id: 'agents', title: 'Study the agent',
     blurb: 'See how Pi runs tools and saves each step.',
-    chapters: ['what-pi-gives-you', 'durable-by-default', 'what-pilot-adds', 'the-core-runtime', 'the-data-model', 'tools-and-extensions', 'mcp-tools', 'delegation', 'approvals-and-yolo', 'workers']
+    chapters: ['what-pi-gives-you', 'durable-by-default', 'what-pilot-adds', 'the-core-runtime', 'the-data-model', 'tools-and-extensions', 'add-ons', 'mcp-tools', 'delegation', 'approvals-and-yolo', 'workers']
   }
 ] as const;
 
