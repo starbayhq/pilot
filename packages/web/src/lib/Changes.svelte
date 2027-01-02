@@ -6,6 +6,7 @@
   import { changedSpan } from './approval-text';
   import Commit from './Commit.svelte';
   import Icon from './Icon.svelte';
+  import { getOpenFile } from './WebArtifact.svelte';
 
   let { url, chat, visible, review, copy, deleteCopy, onRead, view = $bindable() }: {
     url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat'; review?: (text: string) => void;
@@ -13,7 +14,7 @@
     copy?: ProjectFolder['copy'];
     deleteCopy: () => Promise<void>;
   } = $props();
-  const unauthorized = getUnauthorizedHandler();
+  const unauthorized = getUnauthorizedHandler(), openFile = getOpenFile();
   const skipped = 'Pilot skips hidden files and links, and limits the number and size of files.';
   const expanded = new SvelteSet<string>();
   let result = $state.raw<ProjectChanges>(), error = $state('');
@@ -237,6 +238,7 @@
           </tbody>
         </table>
       {/if}
+      {#if file.plus || !file.minus}<button class="open-file" onclick={() => openFile({ path: file.path })}>Open file</button>{/if}
     </details>
   {:else}
     <div class={['empty', { loading: !result && !error }]} role="status">
@@ -270,6 +272,7 @@
   .copy code { display:inline; font-size:.78rem; font-weight:400; }
   .copy button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
   .outcome { white-space:pre-line; }
+  .open-file { margin:.4rem 1rem .6rem; font-size:.78rem; }
   .outcome:empty { margin:0; }
   .dialog-close { min-width:34px; color:var(--muted); }
   header > :only-child { margin-left:auto; }

@@ -2013,7 +2013,7 @@ test('keeps a focused Changes tab until focus moves and shows it on an inconclus
     await first;
     await expect(changes).toBeFocused();
     await changes.press('ArrowRight');
-    await expect(page.getByRole('tab', { name: 'Ask', exact: true })).toBeFocused();
+    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
     await expect(changes).toHaveCount(0);
     for (const expected of [503, 200]) {
       await close.click();
@@ -2063,8 +2063,9 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(switcher).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tasks).toBeFocused();
-    await expect(changes.getByRole('tab')).toHaveText(['Changes', 'Tasks', 'Ask', 'Info', 'Notes']);
+    await expect(changes.getByRole('tab')).toHaveText(['Changes', 'Tasks', 'Files', 'Ask', 'Info', 'Notes']);
     await tasks.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
     await expect(ask).toBeFocused();
     await ask.press('End');
     await expect(notes).toBeFocused();

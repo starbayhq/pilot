@@ -3,6 +3,7 @@
   import type { Transcript } from './transcript.svelte';
   import { chatNotes, chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
   import { readText } from './attachments';
+  import { fileFinder } from './mentions';
   import { excerpt } from './tool-summary';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
@@ -11,13 +12,15 @@
   import Icon from './Icon.svelte';
 
   let { transcript, modal, logbook, show }: { transcript: Transcript; modal: boolean; logbook: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
-  const { id: chatId, messages, delegations, status } = $derived<Partial<ConversationSnapshot>>(transcript.snapshot ?? {});
-  let selected = $state.raw<ChatFile>(), answer = $state.raw<ChatSource[]>();
+  /** A file of the project, which no message has to hold. */
+  type Opened = { path: string };
+  const { id: chatId, messages, delegations, status, location, project, workspaceUnavailable } = $derived<Partial<ConversationSnapshot>>(transcript.snapshot ?? {});
+  let selected = $state.raw<ChatFile | Opened>(), answer = $state.raw<ChatSource[]>();
   let direct = false;
-  export function open(target: WebArtifactRef | ChatSource[]) {
+  export function open(target: WebArtifactRef | ChatSource[] | Opened) {
     direct = true;
     answer = Array.isArray(target) ? target : undefined;
-    selected = Array.isArray(target) ? undefined : { artifact: target, messageId: target.id + '.0' };
+    selected = Array.isArray(target) ? undefined : 'path' in target ? target : { artifact: target, messageId: target.id + '.0' };
   }
   export function beforeLeave(escape: boolean) {
     if (!escape || (!selected && !answer) || (direct && modal)) return true;
@@ -47,7 +50,7 @@
   let notes = $state.raw<ChatNote[]>([]);
   const openLogbook = apiPath('extensions/mcp.logbook/open');
   let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
-  const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
+  const key = (file: ChatFile | Opened) => 'path' in file ? 'project' : 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
   // Tasks can hand back a page after the parent has already published a newer one.
   const seen = new Set<string>(), publications = new Set<string>();
@@ -96,7 +99,21 @@
       .finally(() => { if (!signal.aborted) busy = false; });
   });
 
-  function describe(file: ChatFile) {
+  const findFiles = $derived(location && location !== 'none' && !workspaceUnavailable ? fileFinder(location, project) : undefined);
+  let search = $state(''), found = $state.raw<string[]>();
+  $effect(() => {
+    const query = search.trim();
+    if (!query || !findFiles) { found = undefined; return; }
+    const signal = getAbortSignal();
+    findFiles(query, signal).then(paths => { if (!signal.aborted) found = paths; }, cause => { if (!signal.aborted && !unauthorized(cause)) found = []; });
+  });
+  const kindOf = (name: string) => /\.pdf$/i.test(name) ? 'PDF' : /\.(png|jpe?g|gif|webp)$/i.test(name) ? 'Image'
+    : /\.(txt|md|csv|tsv|log|diff|patch|json|xml|ya?ml|toml|html?|css|[cm]?[jt]sx?|py|sh)$/i.test(name) ? 'Text' : 'File';
+  function describe(file: ChatFile | Opened) {
+    if ('path' in file) {
+      const { path } = file, kind = kindOf(path);
+      return { name: path, kind: kind === 'PDF' ? 'File' : kind, url: apiPath('settings/workspace/file?' + new URLSearchParams({ location: location!, ...(project && { project }), path })) };
+    }
     if ('attachment' in file) {
       const { attachment: item } = file;
       return 'id' in item ? { name: item.name, kind: item.mimeType === 'application/pdf' ? 'PDF' : 'Image', url: apiPath('uploads/' + encodeURIComponent(item.id)) }
@@ -105,8 +122,7 @@
     const { id, title: name, kind } = file.artifact;
     const path = apiPath(`conversations/${chatId}/artifacts/${id}`);
     return { name, url: path + '/download', preview: !kind ? path + '/preview' : undefined,
-      kind: !kind ? 'HTML page' : /\.pdf$/i.test(name) ? 'PDF' : /\.(png|jpe?g|gif|webp)$/i.test(name) ? 'Image'
-        : /\.(txt|md|csv|tsv|log|diff|patch|json|xml|ya?ml|toml|html?|css|[cm]?[jt]sx?|py|sh)$/i.test(name) ? 'Text' : 'File' };
+      kind: !kind ? 'HTML page' : kindOf(name) };
   }
   const detail = $derived(selected && describe(selected));
   // Preview a lone text file in the list. Interactive pages still require a click.
@@ -165,7 +181,7 @@
     <div class="bar">
       <button {@attach el => { el.focus(); }} onclick={back}>‹ Files</button>
       <strong id={'file-name-' + key(item)} title={detail.name}>{detail.name}</strong>
-      {@render jump(item)}
+      {#if !('path' in item)}{@render jump(item)}{/if}
       <a href={detail.url} download={detail.name} aria-describedby={detail.preview ? notice : undefined}>Download</a>
     </div>
     {#if detail.preview}
@@ -191,6 +207,13 @@
     <button class="jump-link" onclick={() => show(answer![0])}>Show in chat</button>
   </div>
 {:else}
+  {#if findFiles}
+    <input type="search" id="file-project" aria-label="Open a project file" placeholder="Open a project file…" autocomplete="off" spellcheck="false" bind:value={search}
+      onkeydown={event => { if (event.key === 'Enter' && found?.length) { event.preventDefault(); selected = { path: found[0] }; } }}/>
+    {#each found as path (path)}
+      <div class="row"><button onclick={() => selected = { path }}><Icon name="page"/><span><strong>{path.slice(path.lastIndexOf('/') + 1)}</strong><small>{path.slice(0, path.lastIndexOf('/') + 1)}</small></span></button></div>
+    {:else}{#if found}<p role="status">No file has this name. Pilot leaves out hidden and ignored files.</p>{/if}{/each}
+  {/if}
   {#if files.some(file => 'artifact' in file && !file.artifact.kind)}{@render warning()}{/if}
   {#if files.length}<h2>Files in this chat</h2>{/if}
   {#each files as file (key(file))}
@@ -261,6 +284,9 @@
 <style>
   h2 { font-size:.9375rem; margin:1rem 1rem .25rem; }
   .row.citation a { color:var(--accent-text); overflow-wrap:anywhere; line-height:1.4; font-variant-numeric:tabular-nums; }
+  input { box-sizing:border-box; flex:none; width:auto; min-height:var(--composer-control,32px); margin:.75rem .75rem .25rem; padding:.35rem .6rem; border:1px solid var(--control-border); border-radius:var(--radius-sm);
+    color:var(--pilot-foreground); background:var(--pilot-background); font:400 .8125rem/1.4 var(--pilot-font); }
+  input:focus-visible { outline:2px solid var(--pilot-accent); outline-offset:1px; }
   .viewer { height:100%; display:flex; flex-direction:column; }
   .row, .bar { display:flex; align-items:center; gap:.5rem; padding:0 .75rem; font-size:.8125rem; }
   .row { flex-wrap:wrap; gap:0; }
@@ -285,5 +311,5 @@
   iframe { background:white; color-scheme:light; }
   img { object-fit:contain; }
   pre { overflow:auto; margin:0; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-  @media (max-width:960px), (pointer:coarse) { a, button { min-height:44px; min-width:44px; } }
+  @media (max-width:960px), (pointer:coarse) { a, button, input { min-height:44px; min-width:44px; } input { font-size:1rem; } }
 </style>

@@ -112,7 +112,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Mention a project file with `@`.** [How it works](docs/using-pilot.md#work-in-a-project)
 
-- [ ] **Open any file of the project in the browser.** Changes shows only what changed.
+- [x] **Open any file of the project in the browser.** It’s in **Files** in the sidebar.
 
 - [ ] **Use the skills that are in the project.** Pilot reads its `AGENTS.md` or `CLAUDE.md`, but not its skills.
 

@@ -168,6 +168,11 @@ export function projectCoding({ file, search = noSearch, root, home }: Workspace
       if (!Array.isArray(result.files)) throw new Error(result.error ?? (stderr.trim().slice(0, 1000) || 'The project could not be read.'));
       return result;
     },
+    /** A file inside the project for the owner, who also sees hidden ones. */
+    async open(path: string, ctx: Context) {
+      if (posix.isAbsolute(path) || path.split('/').includes('..')) throw new Error('Choose a file inside the project.');
+      return new Uint8Array((await read(path, ctx)).data);
+    },
     async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; },
     async projectRules(ctx: Context) {
       const result = await request('AGENTS.md', ctx, { rules: true }).catch(error => {

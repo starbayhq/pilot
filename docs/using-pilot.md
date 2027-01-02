@@ -136,7 +136,7 @@ Waiting doesn’t use up the time limit, and a restart of Pilot doesn’t end th
 
 ## Files and images
 
-Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. If a short text file is the only one, you can read it right in the list. Previews show hidden characters as codes such as `\u202e`. PDFs open in a new tab if your browser can display them. Text you attached opens in its message.
+Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. If a short text file is the only one, you can read it right in the list. Previews show hidden characters as codes such as `\u202e`. PDFs open in a new tab if your browser can display them. Text you attached opens in its message. In a project chat, **Open a project file…** at the top finds any other file by its name and shows it, up to 512 KiB. It leaves out hidden files and those that Git ignores.
 
 With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes, so an older save can still turn up there. Notes from a delegated task aren’t listed.
 
@@ -280,7 +280,7 @@ Routines, Telegram chats, delegated tasks and models of OpenCode Go can’t do t
 
 Choose **New chat in this project** in the quick switcher or type `/new-here` to start a blank chat with the same workspace, project, model and reasoning effort. YOLO starts off and web access stays off if the chat or project has it turned off.
 
-In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see its changed lines. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. The tab disappears if the project has no Git repository. Add one, and it’s back the next time you open the sidebar. [Some files are skipped](server.md#project-tools-and-shells).
+In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see its changed lines, and choose **Open file** below them to read all of it. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. The tab disappears if the project has no Git repository. Add one, and it’s back the next time you open the sidebar. [Some files are skipped](server.md#project-tools-and-shells).
 
 On **This machine**, the menu starts on **In this chat**. Pilot saves a copy of the project before its first edit or command. You see what’s different since then, even after a commit. That includes your own edits and those of other chats. An older chat starts at the earliest copy Pilot still has.
 

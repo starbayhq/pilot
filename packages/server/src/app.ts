@@ -376,11 +376,22 @@ export function createApp(options: {
     }
     return c.json(await runtime.setWorkspaceSettings(next));
   });
+  function workspaceQuery(c: Context) {
+    const { location, project, q = '', path = '' } = c.req.query();
+    if (!workspaceLocations.some(id => id === location) || q.length > 200) throw new RuntimeError(400, 'Choose a workspace location.');
+    return { location: location as WorkspaceLocation, project, q, path, signal: AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(15_000)]) };
+  }
   api.get('/settings/workspace/files', compress(), async c => {
-    const { location, project, q = '' } = c.req.query();
-    if (!workspaceLocations.some(id => id === location) || q.length > 200) return c.json({ error: 'Choose a workspace location.' }, 400);
-    return jsonBody(c, await runtime.projectFiles(location as WorkspaceLocation, project, q,
-      AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(15_000)])));
+    const { location, project, q, signal } = workspaceQuery(c);
+    return jsonBody(c, await runtime.projectFiles(location, project, q, signal));
+  });
+  api.get('/settings/workspace/file', compress(), async c => {
+    const { location, project, path, signal } = workspaceQuery(c);
+    const data = await runtime.projectFile(location, project, path, signal);
+    // A page in the project must not run as Pilot.
+    c.header('Content-Disposition', attachmentDisposition(path.slice(path.lastIndexOf('/') + 1)));
+    c.header('Content-Type', 'application/octet-stream');
+    return c.body(data);
   });
   api.get('/settings/workspace/browse', async c => c.json(await runtime.browseFolders(c.req.query('path'))));
   api.post('/settings/workspace/folders', async c => {

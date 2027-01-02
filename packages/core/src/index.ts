@@ -129,6 +129,8 @@ export interface WorkspaceBinding {
   projectRules?(ctx: Context): Promise<string | undefined>;
   /** Files whose path has the letters of `query` in this order. */
   files?(query: string, ctx: Context): Promise<ProjectFileList>;
+  /** The content of a file, for the owner. */
+  openFile?(path: string, ctx: Context): Promise<Uint8Array<ArrayBuffer>>;
 }
 export interface WorkspaceLocations {
   readonly assistantName?: string;
@@ -657,6 +659,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }, context);
 
   const routineLists = routineReader(harness);
+  function openedProject(location: WorkspaceLocation, project?: string) {
+    const backend = workspaceAvailable() ? at(location) : undefined;
+    const scope = backend?.projects ? backend.projects.find(item => item.id === project)?.scope : backend?.scope;
+    if (!scope || !backend) throw new RuntimeError(409, 'This project is unavailable.');
+    return { backend, ctx: withContextValue(developmentProject, scope, context) };
+  }
   /** The repository of a chat’s project. `idle`: no reply may be changing it. */
   async function gitProject(id: string, revision: number, idle = false) {
     const conv = await writable(id);
@@ -2211,10 +2219,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     /** The files that a message can mention. A new chat has a project before it has an ID. */
     async projectFiles(location: WorkspaceLocation, project: string | undefined, query: string, signal: AbortSignal): Promise<ProjectFileList> {
-      const backend = workspaceAvailable() ? at(location) : undefined;
-      const scope = backend?.projects ? backend.projects.find(item => item.id === project)?.scope : backend?.scope;
-      if (!scope || !backend?.files) throw new RuntimeError(409, 'The files of this project are unavailable.');
-      return backend.files(query, withAbortSignal(signal, withContextValue(developmentProject, scope, context)));
+      const { backend, ctx } = openedProject(location, project);
+      if (!backend.files) throw new RuntimeError(409, 'The files of this project are unavailable.');
+      return backend.files(query, withAbortSignal(signal, ctx));
+    },
+    async projectFile(location: WorkspaceLocation, project: string | undefined, path: string, signal: AbortSignal) {
+      const { backend, ctx } = openedProject(location, project);
+      if (!backend.openFile) throw new RuntimeError(409, 'The files of this project are unavailable.');
+      return backend.openFile(path, withAbortSignal(signal, ctx)).catch((error: Error) => { throw new RuntimeError(409, error.message); });
     },
     async projectCommit(id: string, revision: number, signal: AbortSignal): Promise<ProjectCommit> {
       const { git, ctx } = await gitProject(id, revision);

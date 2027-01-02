@@ -2,7 +2,7 @@
   import { createContext } from 'svelte';
   import type { ChatSource, WebArtifactRef } from '@starbayhq/pilot-core/contracts';
 
-  export const [getOpenFile, setOpenFile] = createContext<(target: WebArtifactRef | ChatSource[]) => void>();
+  export const [getOpenFile, setOpenFile] = createContext<(target: WebArtifactRef | ChatSource[] | { path: string }) => void>();
   export const previewNotice = 'This preview can send data over WebRTC. Don’t enter sensitive information. Downloaded HTML runs outside Pilot’s sandbox.';
 </script>
 

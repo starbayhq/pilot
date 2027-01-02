@@ -369,12 +369,13 @@
     const views: PanelView[] = uiRegistry.panels(uiContext);
     views.unshift({ id: '/info', title: 'Info', content: info });
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
-    if (showsTab('/files', hasFiles)) views.unshift({ id: '/files', title: 'Files', content: files });
+    // A project has files that no message holds.
+    if (changesUrl || showsTab('/files', hasFiles)) views.unshift({ id: '/files', title: 'Files', content: files });
     if (selected && showsTab('/tasks', hasTasks)) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
     if (changesUrl && (keepChanges || repositories.get(projectKey) !== false)) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
-  const sideView = $derived([wantedView, '/tasks', '/files', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
+  const sideView = $derived([wantedView, '/tasks', hasFiles || !changesUrl ? '/files' : '', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   const addonsEnabled = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
