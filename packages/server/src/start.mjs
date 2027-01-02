@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { enableCompileCache } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -71,6 +71,9 @@ try {
   }
   // Host modules import installed Pi. Their signal tokens must share the host's registry.
   const useSource = config?.selectsHostModule(file.parsed.extensions);
+  if (useSource && !existsSync(new URL('../src/host.ts', import.meta.url))) {
+    throw new Error('A ready-built Pilot can’t load extensions.modules. Make an add-on instead, or build Pilot from its source.');
+  }
   if (file && !useSource) {
     // Pi normally resolves OAuth flows relative to its installed package.
     const { registerLazyOAuthFlows } = await import('@earendil-works/pi-ai/lazy-oauth');

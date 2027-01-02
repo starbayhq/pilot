@@ -22,8 +22,8 @@
         </li>
       {/each}
     </ul>
-    <p>To change these, run <code>pnpm addon</code> in Pilot’s folder.</p>
-  {:else if addons}<p>You have no add-ons. To add one, run <code>pnpm addon add</code> with its folder or Git address in Pilot’s folder.</p>{/if}
+  {:else if addons}<p>You have no add-ons.</p>{/if}
+  {#if addons}<p>To add or change one, run <code>pilot addon</code> in a terminal. If you built Pilot yourself, run <code>pnpm addon</code> in its folder.</p>{/if}
 </section>
 
 <style>

@@ -182,6 +182,9 @@ it('refuses what it can’t install, and shows what it would add before anything
   await symlink('/etc/hostname', join(linked, 'host'));
   await expect(run('add', linked)).rejects.toThrow('host is a link');
   await expect(run('add', 'missing')).rejects.toThrow('There is no folder');
+  await expect(run('add', '../packages')).rejects.toThrow('There is no folder');
+  expect(await run('add', 'goal', '--yes')).toContain('Added Goal.');
+  expect(await run('list')).toBe('goal  on  Goal  Pilot');
   await expect(run('on', 'missing')).rejects.toThrow('There is no add-on missing.');
   await expect(run('install', 'x')).rejects.toThrow('Usage');
   await expect(fetchAddon('ext::sh -c id', root)).rejects.toThrow('There is no folder');

@@ -24,8 +24,9 @@ export async function serverAddress(host = '127.0.0.1') {
   throw new Error('No available port for the Pilot test server.');
 }
 
-export function launchServer(url: string, env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, ['packages/server/src/main.ts'], {
+// PILOT_TEST_COMMAND runs these tests against an installed Pilot.
+export function launchServer(url: string, env: NodeJS.ProcessEnv, command = process.env.PILOT_TEST_COMMAND) {
+  const child = spawn(command ?? process.execPath, command ? [] : ['packages/server/src/main.ts'], {
     env: { ...process.env, ...env, NODE_ENV: 'production' }, stdio: ['ignore', 'pipe', 'pipe']
   });
   let diagnostics = '';

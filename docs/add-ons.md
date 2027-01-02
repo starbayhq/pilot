@@ -7,14 +7,14 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 Pilot comes with an add-on that isn’t switched on, [Goal](../addons/goal/server.mjs). Run this in Pilot’s folder:
 
 ```sh
-pnpm addon add addons/goal
+pnpm addon add goal
 ```
 
 The command shows the files and asks before it adds them. Reload the page, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. End a Git address with `#v1` to choose a tag or a branch. |
+| `pnpm addon add <folder or Git address>` | Adds an add-on, or updates it. End a Git address with `#v1` to choose a tag or a branch. An add-on that comes with Pilot goes by its ID. |
 | `pnpm addon list` | Shows your add-ons. |
 | `pnpm addon off <id>`, `pnpm addon on <id>` | Turns one off or on. |
 | `pnpm addon remove <id>` | Removes one. What it saved stays. |

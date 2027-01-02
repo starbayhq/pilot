@@ -8,6 +8,24 @@ In the default token mode, Pilot creates a 256-bit token in `data/access-token` 
 
 The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML assets of at least 1 KiB. Vite uses Brotli quality 4 in watch mode for faster rebuilds and quality 11 for one-off builds. The server negotiates precompressed files when available. Hashed assets are cached as immutable, and other static files use `no-cache`. The model catalog, chat list, activity, search results, chat snapshots and history pages support gzip or deflate for responses of at least 1 KiB. API responses use `no-store`. Event streams compress only their first frame, the chat snapshot, for clients that accept deflate.
 
+## The folder of a one-line install
+
+[The installer](../scripts/install.sh) puts everything into `~/pilot`. It works on Linux and macOS, and changes nothing else apart from a link in `~/.local/bin` if your terminal looks there.
+
+| In `~/pilot` | What it is |
+| --- | --- |
+| `pilot` | Starts Pilot. `pilot addon` [adds and removes add-ons](add-ons.md). |
+| `app/`, `node/` | Pilot, and the Node.js it runs on. Updates replace them. |
+| `data/` | Your chats, files and settings. [Back it up](backup.md) |
+| `config.toml` | Your [configuration](#configuration), if you make one. Start from [the example](../config.example.toml). |
+
+- **Update:** run the same line again, then restart Pilot. Your chats and settings stay. The version before stays in `app/` too, because a running Pilot still uses it. You can delete it after the restart.
+- **Choose another folder:** put `PILOT_HOME="$HOME/another-folder"` before `sh`, now and with every update.
+- **Go back:** run the `install.sh` of the [earlier release](https://github.com/starbayhq/pilot/releases). Restore the matching [backup](backup.md) too, since a newer version can change the format of the store.
+- **Remove:** stop Pilot and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
+
+The installer compares both downloads with the checksums it was published with. Without Node.js for your system, or to change Pilot itself, [build it from its source](../README.md#try-it). Extension modules under `extensions.modules` and a `--base` path need a build, too.
+
 ## Why port 1969
 
 In July 1969, [Apollo 11](https://www.nasa.gov/history/apollo-11-mission-overview/) carried the first people to land on the Moon.
@@ -105,7 +123,7 @@ A strict `extensions.enabled` allowlist replaces the defaults and grants only th
 
 To switch to `add` and `disabled`, compare your allowlist with the [host extension table](architecture.md#host-extensions). In the same edit, remove `enabled`, put the non-default extensions you want in `add` and list every default you want to exclude in `disabled`. Keep `enabled` if you want to approve each new capability explicitly.
 
-Instructions load from the plain Markdown path in `[agent] instructions`, defaulting to `agents/chat.md`.
+Instructions load from the plain Markdown path in `[agent] instructions`. Without it, Pilot uses `agents/chat.md` beside the configuration, or else the file that comes with Pilot.
 
 Pilot uses `pilot.workspace` when it is enabled with a dedicated `extensions.workspace_root`. Pilot with this extension enabled can list a directory, search recursively for case-sensitive literal text, and read individual UTF-8 files up to 16 KiB. Listing and search skip dotfiles, dot directories and any file the reader rejects, such as one over 16 KiB or a binary file. They report when a scan or its results were truncated. Supply a narrower relative directory to focus the scan.
 

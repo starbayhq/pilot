@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, mkdtempDisposable, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { bool, compile, map, obj, opt, str } from '@earendil-works/pi-schema';
 import { replacePrivateFile } from './private-file.ts';
@@ -90,9 +91,13 @@ const isAddress = (source: string) => /^(?:https?|ssh|git|file):\/\//i.test(sour
 /** Hold the files of a source in memory. Keeps access tokens in an address out of what Pilot saves. */
 export async function fetchAddon(source: string, cwd: string): Promise<AddonFiles & { source: string; commit?: string }> {
   if (!isAddress(source)) {
+    const isFolder = async (path: string) => (await lstat(path).catch(() => undefined))?.isDirectory();
     const folder = resolve(cwd, source);
-    if (!(await lstat(folder).catch(() => undefined))?.isDirectory()) throw new Error(`There is no folder at ${folder}.`);
-    return { ...await readAddonFolder(folder), source: folder };
+    if (await isFolder(folder)) return { ...await readAddonFolder(folder), source: folder };
+    // Those that come with Pilot go by their ID.
+    const own = fileURLToPath(new URL('../../../addons/' + source, import.meta.url));
+    if (!new RegExp(idPattern).test(source) || !await isFolder(own)) throw new Error(`There is no folder at ${folder}.`);
+    return { ...await readAddonFolder(own), source: 'Pilot' };
   }
   const [address, ref] = source.split(/#(.*)/s, 2);
   await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-addon-'));

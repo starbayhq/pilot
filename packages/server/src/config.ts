@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { dirname, posix, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { arr, bool, compile, int, map, obj, oneOf, opt, str, union, unknown } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import { readConfigFile, type ConfigFile } from './config-file.ts';
@@ -7,6 +9,12 @@ import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import { builtins, type RuntimeFlag } from './builtins.ts';
 import { mcpExtensionPrefix, projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
+
+/** A file beside the configuration replaces the instructions that come with Pilot. */
+function defaultInstructions(root: string) {
+  const own = resolve(root, 'agents/chat.md');
+  return existsSync(own) ? own : fileURLToPath(new URL('../../../agents/chat.md', import.meta.url));
+}
 
 const catalog = new Map(builtins.map(entry => [entry.name, entry]));
 const pathString = str({ pattern: '\\S' });
@@ -169,7 +177,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     host, port, origin: origin.origin, localOrigin, authMode,
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
-    agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
+    agentInstructions: parsed.agent?.instructions ? resolve(root, parsed.agent.instructions.trim()) : defaultInstructions(root),
     agentModel: parsed.agent?.model,
     enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
     codingRoot: project ? resolve(root, project) : undefined,

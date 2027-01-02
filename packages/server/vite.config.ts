@@ -9,6 +9,7 @@ export default defineConfig({
   build: {
     ssr: 'src/start.mjs',
     target: 'esnext',
+    license: true,
     rolldownOptions: {
       // Native bindings, package-relative workers and optional heavy transports load from disk.
       external: [

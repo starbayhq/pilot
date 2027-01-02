@@ -196,5 +196,5 @@ export default defineConfig({
       }
     }
   }, svelte()],
-  build: { outDir: 'build' }
+  build: { outDir: 'build', license: true }
 });

@@ -1,4 +1,4 @@
-import { chmod, cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -33,9 +33,12 @@ it('loads TOML relative to its directory and fails on unsafe or unknown settings
   await expect(loadConfig()).rejects.toThrow(`Pilot could not find ${path}. Check the path in PILOT_CONFIG.`);
   await writeFile(path, '[server]\nport = 4321\n[storage]\ndata_dir = "./store"\n[runtime]\ndeepseek_model = "deepseek-flash"\napi_models = ["openrouter/anthropic/claude-sonnet-4.6"]');
   expect(await loadConfig(path)).toMatchObject({
-    host: '127.0.0.1', origin: 'http://127.0.0.1:4321', dataDir: join(root, 'store'), agentInstructions: join(root, 'agents/chat.md'),
+    host: '127.0.0.1', origin: 'http://127.0.0.1:4321', dataDir: join(root, 'store'), agentInstructions: instructionsFile,
     deepseekModel: 'deepseek-flash', apiModels: ['openrouter/anthropic/claude-sonnet-4.6'], delegationEnabled: true
   });
+  await mkdir(join(root, 'agents'));
+  await writeFile(join(root, 'agents/chat.md'), 'My own instructions');
+  expect((await loadConfig(path)).agentInstructions).toBe(join(root, 'agents/chat.md'));
   for (const source of ['[server]\nhost="0.0.0.0"', '[server]\norigin="http://remote.example"',
     '[server]\norigin="https://user:secret@remote.example"', '[runtime]\nmax_truns=2',
     '[extensions]\nenabled=["pilot.workspace"]', '[extensions]\nenabled=["unknown"]',
