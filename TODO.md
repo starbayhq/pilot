@@ -1,10 +1,12 @@
 # TODO
 
+Pilot is used in the browser. Nothing that people need may work only in a terminal, apart from installing Pilot and getting back in when no browser is signed in.
+
 ## Add-ons
 
 The goal is a small Pilot that people build up from pieces. [The design](docs/adr-add-ons.md)
 
-- [x] **Load add-ons into a running Pilot.** One folder can bring tools, instructions, hooks, skills, commands and a panel. `pnpm addon` adds, updates and removes it. The Goal add-on is the first. [Guide](docs/add-ons.md)
+- [x] **Load add-ons into a running Pilot.** One folder can bring tools, instructions, hooks, skills, commands and a panel. The Goal add-on is the first. [Guide](docs/add-ons.md)
 
 - [ ] **Move Eclipse’s notes into an add-on, and let add-ons bring themes.** Anyone who has notes keeps them and the app.
 
@@ -12,9 +14,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **“Make me an add-on that…” in a chat.** Pilot writes the add-on, shows its code and asks before anything runs. When it fails to load, the model gets the error and corrects it. [Guide](docs/add-ons.md#ask-pilot-to-make-one)
 
-- [x] **Add, update, turn off and remove from Settings.** It asks the same question as the command. [Guide](docs/add-ons.md#add-one)
+- [x] **Add, update, turn off and remove from Settings.** It shows what an add-on contains and asks first. [Guide](docs/add-ons.md#add-one)
 
-- [x] **Share an add-on that a chat made.** `pnpm addon copy` saves it as a folder that is ready for Git. [Guide](docs/add-ons.md#make-one)
+- [x] **Share an add-on that a chat made.** **Download** next to it in Settings makes one file, and **Add from a file** takes it. [Guide](docs/add-ons.md#make-one)
 
 - [ ] **Move the rest of Eclipse, routines, Telegram, Discourse and Logbook into add-ons.** They are about a fifth of the source.
 
@@ -24,9 +26,13 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 ## The first five minutes
 
-- [x] **Sign in with a link from the terminal.** It works once and for ten minutes. `pilot sign-in` prints a new one. [Guide](docs/server.md)
+- [x] **Sign in with a link.** It works once and for ten minutes. The installer opens it in the browser. [Guide](docs/server.md)
 
-- [x] **Keep running after the terminal closes.** `pilot service on` sets up the background service on Linux and macOS, and `pilot service off` removes it. [Guide](docs/server.md#keep-pilot-running)
+- [x] **Sign in another device from Settings.** It shows a link and a QR code. [Guide](docs/server.md)
+
+- [ ] **Open Pilot on a phone.** A new Pilot answers only on its own computer, so a phone can’t use the QR code. One button in Settings could turn on private access with Tailscale Serve, without a change to `config.toml`. [T3 Code’s Tailscale module](https://github.com/pingdotgg/t3code/blob/29a3e280/packages/tailscale/src/tailscale.ts)
+
+- [x] **Run in the background from the start.** The installer sets this up on Linux and macOS, and **Automatic start** in Settings turns it off. [Guide](docs/server.md#keep-pilot-running)
 
 - [x] **Update from Settings, and delete old versions.** Pilot restarts by itself if it runs in the background. [Guide](docs/server.md#the-folder-of-a-one-line-install)
 
@@ -36,7 +42,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 ## For people who use term-llm
 
-- [ ] **Bring a term-llm setup along.** One command copies its skills and adds its MCP servers, after showing both. The skills have the same format already.
+- [ ] **Bring a term-llm setup along.** A button in Settings copies its skills and adds its MCP servers, after showing both. The skills have the same format already.
 
 - [ ] **Connect to `term-llm serve mcp`.** Test it, then document it, so that Pilot can use tools such as image generation without code of its own.
 
@@ -68,9 +74,29 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Undo the last reply’s changes.** **Undo** in the **Last reply** view restores files from its snapshots. It leaves alone any file that changed after the reply, names it, and tells the model. [How it works](docs/server.md#project-tools-and-shells)
 
-- [ ] **Keep working on a goal.** The [Goal add-on](addons/goal/server.mjs) continues up to ten times within one reply. What is left: let the user set a goal and a budget. Start the next reply by itself until the goal is done and checked. Stop when the user presses Stop, when Pilot needs an answer or approval, when it keeps failing, and when the budget runs out. The saved plan and **Resume** are the base for this. Build it once real tasks run into the limit of 200 turns or 40 minutes. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
+## Hand over a job
 
-- [ ] **Work in Git worktrees.** Show the diff of a linked worktree in **Changes**, then create a worktree and branch from a new chat. Leave merging to Git. This helps when several chats work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
+The reason to choose Pilot: hand it a job, close the laptop and get back a result that Pilot has checked.
+
+- [ ] **Keep working until a check passes.** The owner says what should be done, picks a command that shows it, such as the tests, and sets a limit for time and cost. Pilot runs that command itself after each reply, so the model can’t claim success. It starts the next reply until the check passes. It stops when the owner presses **Stop**, when it needs an answer, when nothing changes any more, and at the limit. The [Goal add-on](addons/goal/server.mjs) does this within one reply, without a check. The saved plan and **Resume** are the base. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
+
+- [ ] **Give each job its own Git worktree.** The owner’s files stay as they are, and several jobs can work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
+
+- [ ] **Show the result on one card.** What the check said, what changed, what it cost, and **Keep** or **Discard**. It works on the phone too.
+
+- [ ] **Ask for permission once, at the start.** The job gets what it needs in its own worktree and nothing outside it.
+
+- [ ] **Continue when a usage limit resets.** A plan such as ChatGPT’s can run out in the middle of the night. Today the reply ends there. [T3 Code’s recovery](https://github.com/pingdotgg/t3code/blob/29a3e280/apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts)
+
+- [ ] **Take a job from another agent.** Pilot could offer this over MCP, so that someone in Claude Code or term-llm can start one.
+
+- [ ] **Give one job to several models.** Each works in its own worktree, and the owner keeps the best result.
+
+## ideas from T3 Code
+
+- [ ] **Attach any text file, and turn a very long paste into one.** Pilot takes images and PDFs today, and refuses text over 32,768 characters.
+
+- [ ] **Notice a pasted API key.** Offer to save it in Settings instead of sending it to the model.
 
 ## Waiting on upstream
 
