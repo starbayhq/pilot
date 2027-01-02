@@ -114,7 +114,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Open any file of the project in the browser.** It’s in **Files** in the sidebar.
 
-- [ ] **Use the skills that are in the project.** Pilot reads its `AGENTS.md` or `CLAUDE.md`, but not its skills.
+- [x] **Use the skills that are in the project.** Pilot lists them for the model next to its `AGENTS.md` or `CLAUDE.md`. Your own skill wins over one with the same name. [How it works](docs/using-pilot.md#skills-in-a-project)
 
 - [ ] **Pick another model for a delegated task.** One model can then check the work of another. Today a task uses the model of its chat.
 

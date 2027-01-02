@@ -308,7 +308,7 @@ To switch during a conversation, finish or stop the reply and any delegated task
 
 Location settings persist across restarts. Every location stays off until you enable it in Settings. Changing the default leaves existing chats and their workers on their selected projects. Disabling a location cancels outstanding actions and delegated tasks in that location. A task that a routine started in another workspace keeps running. A detached Docker service keeps running on the machine that started it. [Deployment guide](deployment.md#configure-a-developer-workspace) · [Project tools and shells](server.md#project-tools-and-shells)
 
-File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. On **This machine**, so do reads and searches outside the project. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
+File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. On **This machine**, so do reads and searches outside the project. The [skills of a project](#skills-in-a-project) are in hidden folders too, but Pilot reads them without asking. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
 To let Pilot use another folder on **This machine**, such as a library next to your project, give its full path in your message. Pilot asks before each read, search or edit there, or works without asking in YOLO mode. File tools can’t open Pilot’s own data folder. Shell commands can.
 
@@ -340,6 +340,16 @@ A skill is a text that tells Pilot how you want one kind of work done, such as y
 To copy a skill into Pilot, put its folder under `skills` in the data directory, for example `data/skills/weekly-review/SKILL.md`. Use letters and digits in the folder name, with single spaces, hyphens or underscores between words. Settings can save names of up to 64 characters. Deleting a skill removes its whole folder. Read the skill first, because Pilot follows it like your own words. If the file has a `description` at the top, Pilot uses that instead of the first line. Open **Settings → Skills** once, or restart Pilot, so that it finds the new folder. A skill can hold other text files, and Pilot can read them when the skill mentions them. Each file can have up to 128 KiB. Pilot leaves out hidden files and links that lead out of the folder, and does not run scripts from there. Skills work in all chats, also with web access off, and approvals still apply. Their text goes to the model that you chose for the chat.
 
 An [add-on](add-ons.md) can bring skills too. **Settings → Skills** marks them **From an add-on**. To change one, save your own skill under the same name.
+
+### Skills in a project
+
+Coding agents keep skills in the repository, and a chat in that project can use them too. Pilot looks in `.agents/skills` and `.claude/skills` in the top folder of the project, for folders such as `.claude/skills/release/SKILL.md`. Nothing needs turning on. The model gets the names and descriptions with each message, and reads a skill when your request fits or names it. The chat shows that as **Read .claude/skills/release/SKILL.md**. Ask “Which skills does this project have?” to see the list.
+
+If names collide, your own skill wins, then one from an add-on, then `.agents/skills`, then `.claude/skills`. Capitals, spaces, hyphens and underscores make no difference. A skill with `disable-model-invocation: true` at its top is only for when you name it. Pilot lists up to 40 skills of a project. Their folder names follow the same rules as your own. It leaves out files over 512 KiB and skills behind a link, so put the real folder in one of the two places.
+
+A project’s skills are instructions like its `AGENTS.md`, and someone else may have written them. They give no permission. Their scripts run only as commands that you approve, or in YOLO mode. Pilot reads visible files in these two folders without asking, so keep no credentials there.
+
+This works on **This machine** and an **SSH machine**. In **Docker**, Pilot looks only at the top of the project volume, `/workspace`, as it does for `AGENTS.md`. It doesn’t find the skills of a repository that you cloned into a folder there.
 
 ## Instructions and tools
 

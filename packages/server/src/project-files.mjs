@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { access, chmod, lstat, mkdir, mkdtemp, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 
 const limit = 512 * 1024;
@@ -59,7 +59,7 @@ async function request(input) {
     }
     input = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   }
-  const { path, content, edits, state, expected, rules } = input;
+  const { path, content, edits, state, expected, rules, skills } = input;
   outside = input.outside === true;
   if (outside) process.chdir(root = '/');
   blocked = await Promise.all((input.blocked ?? []).map(folder => stat(folder)));
@@ -67,7 +67,7 @@ async function request(input) {
   if (typeof path !== 'string' || !['string', 'undefined'].includes(typeof content)) throw new Error('Invalid project file request.');
   if (edits !== undefined && (content !== undefined || !Array.isArray(edits) || !edits.length ||
     edits.some(e => typeof e?.oldText !== 'string' || typeof e.newText !== 'string'))) throw new Error('Invalid project edits.');
-  return { path, content, edits, state, expected, rules };
+  return { path, content, edits, state, expected, rules, skills };
 }
 
 // Every range refers to the original file. Reject an ambiguous batch before staging a write.
@@ -164,20 +164,52 @@ async function currentState(path) {
   return { dev, ino, ctimeMs, size };
 }
 
+/** The rules of a project. Only a missing AGENTS.md allows the fallback. Both names use the same guarded read in this worker. */
+async function readRules(target) {
+  const first = await read(target).catch(missing);
+  const { bytes } = first ?? await read('CLAUDE.md');
+  return { data: bytes.toString('base64'), ...(!first && { fallback: true }) };
+}
+
+/** The start of each `<folder>/<name>/SKILL.md`. Like every project file, a skill behind a link is refused, and so left out. */
+async function findSkills({ folders, limit }) {
+  const top = await lstat('.'), found = [];
+  async function visit(path, use) {
+    try { return await use(await projectFile(path)); }
+    catch { /* A project can lack the folder, and have other things in it. */ }
+    finally {
+      process.chdir(root);
+      const { dev, ino } = await lstat('.');
+      if (dev !== top.dev || ino !== top.ino) throw new Error('Project directory changed during the operation.');
+    }
+  }
+  for (const folder of folders) {
+    const names = await visit(folder + '/SKILL.md', () => readdir('.')) ?? [];
+    for (const name of names.sort().slice(0, 200)) {
+      const path = `${folder}/${name}/SKILL.md`, file = await visit(path, read);
+      if (file && found.push({ path, start: file.bytes.subarray(0, 4096).toString('base64') }) === limit) return found;
+    }
+  }
+  return found;
+}
+
 async function perform(input) {
-  const { path, content, edits, state, expected, rules } = await request(input);
+  const { path, content, edits, state, expected, rules, skills } = await request(input);
   if (state) {
     console.log(JSON.stringify({ state: await currentState(path) }));
     return;
   }
   const target = await projectFile(path, content !== undefined);
+  if (rules) {
+    const file = await readRules(target).catch(failure);
+    console.log(JSON.stringify({ ...file, ...(skills && { skills: await findSkills(skills) }) }));
+    return;
+  }
   let bytes, original;
   if (content === undefined) {
-    // Only a missing root file allows the fallback. Both names use the same guarded read in this worker.
-    const first = rules ? await read(target).catch(missing) : await read(target);
-    const file = first ?? await read('CLAUDE.md');
+    const file = await read(target);
     if (!edits) {
-      console.log(JSON.stringify({ data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs, ...(!first && { fallback: true }) }));
+      console.log(JSON.stringify({ data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs }));
       return;
     }
     original = file.info;
@@ -207,14 +239,16 @@ async function perform(input) {
   console.log('{}');
 }
 
+function failure(error) {
+  // The folder of a staged write has a name that means nothing outside this file.
+  const readOnly = /^mkd/.test(error.syscall) && ['EACCES', 'EROFS'].includes(error.code);
+  return error.code === 'ENOENT' ? { error: 'Project file not found.', code: 'not_found' }
+    : { error: readOnly ? 'Pilot cannot write to this project folder. Check its permissions and that it is not mounted read-only.' : error.message };
+}
+
 export async function runProjectFile(input) {
   try { await perform(input); }
-  catch (error) {
-    // The folder of a staged write has a name that means nothing outside this file.
-    const readOnly = /^mkd/.test(error.syscall) && ['EACCES', 'EROFS'].includes(error.code);
-    console.log(JSON.stringify(error.code === 'ENOENT' ? { error: 'Project file not found.', code: 'not_found' }
-      : { error: readOnly ? 'Pilot cannot write to this project folder. Check its permissions and that it is not mounted read-only.' : error.message }));
-  }
+  catch (error) { console.log(JSON.stringify(failure(error))); }
 }
 
 // Older Node versions in Docker and on SSH may lack import.meta.main.

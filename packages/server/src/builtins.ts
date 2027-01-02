@@ -11,6 +11,7 @@ type Builtin = {
   name: string; optIn?: boolean; flag?: RuntimeFlag; file?: string; afterLocations?: boolean;
   open?(context: Context): Promise<{
     extension: HostExtension; fetch?: ExtensionFetch; close?: () => Promise<void>; routineServiceCheck?: RuntimeOptions['routineServiceCheck'];
+    skillNames?(): string[];
   }>;
 };
 

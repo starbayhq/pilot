@@ -6,16 +6,18 @@ import { defineExtension, defineTool, type ToolExecutionApi } from '@earendil-wo
 import { FileError, ok, startsWithBom, type BinaryReader, type ExecutionEnv } from '@earendil-works/pi-durable/env';
 import { createEditTool, createWriteTool, type EditToolInput } from '@earendil-works/pi-durable/tools';
 import { obj, opt, str } from '@earendil-works/pi-schema';
-import { requestedFile } from '@starbayhq/pilot-core';
+import { requestedFile, skillFolders, type ProjectRules } from '@starbayhq/pilot-core';
 import { artifactId, publishProjectFile } from '@starbayhq/pilot-core/web-artifacts';
 import { projectCodingName } from './extension-names.ts';
 import { imageReader } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
 import type { ProjectFileList } from '@starbayhq/pilot-core/contracts';
 import { projectSearch, type SearchRequest } from './coding-search.ts';
+import { maxProjectSkills, projectSkills } from './skills.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
-type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true } | { rules: true };
+type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true }
+  | { rules: true; skills?: { folders: readonly string[]; limit: number } };
 export const changesFile = (request?: object) => !!request && ('content' in request || 'edits' in request);
 type Workspace = {
   root?(ctx: Context): string;
@@ -81,13 +83,15 @@ function checkFilePath(path: string) {
 }
 
 export function projectCoding({ file, search = noSearch, root, home }: Workspace) {
-  async function request(path: string, ctx: Context, change?: Change) {
+  async function ask(path: string, ctx: Context, change?: Change) {
     checkHome(path, home);
     checkFilePath(path);
     const { stdout, stderr } = await file(path, ctx, change);
-    let result;
-    try { result = JSON.parse(stdout); }
+    try { return JSON.parse(stdout); }
     catch { throw new Error(`The project file worker returned no result: ${stderr.trim().slice(0, 1000) || 'no error output'}`); }
+  }
+  async function request(path: string, ctx: Context, change?: Change) {
+    const result = await ask(path, ctx, change);
     if (typeof result.error === 'string') throw result.code === 'not_found' ? new FileError('not_found', result.error) : new Error(result.error);
     return result;
   }
@@ -174,18 +178,18 @@ export function projectCoding({ file, search = noSearch, root, home }: Workspace
       return new Uint8Array((await read(path, ctx)).data);
     },
     async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; },
-    async projectRules(ctx: Context) {
-      const result = await request('AGENTS.md', ctx, { rules: true }).catch(error => {
-        if (!(error instanceof FileError && error.code === 'not_found')) throw error;
-      });
-      if (!result) return;
-      const data = Buffer.from(result.data, 'base64');
-      checkText(data);
+    /** One worker call for both. Without `taken`, the names of skills that win over those of the project, it looks for no skills. */
+    async projectRules(ctx: Context, taken?: readonly string[]): Promise<ProjectRules> {
+      const { error, code, data, fallback, skills } = await ask('AGENTS.md', ctx, { rules: true,
+        ...(taken && { skills: { folders: skillFolders, limit: maxProjectSkills + 1 } }) });
+      const listed = taken && skills && projectSkills(skills, taken);
+      const bytes = error === undefined && Buffer.from(data, 'base64');
+      if (!bytes || bytes.includes(0) || !isUtf8(bytes)) return { skills: listed, ...(code !== 'not_found' && { unreadable: true as const }) };
       // Streaming leaves an incomplete last character out of a cut page.
-      const page = data.subarray(0, 8192);
+      const page = bytes.subarray(0, 8192);
       const text = new TextDecoder().decode(page, { stream: true });
-      const path = result.fallback ? 'CLAUDE.md' : 'AGENTS.md';
-      return path + (page.length < data.length ? ' (truncated, read the full file before editing)' : '') + '\n' + JSON.stringify(text);
+      const path = fallback ? 'CLAUDE.md' : 'AGENTS.md';
+      return { skills: listed, rules: path + (page.length < bytes.length ? ' (truncated, read the full file before editing)' : '') + '\n' + JSON.stringify(text) };
     }
   };
 }

@@ -112,9 +112,17 @@ export const projectWriters = ['edit', 'write', 'bash', 'bash_background'];
 /** Every project tool that works on the file or folder in its `path`. */
 export const fileTools = [...projectReaders, 'edit', 'write'];
 
-/** Whether a project path has a hidden part, such as .env or .ssh/config. The file tools refuse links, so the name decides. */
+/** Where coding agents keep the skills of a project, the shared folder first. */
+export const skillFolders = ['.agents/skills', '.claude/skills'];
+
+/**
+ * Whether a project path has a hidden part, such as .env or .ssh/config. The file tools refuse links, so the name decides.
+ * The folders for skills are there for agents to read. What is hidden inside them still counts.
+ */
 export function hiddenPath(path: string, root = '/') {
-  return posix.relative(root, posix.resolve(root, path)).split('/').some(part => part.startsWith('.') && part !== '..');
+  const relative = posix.relative(root, posix.resolve(root, path));
+  const skills = skillFolders.find(folder => (relative + '/').startsWith(folder + '/'));
+  return relative.slice(skills?.length ?? 0).split('/').some(part => part.startsWith('.') && part !== '..');
 }
 
 /** Whether a path leads out of the project. The approval gate and the file tools both ask here, so they always agree. */

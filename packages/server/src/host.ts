@@ -72,11 +72,11 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const extensions = [...chatExtensions(modules), ...addons.extensions()];
       const context = { addons, dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
       async function openLocations() {
-        const project = await loadWorkspaceLocations({ ...config, dataDir: data });
+        const project = await loadWorkspaceLocations({ ...config, dataDir: data, skillNames });
         extensions.push(...project.extensions);
         return project.workspaceApproval;
       }
-      let workspaceApproval, routineServiceCheck;
+      let workspaceApproval, routineServiceCheck, skillNames: (() => string[]) | undefined;
       for (const { name, open, afterLocations } of builtins) {
         if (!open || !config.enabledExtensions.includes(name)) continue;
         if (afterLocations) workspaceApproval ??= await openLocations();
@@ -84,6 +84,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
         if (feature.close) resources.defer(feature.close);
         if (feature.fetch) extensionRoutes.set(name, feature.fetch);
         routineServiceCheck ??= feature.routineServiceCheck;
+        skillNames ??= feature.skillNames;
         extensions.push(feature.extension);
       }
       workspaceApproval ??= await openLocations();

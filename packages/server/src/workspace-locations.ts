@@ -16,7 +16,9 @@ import { projectFileTools } from './project-coding.ts';
 import type { ProjectShellConfig } from './project-shell.ts';
 import { backgroundJobsDefinition, bashBackgroundDefinition, bashDefinition, cloneDefinition, stopBackgroundJobDefinition } from './project-tool-definitions.ts';
 
-type Config = { dataDir: string; enabledExtensions: readonly string[]; developmentWorkspace?: DevelopmentConfig; projectShell?: ProjectShellConfig };
+type Config = { dataDir: string; enabledExtensions: readonly string[]; developmentWorkspace?: DevelopmentConfig; projectShell?: ProjectShellConfig;
+  /** Names of the owner's skills and those of add-ons. Without it, chats don't get the skills of a project either. */
+  skillNames?(): string[] };
 type LocalBackend = Awaited<ReturnType<typeof createLocalTools>>;
 type OpenLocation = { binding: WorkspaceBinding; local?: LocalBackend; tools: Map<string, ToolRegistration>; lifetime: AbortController };
 
@@ -122,7 +124,7 @@ export async function loadWorkspaceLocations(config: Config) {
       }
       return { binding: { ...binding, toolNames: [...tools.keys()],
         ...(tools.has('find') && { files: (query, ctx) => coding.files(query, withAbortSignal(lifetime.signal, ctx)) }),
-        ...(tools.has('read') && { openFile: (path, ctx) => coding.open(path, withAbortSignal(lifetime.signal, ctx)), projectRules: ctx => coding.projectRules(withAbortSignal(lifetime.signal, ctx)) }),
+        ...(tools.has('read') && { openFile: (path, ctx) => coding.open(path, withAbortSignal(lifetime.signal, ctx)), projectRules: ctx => coding.projectRules(withAbortSignal(lifetime.signal, ctx), config.skillNames?.()) }),
         changes: async (ctx, probe) => JSON.parse((await backend.changes(withAbortSignal(lifetime.signal, ctx), probe)).stdout),
         fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime, local };
     } catch (error) {

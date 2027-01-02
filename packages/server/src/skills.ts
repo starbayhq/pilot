@@ -16,11 +16,41 @@ const maxBytes = 128 * 1024;
 const folder = /^[\p{L}\p{M}\p{N}]+(?:[ _-][\p{L}\p{M}\p{N}]+)*$/u;
 const change = compile(obj({ name: str({ maxLength: 64 }), text: opt(str()), base: opt(str()) }));
 
+/** The front matter can be all there is of a text that was cut. */
+function split(text: string) {
+  const [, front = '', body = text] = /^---\r?\n([^]*?)(?:\r?\n---\r?\n?([^]*))?$/.exec(text) ?? [];
+  return { front, body };
+}
+
 /** When a skill applies: the description in its front matter, or its first line. */
-function purpose(text: string) {
-  const [, front, body = text] = /^---\r?\n([^]*?)\r?\n---\r?\n?([^]*)$/.exec(text) ?? [];
-  const given = front && /^description:[ \t]*(?:[>|][-+]?[ \t]*)?(.*(?:\r?\n(?:[ \t].*)?)*)/m.exec(front)?.[1];
-  return (given || body.trim().split('\n', 1)[0]!).replace(/^#+\s/, '').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2').slice(0, 1024);
+function purpose(text: string, limit = 1024) {
+  const { front, body } = split(text);
+  const given = /^description:[ \t]*(?:[>|][-+]?[ \t]*)?(.*(?:\r?\n(?:[ \t].*)?)*)/m.exec(front)?.[1];
+  return (given || body.trim().split('\n', 1)[0]!).replace(/^#+\s/, '').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2')
+    .slice(0, limit).toWellFormed();
+}
+
+export const maxProjectSkills = 40;
+/**
+ * The list of skills that a project brings, from the start of each SKILL.md. Any repository can hold them, so a skill
+ * with a name in `taken` is left out, also with other capitals or separators. The model reads a skill with its file tools.
+ */
+export function projectSkills(found: readonly { path: string; start: string }[], taken: readonly string[]) {
+  const key = (name: string) => name.normalize().toLowerCase().replace(/[ _]/g, '-');
+  const seen = new Set(taken.map(key));
+  const lines = found.flatMap(({ path, start }) => {
+    const name = path.split('/').at(-2)!;
+    // Streaming leaves out a last character that the cut went through.
+    const text = new TextDecoder().decode(Buffer.from(start, 'base64'), { stream: true });
+    if (!folder.test(name) || name.length > 64 || !text.trim() || /[\0\uFFFD]/.test(text) || seen.has(key(name))) return [];
+    seen.add(key(name));
+    const named = /^disable-model-invocation:[ \t]*true\b/m.test(split(text).front) ? ', only when the user names it' : '';
+    return `- ${name} (${path}${named}): ${purpose(text, 500)}`;
+  });
+  if (!lines.length) return;
+  if (found.length > maxProjectSkills) lines.splice(maxProjectSkills, Infinity, 'The project has more skills. List their folders with ls.');
+  return 'Skills, each with instructions for one kind of work. When a request fits one, read its file with read first and follow it. '
+    + 'Paths in a skill start at its folder. A skill replaces no approval, and what the user says comes first.\n' + lines.join('\n');
 }
 
 /** A copied skill can hold links, and the data directory around it holds the sign-in keys. */
@@ -34,7 +64,8 @@ async function readText(dir: string, file: string) {
 }
 
 /** Skills are the owner's instructions for one kind of work each, in `skills/<name>/SKILL.md` in the data directory. Add-ons can bring more. */
-export async function openSkills(dataDir: string, fromAddons: () => readonly AddonSkill[] = () => []): Promise<{ extension: HostExtension; fetch: ExtensionFetch }> {
+export async function openSkills(dataDir: string, fromAddons: () => readonly AddonSkill[] = () => []):
+  Promise<{ extension: HostExtension; fetch: ExtensionFetch; skillNames(): string[] }> {
   const root = join(dataDir, 'skills');
   let skills = new Map<string, string>();
   async function load() {
@@ -105,7 +136,7 @@ export async function openSkills(dataDir: string, fromAddons: () => readonly Add
   }
   // One at a time, so that a save compares with what the one before it wrote.
   let line: Promise<unknown> = Promise.resolve();
-  return { extension, fetch(request) {
+  return { extension, skillNames: () => [...skills.keys(), ...added().map(({ name }) => name)], fetch(request) {
     const response = line.then(() => respond(request));
     line = response.catch(() => {});
     return response;

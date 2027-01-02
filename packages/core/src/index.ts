@@ -20,7 +20,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { checkSearchFallback, createHostedSearchExtension } from './hosted-search.ts';
 import { hasFailedSearch, readSearchMetadata } from './search-metadata.ts';
-import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs, resumeInput, summarySource } from './turn-budget.ts';
+import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs, resumeInput, summarySource, type ProjectRules } from './turn-budget.ts';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
@@ -67,7 +67,8 @@ export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
-export { outsideProject, pageReview, requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
+export type { ProjectRules } from './turn-budget.ts';
+export { outsideProject, pageReview, requestedFile, skillFolders, type GuardedTool, type HostExtension } from './workspace-approval.ts';
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 export type { UndoneFiles } from './undone-reply.ts';
 
@@ -126,7 +127,7 @@ export interface WorkspaceBinding {
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
   fileState?(path: string, ctx: Context): Promise<JsonValue>;
-  projectRules?(ctx: Context): Promise<string | undefined>;
+  projectRules?(ctx: Context): Promise<ProjectRules>;
   /** Files whose path has the letters of `query` in this order. */
   files?(query: string, ctx: Context): Promise<ProjectFileList>;
   /** The content of a file, for the owner. */
@@ -1279,7 +1280,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const sending = createContextKey<Send>('pilot.send');
   type Budget = {
     inputs: Map<SubmissionId, Send['onAnswer']>; timer?: { at: number; cancel(): void };
-    rules?: { input: SubmissionId; text: Promise<string | undefined> };
+    rules?: { input: SubmissionId; found: Promise<ProjectRules> };
   };
   const budgets = new Map<ConversationId, Budget>();
   /** Work on project files that outlives its reply or request, with its chat. */
@@ -1299,11 +1300,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (!budget || !scope || !backend?.projectRules || !workspaceToolGranted('read')) return;
     if (budget.rules?.input !== input) {
       const read = withAbortSignal(AbortSignal.timeout(1500), withContextValue(developmentProject, scope, ctx));
-      const text = awaitWithContext(backend.projectRules(read), read).catch(() => 'Could not load root rules. Check them before editing.');
-      budget.rules = { input, text };
+      const found = awaitWithContext(backend.projectRules(read), read).catch(() => ({ unreadable: true as const }));
+      budget.rules = { input, found };
     }
-    const text = await budget.rules.text;
-    if (text && backend === boundWorkspace(pin)) return text;
+    const found = await budget.rules.found;
+    if (backend === boundWorkspace(pin)) return found;
   }
   // Admission also counts Pi-only conversations and queued writes, which have no Pilot deadline.
   const pending = new Map<SubmissionId, ConversationId>();
@@ -2239,7 +2240,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         model: submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel), at: await tx.latestEntryId(conv.id)
       }), context);
       const read = withAbortSignal(signal, ctx);
-      const [changes, rules, chat] = await Promise.all([git.describe(files, read), backend.projectRules?.(read).catch(() => undefined),
+      const [changes, { rules } = {}, chat] = await Promise.all([git.describe(files, read), backend.projectRules?.(read).catch(() => undefined),
         at ? conv.context(context, { at }).then(({ messages }) => historyText(summarySource(messages), 8000)) : '']);
       const reply = await providers.complete(model, 'Write the message for a Git commit. Say what the changes do, and why if that is not obvious. ' +
         'Follow the rules of the project for commit messages. Without such rules, write like the recent subjects, or a subject of up to 72 characters that starts with a verb. ' +
