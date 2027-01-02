@@ -33,8 +33,12 @@
     } finally { busy = false; }
   }
   async function endOthers() {
-    try { await api('session/others', 'DELETE'); others = 0; feedback = { role: 'status', text: 'Only this browser is signed in now.' }; }
-    catch (cause) { failed(cause, 'Could not sign them out.'); }
+    try {
+      await api('session/others', 'DELETE');
+      // That ended the link on this page too.
+      await show();
+      feedback ??= { role: 'status', text: 'Only this browser is signed in now.' };
+    } catch (cause) { failed(cause, 'Could not sign them out.'); }
   }
   async function copy() {
     try { await navigator.clipboard.writeText(link); feedback = { role: 'status', text: 'Link copied.' }; }

@@ -47,7 +47,10 @@ it('signs out every other browser', async () => {
   const laptop = await signIn(), phone = await signIn(), tablet = await signIn();
   expect((await request('/session/others', '', 'DELETE')).status).toBe(401);
   expect(await (await request('/session/link', laptop, 'POST')).json()).toMatchObject({ others: 2 });
+  const { url } = await (await request('/session/link', phone, 'POST')).json() as { url: string };
   expect((await request('/session/others', laptop, 'DELETE')).status).toBe(200);
+  // A link that the phone made before doesn't let it in again.
+  expect((await request('/session', '', 'POST', { code: url.split('#sign-in=')[1] })).status).toBe(401);
   expect(await Promise.all([laptop, phone, tablet].map(status))).toEqual([200, 401, 401]);
   expect(await (await request('/session/link', laptop, 'POST')).json()).toMatchObject({ others: 0 });
   expect(await (await start(dataDir)).status(phone)).toBe(401);

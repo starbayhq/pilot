@@ -64,6 +64,7 @@ test('signs in another browser with a link from Settings, and shows a code for a
   await expect(account.getByRole('button', { name: 'Turn on phone access' })).toHaveCount(0);
 
   // A lost device is signed out from here. The test server has a session too.
+  await page.unroute('**/api/v1/session/link');
   const others = /^Sign out (?:the other browser|\d+ other browsers)$/;
   await account.getByRole('button', { name: others }).click();
   await expect(account.getByRole('status').filter({ hasText: 'Only this browser is signed in now.' })).toBeVisible();

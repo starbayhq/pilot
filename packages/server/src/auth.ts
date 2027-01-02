@@ -65,7 +65,8 @@ export function sessions({ accessToken, secret = accessToken!, seconds, store, k
   const same = (a: Buffer, value: string) => timingSafeEqual(a, tokenDigest(value));
   const digest = (id: string) => createHmac('sha256', secret).update('session ' + id).digest('base64url');
   // Codes from before this start could have been used already. Nothing remembers that.
-  const started = Date.now(), used = new Map<string, number>();
+  let codesFrom = Date.now();
+  const used = new Map<string, number>();
   let saving = Promise.resolve();
 
   function save() {
@@ -122,7 +123,7 @@ export function sessions({ accessToken, secret = accessToken!, seconds, store, k
       const [made = ''] = code.split('.', 1), at = parseInt(made, 36), now = Date.now();
       if (accessToken === undefined || !same(tokenDigest(sign(accessToken, made)), code)) return;
       for (const [code, end] of used) if (end <= now) used.delete(code);
-      if (!(at >= started && now < at + linkMs) || used.has(code)) return;
+      if (!(at >= codesFrom && now < at + linkMs) || used.has(code)) return;
       used.set(code, at + linkMs);
       return issue();
     },
@@ -139,7 +140,12 @@ export function sessions({ accessToken, secret = accessToken!, seconds, store, k
       return true;
     },
     others: (id: string) => valid.size - Number(valid.has(digest(id))),
-    endOthers(id: string) { const own = digest(id); drop([...valid.keys()].filter(id => id !== own)); },
+    /** A link that one of them made before would let it in again. */
+    endOthers(id: string) {
+      const own = digest(id);
+      codesFrom = Date.now() + 1;
+      drop([...valid.keys()].filter(id => id !== own));
+    },
     /** Settles once the file holds the last change. */
     saved: () => saving,
     issue, signal, end
