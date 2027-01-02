@@ -10,13 +10,29 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [ ] **Publish a ready-built release with a one-line install.** Today a new user clones the repository, installs pnpm and builds. In a test, a ready-built copy took 20 MB without Node.js.
 
-- [ ] **Add from Settings, and “make me an add-on that…” in a chat.** Ask the owner the same question before anything runs.
+- [ ] **“Make me an add-on that…” in a chat.** Pilot writes the add-on, shows its code and asks before anything runs. When it fails to load, the model gets the error and corrects it.
+
+- [ ] **Add, update, turn off and remove from Settings.** Ask the owner the same question as the command does.
+
+- [ ] **Share an add-on that a chat made.** Save it as a folder that is ready for Git.
 
 - [ ] **Move the rest of Eclipse, routines, Telegram, Discourse and Logbook into add-ons.** They are about a fifth of the source.
 
 - [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
 
 - [ ] **Fail the build when Pilot grows past a size limit.**
+
+## The first five minutes
+
+- [ ] **Sign in with a link from the terminal.** Today a new user has to find a token file in a file picker. A link that works once and only for a few minutes is enough on the same machine.
+
+- [ ] **Keep running after the terminal closes.** One command sets up the background service on Linux and macOS, and one removes it.
+
+- [ ] **Update from Settings, and delete old versions.** A new version is noticed today only by running the install line again. Each old one takes about 18 MB.
+
+## Reliable tests
+
+- [ ] **No flaky tests.** Repeat every suite under load. Fix a test that fails now and then, or delete it and say what is no longer covered.
 
 ## For people who use term-llm
 
