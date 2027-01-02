@@ -1,7 +1,7 @@
-import type { bundledModules } from './bundled-ui-extensions';
 import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel, UiSelectionAction } from './ui-extensions';
 
-const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance', 'settings'] as const;
+/** The places in the page where an add-on can show something. */
+export const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance', 'settings'] as const;
 export type UiSlotEntry = { id: string; component: UiComponent };
 
 export class UiRegistry {
@@ -34,44 +34,21 @@ export class UiRegistry {
   }
 }
 
-type Loader = () => Promise<UiExtension>;
+export type Loader = () => Promise<UiExtension>;
+/** These add-ons come with Pilot and use its components, so their page parts are built with it. */
+export const builtIn: Readonly<Record<string, Loader>> = {
+  eclipse: async () => (await import('../addons/eclipse/index')).default,
+  notes: async () => (await import('../addons/notes/index')).default
+};
 
-export function installedModules(): Record<string, Loader> {
-  const approved = import.meta.glob<UiExtension>('../.pilot-ui-active/*.js', { import: 'default' });
-  const modules: Record<string, Loader> = {
-    'prompt-starters': async () => (await import('../extensions/prompt-starters/index')).default,
-    eclipse: async () => (await import('../extensions/eclipse/index')).default
-  } satisfies Record<typeof bundledModules[number], Loader>;
-  // A pre-existing approved pin takes precedence until the operator removes it.
-  for (const [path, load] of Object.entries(approved)) {
-    modules[path.slice('../.pilot-ui-active/'.length, -'.js'.length)] = load;
-  }
-  return modules;
-}
-
-const bundled = new Map([
-  ['discourse', { name: 'Discourse', description: 'Connect forums under MCP. Existing connections work even when this is off.' }],
-  ['prompt-starters', { name: 'Prompt starters', description: 'Insert a prompt in a new chat with the Starters menu or /starter.' }],
-  ['eclipse', { name: 'Eclipse', description: 'Customize fonts and accents, and see workspace details in new chats.' }]
-]);
-
-export function extensionDetails(id: string) {
-  const metadata = document.querySelector<HTMLMetaElement>(`meta[name="pilot-extension"][content="${CSS.escape(id)}"]`);
-  return {
-    name: metadata?.dataset.label || bundled.get(id)?.name || id,
-    description: metadata?.dataset.description || bundled.get(id)?.description || 'No description provided.'
-  };
-}
-
-/** Vite bundles each extension separately so a failed import leaves the workspace usable. */
+/** One that fails leaves the workspace and the others usable. */
 export async function loadUiExtensions(
   reservedCommands: readonly string[],
-  modules = installedModules(),
-  disabled: ReadonlySet<string> = new Set()
+  modules: Readonly<Record<string, Loader>>
 ): Promise<UiRegistry> {
   const registry = new UiRegistry();
   const commands = new Set(reservedCommands);
-  const ids = Object.keys(modules).filter(id => !disabled.has(id)).sort();
+  const ids = Object.keys(modules).sort();
   const imports = await Promise.allSettled(ids.map(async id => modules[id]()));
   for (const [index, result] of imports.entries()) {
     const id = ids[index];

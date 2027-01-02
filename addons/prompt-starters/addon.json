@@ -1,0 +1,1 @@
+{ "id": "prompt-starters", "name": "Prompt starters", "description": "Starts a new chat from a list of prompts, with the Starters menu or /starter.", "on": true }

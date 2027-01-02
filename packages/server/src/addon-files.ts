@@ -21,7 +21,7 @@ const manifest = compile(obj({
   id: str({ pattern: idPattern, maxLength: 24 }),
   name: str({ minLength: 1, maxLength: 60 }),
   description: str({ minLength: 1, maxLength: 300 }),
-  on: opt(bool())
+  on: opt(bool()), builtIn: opt(bool())
 }, { open: true }));
 const saved = compile(map(obj({
   version: str({ pattern: versionPattern }), source: str(), commit: opt(str()), off: opt(bool())
@@ -43,7 +43,9 @@ export type SavedAddon = { version: string; source: string; commit?: string; off
 export type AddonParts = { server: boolean; web: boolean; skills: string[]; themes: string[] };
 export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; themes: AddonTheme[]; files: Map<string, Buffer>;
   /** Only for one of Pilot’s own: it is on until the owner turns it off. */
-  on?: boolean };
+  on?: boolean;
+  /** Only for one of Pilot’s own: its page part is built into the web client. */
+  builtIn?: boolean };
 export type FoundAddon = AddonFiles & { source: string; commit?: string };
 
 export const addonRoot = (dataDir: string) => join(dataDir, 'addons');
@@ -112,10 +114,10 @@ export function checkAddon(unsorted: ReadonlyMap<string, Buffer>): AddonFiles {
     skills: [...files.keys()].flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1] ?? []),
     themes: themes.map(theme => theme.name)
   };
-  if (!parts.server && !parts.web && !parts.skills.length && !themes.length) throw new Error('An add-on needs a server.mjs, a web.js, a skills/<name>/SKILL.md or a themes/<name>.json.');
+  if (!parts.server && !parts.web && !parts.skills.length && !themes.length && !info.builtIn) throw new Error('An add-on needs a server.mjs, a web.js, a skills/<name>/SKILL.md or a themes/<name>.json.');
   const hash = createHash('sha256');
   for (const [path, data] of files) hash.update(JSON.stringify([path, data.length]) + '\n').update(data);
-  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, themes, files, on: info.on };
+  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, themes, files, on: info.on, builtIn: info.builtIn };
 }
 
 export const readAddonFolder = async (root: string) => checkAddon(await readFiles(root));

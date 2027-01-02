@@ -1,5 +1,5 @@
 import { derived, writable } from 'svelte/store';
-import { appearance, currentPalette, type AppearanceState } from '../../../lib/appearance';
+import { appearance } from '../../../lib/appearance';
 
 export const fonts = {
   'instrument-sans': 'Instrument Sans',
@@ -54,9 +54,6 @@ export function setPreferences(changes: Partial<Preferences>) {
   });
 }
 
-const usesEclipsePalette = (look: AppearanceState) => !!currentPalette(look)?.accents;
-export const eclipsePalette = derived(appearance, usesEclipsePalette);
-
 /** The component stays mounted while its native popover is closed. */
 export function mountPreferences() {
   const root = document.documentElement;
@@ -66,13 +63,12 @@ export function mountPreferences() {
   const restore = (event: StorageEvent) => {
     if (event.key === key || event.key === null) preferences.set(read());
   };
-  const unsubscribe = derived([preferences, appearance], state => state).subscribe(([value, look]) => {
+  const unsubscribe = derived([preferences, appearance], state => state).subscribe(([value]) => {
     root.dataset.eclipseUiFont = value.uiFont;
     root.dataset.eclipseChatFont = value.chatFont;
     if (value.size === 'default') delete root.dataset.eclipseSize;
     else root.dataset.eclipseSize = value.size;
-    if (usesEclipsePalette(look)) root.dataset.eclipseAccent = value.accent;
-    else delete root.dataset.eclipseAccent;
+    root.dataset.eclipseAccent = value.accent;
     // The host applies a palette before its store emits, so these computed colors are current.
     const property = value.toolbar === 'accent' ? '--pilot-accent' : '--palette-bg';
     meta.content = getComputedStyle(root).getPropertyValue(property).trim();

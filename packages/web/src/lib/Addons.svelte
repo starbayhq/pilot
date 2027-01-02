@@ -3,8 +3,6 @@
   import { isCitationUrl } from '@starbayhq/pilot-core/contracts';
   import type { Addon } from './addon-page';
   import { api, apiPath, getUnauthorizedHandler, request } from './api';
-  import { bundledUiExtensions } from './bundled-ui-extensions';
-  import { extensionDetails } from './load-ui-extensions';
   import ExtensionSlot from './ExtensionSlot.svelte';
   import { confirmPasskey, passkeyError } from './passkey';
   import type { UiContext } from './ui-extensions';
@@ -14,15 +12,14 @@
   type Found = Pick<Addon, 'id' | 'name' | 'description' | 'source'> & {
     version: string; commit?: string; files: number; parts: { server: boolean; web: boolean; skills: string[]; themes: string[] }; replaces?: string; same?: true;
   };
-  let { extensions, context, passkeyMode, busy: replying, unsavedDrafts, reattachFiles, reload }: {
-    extensions: ReturnType<typeof createExtensions>; context: UiContext; passkeyMode: boolean; busy: boolean; unsavedDrafts: boolean; reattachFiles: boolean; reload: () => void;
+  let { extensions, context, passkeyMode }: {
+    extensions: ReturnType<typeof createExtensions>; context: UiContext; passkeyMode: boolean;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   const canChange = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
   let addons = $state.raw<Addon[]>();
   const isOwn = (addon: Addon) => addon.source === 'Pilot';
   const added = $derived(addons?.filter(addon => !isOwn(addon)));
-  const pinned = $derived(extensions.installed.some(id => !(bundledUiExtensions as readonly string[]).includes(id)));
   let found = $state.raw<Found>();
   let address = $state('');
   let busy = $state(true);
@@ -79,14 +76,6 @@
   async function turnOwn(addon: Addon, input: HTMLInputElement) {
     await turn(addon, '#own-' + addon.id);
     input.checked = addons!.find(({ id }) => id === addon.id)!.on;
-  }
-  function turnInBrowser(id: string, input: HTMLInputElement) {
-    feedback = undefined;
-    try { extensions.toggle(id, input.checked); }
-    catch {
-      input.checked = !extensions.savedDisabled.has(id);
-      feedback = { role: 'alert', text: 'Could not save this in this browser.' };
-    }
   }
   const remove = ({ id, name }: Addon) => {
     if (window.confirm(`Remove ${name}? What it saved stays on the computer that runs Pilot.`)) {
@@ -176,33 +165,20 @@
   {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
 </section>
 
-{#snippet option(id: string, name: string, description: string, on: boolean, turn: (input: HTMLInputElement) => void, error?: string, locked = false)}
-  <label class="option">
-    <input {id} type="checkbox" checked={on} disabled={busy || locked} aria-labelledby={id + '-name'} aria-describedby={id + '-description'} onchange={event => turn(event.currentTarget)}>
-    <span>
-      <strong id={id + '-name'}>{name}</strong>
-      <span id={id + '-description'}>{description}</span>
-      {#if error}<span class="error">It could not load. {error}</span>{/if}
-    </span>
-  </label>
-{/snippet}
 <section aria-labelledby="included-title">
   <h3 id="included-title">Included with Pilot</h3>
   {#each addons?.filter(isOwn) as addon (addon.id)}
-    {@render option('own-' + addon.id, addon.name, addon.description, addon.on, input => turnOwn(addon, input), addon.error, !canChange)}
+    {const { id, name, description, on, error } = $derived(addon)}
+    <label class="option">
+      <input id={'own-' + id} type="checkbox" checked={on} disabled={busy || !canChange} aria-labelledby={`own-${id}-name`} aria-describedby={`own-${id}-description`} onchange={event => turnOwn(addon, event.currentTarget)}>
+      <span>
+        <strong id={`own-${id}-name`}>{name}</strong>
+        <span id={`own-${id}-description`}>{description}</span>
+        {#if error}<span class="error">It could not load. {error}</span>{/if}
+      </span>
+    </label>
     {@render settings(addon)}
   {/each}
-  <p>The next ones are for this browser only. Some need a reload.</p>
-  {#if pinned}<p><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings.</p>{/if}
-  {#each extensions.installed as id (id)}
-    {const { name, description } = $derived(extensionDetails(id))}
-    {@render option('extension-' + id, name, description, !extensions.savedDisabled.has(id), input => turnInBrowser(id, input))}
-  {/each}
-  {#if extensions.needsReload}
-    {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
-    {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
-    <button type="button" class="reload" disabled={replying} onclick={reload}>Reload to apply</button>
-  {/if}
   {#if extensions.registry.errors.length}
     <details><summary>Errors in this page ({extensions.registry.errors.length})</summary>
       <ul>{#each extensions.registry.errors as message}<li>{message}</li>{/each}</ul>
@@ -252,7 +228,6 @@
   .option input { flex:none; width:1rem; height:1rem; margin:0; padding:0; accent-color:var(--pilot-accent); }
   .option span span { display:block; margin-top:.15rem; color:var(--muted); font-size:.78rem; line-height:1.45; text-wrap:pretty; }
   .option .error { color:var(--danger); }
-  .reload { margin-top:.6rem; }
   .remove { color:var(--danger); }
   @media (pointer:coarse) { input { font-size:1rem; } }
 </style>

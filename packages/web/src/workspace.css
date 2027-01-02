@@ -373,7 +373,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .send-controls:has(.stop):has(.schedule) .meter .trigger { width:var(--composer-control); justify-content:center; padding:0; }
   .send-controls:has(.stop):has(.schedule) .context-label { display:none; }
 }
-.extension-actions:empty { display:none; }
+/* An add-on that shows nothing here leaves an empty element. */
+.extension-actions:not(:has(> :not(:empty))) { display:none; }
 .send-controls { margin-inline-start:auto; flex:none; }
 .send { height:var(--composer-control); width:var(--composer-control); flex:none; padding:0; display:inline-flex; align-items:center; justify-content:center; gap:5px; }
 .send.schedule { border:0; background:transparent; color:var(--muted); }
@@ -390,7 +391,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     white-space:inherit; text-overflow:inherit; overflow:var(--placeholder-overflow,revert);
   }
   /* Keep the real input in the reading bar so one tap can open the keyboard. */
-  .message-form.collapsed .composer-body:not(:has(.extension-actions:not(:empty))) {
+  .message-form.collapsed .composer-body:not(:has(.extension-actions > :not(:empty))) {
     flex-direction:row; align-items:center; padding:.375rem; gap:4px;
     .controls { display:contents; }
     .attach-files { order:-1; margin:0; }

@@ -3,7 +3,7 @@ import Appearance from './Appearance.svelte';
 import Home from './Home.svelte';
 
 export default {
-  id: 'eclipse',
+  id: 'addon.eclipse',
   appearance: Appearance,
   newConversation: Home
 } satisfies UiExtension;

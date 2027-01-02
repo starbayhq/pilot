@@ -164,7 +164,7 @@ export function discourseHint(text: string) {
   const forum = /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?(?:\/(\S*))?$/i.exec(text);
   const link = /^(?:[^/?#\\]+\/)*(?:p\/[1-9]\d*|t\/(?:[^/?#\\]+\/)?[1-9]\d*(?:\/[1-9]\d*)?)\/?(?:[?#].*)?$/;
   if (/^discourse$/i.test(text) || forum && (!forum[1] || link.test(forum[1]))) {
-    return 'To connect a forum, choose Discourse under MCP. If it’s missing, turn it on in Settings → Add-ons.';
+    return 'To connect a forum, choose Discourse under MCP.';
   }
 }
 

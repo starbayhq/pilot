@@ -89,7 +89,7 @@ On supported POSIX hosts other than macOS, `pnpm start` and the local developmen
 
 macOS skips the automatic cache because directory modes alone cannot establish write access when extended ACLs are present. On any host, set `NODE_COMPILE_CACHE` to an operator-provisioned directory to let Node use it directly. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable caching. You can delete Node’s cache while Pilot is stopped. With the supplied systemd unit, keep `/var/cache/pilot/mcp-home/`. It holds MCP programs’ own files and can contain keys.
 
-`pnpm build` produces the server and browser bundles. Stop the host before a full rebuild because it can still request files from the previous build. For a UI-only update, rebuild [just the web client](customization.md) and reload. Keep the checkout and installed dependencies available. The server loads worker files from source. If you enable a custom host module listed in `[extensions.modules]`, Pilot runs the source server so the modules share its Pi registries.
+`pnpm build` produces the server and browser bundles. Stop the host before a full rebuild because it can still request files from the previous build. For a change to the page alone, run `pnpm --filter @starbayhq/pilot-web build` with your `--base`, if you have one, and reload. Keep the checkout and installed dependencies available. The server loads worker files from source. If you enable a custom host module listed in `[extensions.modules]`, Pilot runs the source server so the modules share its Pi registries.
 
 The systemd unit sets `NODE_ENV=production` and supplies its own cache directory. With that environment, `node packages/server/src/main.ts` runs the same bundle as `pnpm start`. For development, `node packages/server/src/start.mjs` always runs the source server. [Linux deployment](deployment.md)
 
@@ -470,9 +470,7 @@ For Playwright MCP and Chrome DevTools MCP, **Ready** means Pilot got the tool l
 
 ### Connect a Discourse forum
 
-In **Settings → Add-ons**, turn on **Discourse**. It is off by default, and its switch is for this browser. It shows or hides the button immediately. You can still finish signing in, use a connected forum and change its access on any device.
-
-Open **MCP → Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
+Open **Settings → MCP** and choose **Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
 
 Choose **Connect**. If you see **Open** instead of **Continue to**, read the [program warning](#the-discourse-program) first. Otherwise, check the address on **Continue to** and follow the link. Review the permissions before choosing **Authorize**. Back in Settings, look for **Ready** beside `discourse`. If sign-in stops, expand the entry and choose **Sign in**. Starting over with **Connect** reuses an unfinished connection with your latest choices.
 
@@ -596,6 +594,8 @@ The [example UTC clock](../examples/tools/clock.mjs) has a default export with a
 
 2. Restart Pilot. In a new or existing chat, select a tool-capable model and ask for the current UTC time. Local echo cannot call tools.
 
+**Only register code that you trust.** A module runs inside Pilot from its start, with the same access to files, keys and the network.
+
 Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. To decide per call, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show a routine with the request, or `undefined` to run without asking. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
 
 By default, Pilot runs a round containing your tool in call order. Set `executionMode: 'parallel'` only for independent reads that can safely overlap and never call other tools. A nested call could otherwise wait for a slot held by its caller. If every tool in the round opts in, Pilot runs up to three at once in each chat or delegated task. The model gets the results in call order.
@@ -618,7 +618,7 @@ Use `api.output` for live progress and return `output` for the final result. Pas
 }
 ```
 
-In TypeScript, check each tool literal with `satisfies GuardedTool`. In the [sibling layout](customization.md#package-an-extension-as-a-git-repository), a file in `pilot-checklist/host/` can use `import type { GuardedTool } from '../../pilot/packages/core/src/index.ts'`. Type-check host files in your own project.
+In TypeScript, check each tool literal with `satisfies GuardedTool`. A file in a folder beside your copy of Pilot can use `import type { GuardedTool } from '../pilot/packages/core/src/index.ts'`. Type-check host files in your own project.
 
 If two of your modules supply the same tool name, the later one in the list wins. To replace a built-in tool, disable its module.
 

@@ -3,25 +3,13 @@ import type { ShownTheme } from './themes';
 
 type Scheme = 'light' | 'dark';
 
-interface Palette {
-  id: string;
-  name: string;
-  /** It defines every color that Eclipse offers as an accent. */
-  accents: boolean;
-}
+interface Palette { id: string; name: string }
 
-/** Those of the page and its extensions, then those of add-ons. */
-function palettesFor(scheme: Scheme, added: readonly ShownTheme[]): Palette[] {
-  const tags = [...document.querySelectorAll<HTMLMetaElement>(`meta[name="pilot-theme"][data-scheme="${scheme}"]`)];
-  const options: Palette[] = tags.map(tag => ({
-    id: tag.content, name: tag.dataset.label ?? tag.content, accents: tag.dataset.extension === 'eclipse'
-  }));
-  options.push(...added.filter(theme => theme.scheme === scheme).map(({ id, name }) => ({ id, name, accents: true })));
-  options.sort((a, b) => a.name.localeCompare(b.name));
-  // Keep the base colors selectable when extensions add only optional palettes.
-  if (!tags.some(tag => tag.dataset.preferred)) options.unshift({ id: '', name: 'Default', accents: false });
-  return options;
-}
+/** Pilot's own, then those of add-ons. */
+const palettesFor = (scheme: Scheme, added: readonly ShownTheme[]): Palette[] => [
+  { id: '', name: scheme === 'dark' ? 'Starship Dawn' : 'Starship Day' },
+  ...added.filter(theme => theme.scheme === scheme).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+];
 
 interface Appearance {
   mode: 'system' | 'light' | 'dark';

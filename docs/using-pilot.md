@@ -153,11 +153,11 @@ If a message or a text file in it seems to contain an API key, a token or a priv
 
 ## Appearance and notes
 
-[Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to pick another theme, select **Light** for Starship Day, or use **System** to follow your device. Nine of the themes come from the add-on [Palettes](add-ons.md#turn-off-notes-or-palettes). With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
+Pilot opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to pick another theme, select **Light** for Starship Day, or use **System** to follow your device. Nine of the themes come from the add-on [Palettes](add-ons.md#turn-off-what-you-dont-use). The selected corner style applies across the workspace.
 
 To give your assistant a name, select **Pilot** beside **name** on Eclipse’s new chat screen. You can also choose **Rename your assistant** in **Settings → Account** or the quick switcher. Save a name of up to 40 characters, or clear it to go back to Pilot. The name appears above replies on every device. From your next message, even in an existing chat, the assistant knows what you call it. The same name works in Telegram, routines and side questions. The app, its settings and its alerts still say Pilot.
 
-Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains Mono for code. Expand **Eclipse preferences** to choose **UI font** and **Chat font** independently or change the text size. Pilot saves these preferences in this browser. [Make your own theme](add-ons.md#themes)
+Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains Mono for code. [Eclipse](../packages/web/src/addons/eclipse/README.md) lets you change that. Expand **Eclipse preferences** to choose **UI font** and **Chat font** independently or change the accent and the text size. Pilot saves these preferences in this browser. [Make your own theme](add-ons.md#themes)
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
@@ -181,7 +181,7 @@ To keep a handoff note in the current chat, type `/handoff` and edit the request
 
 ### Turn these off
 
-Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. [Discourse](#mcp-servers) is off by default. Its switch takes effect immediately. In the same place you turn **Notes** and **Palettes** off for everyone, [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal) or [Logbook](server.md#connect-logbook).
+In **Settings → Add-ons** you turn off what [comes with Pilot](add-ons.md#turn-off-what-you-dont-use), such as **Eclipse**, **Notes** and **Prompt starters**. A change applies to all your browsers. A page that is open elsewhere shows it after a reload. There you also [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal) or [Logbook](server.md#connect-logbook).
 
 ## Routines
 
@@ -242,11 +242,11 @@ Some things stay as they are. The provider of your model still receives the chat
 Open **Settings → MCP**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Estimated total cost** in **Info** excludes the service’s own fees.
 
 - For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Add-ons**. Enter your Logbook address there and a key from Logbook’s **Settings → Agents**.
-- To connect a forum, turn on **Discourse** in **Settings → Add-ons**. Go to **MCP → Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
+- To connect a forum, choose **Discourse**, paste a link to a topic or post and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
 - **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For some services, such as Linear or Notion, the name is enough. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
 - If you use term-llm on the computer where Pilot runs, choose **Add a server**, then **Use the servers from term-llm**. In passkey mode, confirm with your passkey, because the file can hold keys. Pilot shows every server before it adds one. Enter the values that only term-llm can look up, such as `op://…`.
 
-Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off **Discourse** or **Logbook** in **Settings → Add-ons** leaves the servers connected. For a forum, **Change access** removes the connection first, even if you cancel the new sign-in.
+Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. Turning off **Logbook** in **Settings → Add-ons** leaves the server connected. For a forum, **Change access** removes the connection first, even if you cancel the new sign-in.
 
 ## Project access
 

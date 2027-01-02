@@ -2,7 +2,7 @@
   import Icon from '../../lib/Icon.svelte';
   import { appearance, currentPalette } from '../../lib/appearance';
   import type { UiContext } from '../../lib/ui-extensions';
-  import { eclipsePalette, fonts, preferences, sizes } from './appearance/preferences';
+  import { fonts, preferences, sizes } from './appearance/preferences';
 
   let { context }: { context: UiContext } = $props();
   // Braille blanks keep the two layers aligned in the fallback font.
@@ -39,7 +39,7 @@
           ⣠⣤⣤⣤⣤⠴⠂
            ⠉⠛⠋⠁`.replaceAll(' ', '\u2800');
   let theme = $derived(currentPalette($appearance)?.name);
-  let accent = $derived($eclipsePalette ? $preferences.accent : 'theme');
+  let accent = $derived($preferences.accent);
   let accentHex = $state('');
   $effect(() => {
     // Both stores apply their CSS variables before Svelte flushes this effect.
@@ -61,12 +61,7 @@
     void context.refreshHostExtensions?.();
   }
 
-  const interfaceFeatures = new Map([
-    ['prompt-starters', 'Prompt starters'],
-    ['eclipse', 'Eclipse themes and welcome screen'],
-    ['addon.notes', 'Notes']
-  ]);
-  const serverFeatures = new Map([
+  const features = new Map([
     ['pilot.delegate', 'Run delegated tasks in parallel'],
     ['pilot.routines', 'Schedule and manage routines'],
     ['pilot.questions', 'Ask you questions'],
@@ -83,19 +78,19 @@
     ['pilot.workspace', 'Browse workspace files']
   ]);
 
-  function featureLabel(id: string, labels: ReadonlyMap<string, string>) {
-    if (labels === serverFeatures && id.startsWith('mcp.')) return 'Use ' + id.slice(4) + ' MCP tools';
-    const words = id.replace(/[._/-]+/g, ' ').trim() || id;
-    return labels.get(id) ?? words.charAt(0).toUpperCase() + words.slice(1);
+  function featureLabel(id: string) {
+    if (id.startsWith('mcp.')) return 'Use ' + id.slice(4) + ' MCP tools';
+    const words = id.replace(/^addon\./, '').replace(/[._/-]+/g, ' ').trim() || id;
+    return features.get(id) ?? words.charAt(0).toUpperCase() + words.slice(1);
   }
 </script>
 
-{#snippet inventory(names: readonly string[] | undefined, labels: ReadonlyMap<string, string>)}
+{#snippet inventory(names: readonly string[] | undefined)}
   {#if !names}
     <span class="muted">Couldn’t load list</span>
   {:else if names.length}
     <ul class="names">
-      {#each names as name (name)}<li title={name}>{featureLabel(name, labels)}</li>{/each}
+      {#each names as name (name)}<li title={name}>{featureLabel(name)}</li>{/each}
     </ul>
   {:else}
     <span class="muted">None</span>
@@ -132,9 +127,7 @@
         </section>
         <section class="workspace">
           <h2>workspace
-            {#if $eclipsePalette}
-              <span class="palette" aria-hidden="true">{#each ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta', 'fg'] as color}<i style:background={'var(--palette-' + color + ')'}></i>{/each}</span>
-            {/if}
+            <span class="palette" aria-hidden="true">{#each ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta', 'fg'] as color}<i style:background={'var(--palette-' + color + ')'}></i>{/each}</span>
           </h2>
           <dl>
             <div class="row">
@@ -178,11 +171,11 @@
       {#if featuresOpen}
         <section class="runtime">
           <h3>Chat interface</h3>
-          {@render inventory(context.uiExtensions, interfaceFeatures)}
+          {@render inventory(context.uiExtensions)}
         </section>
         <section class="workspace">
           <h3>Pilot server</h3>
-          {@render inventory(host, serverFeatures)}
+          {@render inventory(host)}
         </section>
         {#if host?.length}
           <p>

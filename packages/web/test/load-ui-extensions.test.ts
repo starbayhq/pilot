@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readDisabledExtensions, setExtensionEnabled } from '../src/lib/extension-preferences';
 import { loadUiExtensions } from '../src/lib/load-ui-extensions';
 import { isUiCommandAvailable, type UiCommand, type UiContext, type UiExtension } from '../src/lib/ui-extensions';
 
@@ -11,32 +10,6 @@ function command(name: UiCommand['command']): UiCommand {
 }
 
 describe('workspace extensions', () => {
-  it('keeps earlier opt-outs and requires a separate opt-in for each MCP form', () => {
-    const optIn = ['discourse', 'tickets'], ids = ['eclipse', 'prompt-starters', ...optIn];
-    const saved = new Map([['pilot.disabledExtension:' + import.meta.env.BASE_URL + ':eclipse', '1']]);
-    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null,
-      setItem: saved.set.bind(saved), removeItem: saved.delete.bind(saved) });
-    try {
-      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', ...optIn]));
-      setExtensionEnabled('discourse', true, optIn);
-      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', 'tickets']));
-      setExtensionEnabled('discourse', false, optIn);
-      expect(saved.size).toBe(1);
-      vi.stubGlobal('localStorage', undefined);
-      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(optIn));
-    } finally { vi.unstubAllGlobals(); }
-  });
-
-  it('skips disabled modules before import and lets enabled extensions claim their commands', async () => {
-    const first = vi.fn(async () => ({ id: 'a', commands: [command('/shared')] }));
-    const modules = { a: first, b: async () => ({ id: 'b', commands: [command('/shared')] }) };
-    const registry = await loadUiExtensions([], modules, new Set(['a']));
-    expect(first).not.toHaveBeenCalled();
-    expect(registry.ids).toEqual(['b']);
-    expect(registry.commands.map(item => item.command)).toEqual(['/shared']);
-    expect(registry.errors).toEqual([]);
-  });
-
   it('registers valid modules in ID order and rejects conflicting contributions as a unit', async () => {
     const welcome = vi.fn();
     const control = vi.fn();

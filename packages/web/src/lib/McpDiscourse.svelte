@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { api, ApiError, getUnauthorizedHandler } from '../../lib/api';
+  import { api, ApiError, getUnauthorizedHandler } from './api';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-  import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
-  import { confirmDiscard } from '../../lib/lazy-dialog';
-  import { confirmPasskey, passkeyError } from '../../lib/passkey';
-  import Icon from '../../lib/Icon.svelte';
-  import McpSignIn from '../../lib/McpSignIn.svelte';
-  import MessageActions from '../../lib/MessageActions.svelte';
+  import { forumAddress, forumSignIn } from './mcp-entry';
+  import { confirmDiscard } from './lazy-dialog';
+  import { confirmPasskey, passkeyError } from './passkey';
+  import Icon from './Icon.svelte';
+  import McpSignIn from './McpSignIn.svelte';
+  import MessageActions from './MessageActions.svelte';
 
   let { address, level, privateMessages = false, servers, unconfined, passkeyMode, current, remove, loadError, reload, done, cancel, dirty = $bindable() }: {
     address: string;

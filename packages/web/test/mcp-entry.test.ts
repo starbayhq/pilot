@@ -11,11 +11,11 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
   for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org', 'forum.example.com/t/42', 'forum.example.com/p/12']) {
-    expect(readMcpInput(forum)).toMatch(/Settings → Add-ons/);
+    expect(readMcpInput(forum)).toMatch(/choose Discourse/);
   }
   expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Add-ons/);
   for (const url of ['https://forum.example.com/', 'https://forums.example.com/community/t/welcome/12/3?u=reader#reply', 'https://forum.example.com/sub/p/12']) {
-    expect(discourseHint(url)).toMatch(/Settings → Add-ons/);
+    expect(discourseHint(url)).toMatch(/choose Discourse/);
     expect(read(url)[0].entry).toEqual({ url });
   }
   for (const url of ['https://forum.example.com/mcp?next=/t/42', 'https://docs.example.com/t/42', 'https://forum.example.com/t/welcome', 'https://forum.example.com/p/news']) {

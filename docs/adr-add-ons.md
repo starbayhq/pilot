@@ -122,8 +122,9 @@ Chats, models, projects, approvals, files, search and the add-on loader. Everyth
 3. A ready-built release with a one-line install.
 4. Adding from **Settings**, and “make me an add-on that…” in a chat, with the same question before anything runs.
 5. Logbook, which proves settings, an MCP server with its own approval rules, and links in **Files**.
-6. Discourse, the rest of Eclipse, routines and Telegram.
-7. Remove `pnpm ui-extension` and `extensions.modules`, which add-ons replace.
+6. Eclipse and the prompt starters, and with them the end of page extensions that had to be built into Pilot. Eclipse uses Pilot’s own components, so its page part is still compiled with Pilot, as is that of Notes.
+7. Discourse, routines and Telegram.
+8. Remove `extensions.modules`, which add-ons replace.
 
 ## Acceptance
 

@@ -20,9 +20,11 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Make Logbook an add-on.** You turn it on once for all browsers. It brings its connection form, **Save to Logbook**, its commands and the notes beside the chat. Without it, Pilot shows nothing about Logbook. [Guide](docs/server.md#connect-logbook)
 
-- [ ] **Then Discourse, the rest of Eclipse, Telegram and routines.** They are about a fifth of the source.
+- [x] **Make Eclipse and the prompt starters add-ons.** One switch turns each off for all browsers, and nothing needs a reload. Page extensions that had to be built into Pilot and `pnpm ui-extension` are gone. An add-on can now change [fonts and the layout](docs/add-ons.md#fonts-and-layout) too.
 
-- [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
+- [ ] **Then Discourse, Telegram and routines.**
+
+- [ ] **Remove `extensions.modules`.** Add-ons have to supply models first.
 
 - [x] **Fail the build when Pilot grows past a size limit.** [The limits](scripts/release.ts) cover the download and the first page load.
 

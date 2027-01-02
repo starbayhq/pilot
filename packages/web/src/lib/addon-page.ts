@@ -1,5 +1,6 @@
 import AddonView from './AddonView.svelte';
 import { api, apiPath } from './api';
+import { builtIn, slots } from './load-ui-extensions';
 import type { Theme } from './themes';
 import type { PanelComponent, UiComponent, UiContext, UiExtension, UiPassage } from './ui-extensions';
 
@@ -18,8 +19,6 @@ export type AddonContext = UiContext & {
 };
 export type AddonMounted = { update?(context: AddonContext): void; destroy?(): void; beforeLeave?(back: boolean): boolean | Promise<boolean> };
 export type AddonMount = (element: HTMLElement, context: AddonContext) => AddonMounted | void;
-
-const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance', 'settings'] as const;
 
 /** Turn an add-on's plain functions into an extension of the page. The caller checks commands, search and names. */
 export function pageExtension(id: string, page: Record<string, unknown> | undefined): UiExtension {
@@ -65,15 +64,13 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
 }
 
 const loaded = new Map<string, UiExtension>();
-/** These come with Pilot and use its components, so their page parts are built with it. */
-const own: Record<string, () => Promise<UiExtension>> = { notes: async () => (await import('../addons/notes/index')).default };
 /**
  * One loader for each add-on with a page part. The address holds its version, so an update is never served from a cache.
  * The same version gives the same components. A change to one add-on leaves the views of the others alone.
  */
 export const pageModules = (addons: readonly Addon[]) => Object.fromEntries(addons.flatMap(({ id, version, web, on, source }) => {
   const name = 'addon.' + id;
-  if (on && source === 'Pilot' && own[id]) return [[name, own[id]]];
+  if (on && source === 'Pilot' && builtIn[id]) return [[name, builtIn[id]]];
   if (!web) return [];
   const address = apiPath(`addons/${id}/${version}/web.js`);
   return [[name, async () => {

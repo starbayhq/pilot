@@ -8,9 +8,14 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 [Goal](../addons/goal/server.mjs) comes with Pilot and is off at first. Turn it on under **Included with Pilot**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 
-## Turn off Notes or Palettes
+## Turn off what you don’t use
 
-These two also come with Pilot and are on at first. [Notes](using-pilot.md#notes) keeps Markdown notes beside the chat. Palettes adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. Turning one off removes it from every browser and keeps your notes and your choice of theme.
+Four add-ons come with Pilot and are on at first. Turning one off removes it from every browser. What you saved with it and your choices stay.
+
+- [**Eclipse**](../packages/web/src/addons/eclipse/README.md) brings the welcome screen and lets you choose fonts, an accent and the text size.
+- [**Notes**](using-pilot.md#notes) keeps Markdown notes beside the chat.
+- [**Palettes**](../addons/palettes) adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine.
+- [**Prompt starters**](../addons/prompt-starters/web.js) offers prompts for a new chat with the **Starters** menu or `/starter`. To have your own prompts there, ask for them in a chat. Pilot then uses its copy with your changes.
 
 ## Add one
 
@@ -74,7 +79,7 @@ An add-on with only `themes/` contains no code either. Each file is one theme. I
 
 The theme appears in **Appearance** under **Light theme** or **Dark theme**, whichever `scheme` says. Write every color as `#rrggbb`. Links have the color `accent`, so choose one that is easy to read on `background`. You can add `selection` for selected rows, `surface` for boxes and `sidebar`. Otherwise Pilot mixes them from the others. It also picks readable text for colored buttons.
 
-You can ask for one in a chat, such as “Make me a dark theme like a forest at night”. To change fonts or the layout, [write a theme in CSS](customization.md#add-a-theme), which has to be built into Pilot.
+You can ask for one in a chat, such as “Make me a dark theme like a forest at night”. A theme only has colors. An add-on can also change [fonts and the layout](#fonts-and-layout).
 
 ### Tools and instructions
 
@@ -219,6 +224,31 @@ selectionActions: [{
 `run` gets the text as Markdown in `body`, a link to the message in `source` and an `id` that stays the same when the user tries again. Return `{ url, label }` to show a link in place of the button. Throw an error to show its message.
 
 The styles of the page apply to your elements. Use its colors, such as `var(--muted)`, `var(--line)` and `var(--accent-text)`, to follow the theme.
+
+To add results to the quick switcher, export `search(query, context)`. Return a list with an `id`, a `label` and a `run()` function for each.
+
+### Fonts and layout
+
+An add-on can bring its own styles. Add them in `appearance`, which Pilot runs in every page, and remove them in `destroy()`.
+
+```js
+const styles = new CSSStyleSheet();
+styles.replaceSync(`
+  :root { --pilot-font-chat: Georgia, serif; }
+  [data-pilot-region="composer"] { border-width: 2px; }
+`);
+
+export default {
+  appearance() {
+    document.adoptedStyleSheets.push(styles);
+    return { destroy() { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== styles); } };
+  }
+};
+```
+
+`--pilot-font` is for the interface, `--pilot-font-chat` for messages and `--pilot-font-mono` for code. A font that someone chooses in Eclipse comes first. The values of `data-pilot-region` are `sidebar`, `header`, `welcome`, `welcome-title`, `transcript` and `composer`. Other names in the page can change with any version of Pilot.
+
+A font file can be part of your folder. Load it in `web.js` with `new FontFace('My font', `url(${new URL('my-font.woff2', import.meta.url)})`)`.
 
 ### Try a change
 

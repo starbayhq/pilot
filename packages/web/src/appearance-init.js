@@ -3,20 +3,6 @@
   const key = 'pilot.appearance';
   const system = matchMedia('(prefers-color-scheme: dark)');
   const root = document.documentElement;
-  // The palettes and the module loader use the same preferences for this page load.
-  const prefix = document.currentScript.dataset.extensionPrefix;
-  const disabled = new Set();
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(prefix)) disabled.add(key.slice(prefix.length));
-    }
-  } catch { /* Use the default palettes and startup modules without storage. */ }
-  root.dataset.disabledExtensions = JSON.stringify([...disabled]);
-  for (const tag of document.head.querySelectorAll('[data-extension]')) {
-    if (disabled.has(tag.dataset.extension)) tag.remove();
-    else if (tag instanceof HTMLLinkElement) tag.disabled = false;
-  }
-  const defaultMode = document.querySelector('meta[name="pilot-theme"][data-preferred="default"]')?.dataset.scheme ?? 'system';
   // The themes of add-ons arrive after sign-in. This browser keeps them for the next start.
   const themesKey = 'pilot.themes', sheet = new CSSStyleSheet();
   let themes = [];
@@ -26,12 +12,8 @@
     themes = Array.isArray(next) ? next : [];
     sheet.replaceSync(themes.map(theme => theme.css).join('\n'));
   }
-  const themeIds = scheme => {
-    const tags = [...document.querySelectorAll(`meta[name="pilot-theme"][data-scheme="${scheme}"]`)];
-    // An empty ID uses the base colors when no enabled extension sets a default.
-    const preferred = tags.find(tag => tag.dataset.preferred)?.content ?? '';
-    return [preferred, ...[...tags.map(tag => tag.content), ...themes.filter(theme => theme.scheme === scheme).map(theme => theme.id)].filter(id => id !== preferred)];
-  };
+  // An empty ID stands for Pilot's own colors.
+  const themeIds = scheme => ['', ...themes.filter(theme => theme.scheme === scheme).map(theme => theme.id)];
   const choices = {
     mode: () => ['system', 'light', 'dark'],
     lightTheme: () => themeIds('light'),
@@ -53,7 +35,7 @@
     const settings = {};
     for (const [name, list] of Object.entries(choices)) {
       const values = list(), wanted = input?.[name];
-      settings[name] = values.includes(wanted) ? wanted : name === 'mode' ? defaultMode : values[0];
+      settings[name] = values.includes(wanted) ? wanted : name === 'mode' ? 'dark' : values[0];
     }
     Object.assign(root.dataset, settings);
     setPalette();

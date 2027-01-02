@@ -1,4 +1,4 @@
-import { captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot, offerNotes } from './actions.ts';
+import { captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { signInCode } from '../../packages/server/src/auth.ts';
@@ -458,7 +458,7 @@ test('shows reconnecting by the composer and keeps the title on its own line', a
   await expect(status).toHaveCSS('clip-path', 'inset(50%)');
 });
 
-test('runs an extension command from the composer and quick switcher', async ({page,harness,message}) => {
+test('runs an extension command from the composer and quick switcher', { tag: '@launcher' }, async ({page,harness,message}) => {
   await openWorkspace(page, harness);
   const prefix = 'Help me understand this concept with a concrete example: ';
   await message.fill('/start');
@@ -474,13 +474,14 @@ test('runs an extension command from the composer and quick switcher', async ({p
 });
 
 test('isolates failed extension search actions and sidebar views', async ({ page, harness, message }) => {
-  await offerNotes(page);
+  await page.route('**/api/v1/addons', route => route.fulfill({ json: [
+    { id: 'notes', name: 'Notes', description: 'Keeps notes.', source: 'Pilot', on: true },
+    { id: 'sample', name: 'Sample', description: 'Fails.', source: 'Chat', on: true, web: true, version: '0123456789abcdef' }
+  ] }));
   await page.route('**/extensions/addon.notes/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
-  await page.route('**/assets/prompt-starters-*.js', route => route.fulfill({
+  await page.route('**/addons/sample/0123456789abcdef/web.js', route => route.fulfill({
     contentType: 'text/javascript',
-    body: `export default { id: 'prompt-starters', panel() {
-      return { title: 'Tasks', component() { throw new Error('Task unavailable.'); } };
-    }, async search() {
+    body: `export default { panel: () => ({ title: 'Tasks', view() { throw new Error('Task unavailable.'); } }), async search() {
       return [{ id: 'task', label: 'Open task', async run() { throw new Error('Task no longer exists.'); } }];
     } };`
   }));
@@ -491,7 +492,7 @@ test('isolates failed extension search actions and sidebar views', async ({ page
   await expect(page.getByRole('alert')).toContainText('Task no longer exists.');
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await page.getByRole('tab', { name: 'Tasks' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Tasks' })).toContainText('Could not display the prompt-starters extension.');
+  await expect(page.getByRole('tabpanel', { name: 'Tasks' })).toContainText('Could not display Tasks.');
   await page.getByRole('tab', { name: 'Notes' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
 });
@@ -720,12 +721,13 @@ test('can send a draft when tab storage is full', async ({page,harness,message})
   expect(await canLeave()).toBe(true);
 });
 
-test('switches prompt starters, restores edits after reload and sends the draft once', async ({page,harness,message}) => {
+test('switches prompt starters, restores edits after reload and sends the draft once', { tag: '@launcher' }, async ({page,harness,message}) => {
   await openWorkspace(page, harness);
   const starters = page.getByRole('group', {name:'Conversation starters'});
   const showStarters = page.getByRole('button', {name:'Conversation starters', exact:true});
   async function choose(name: string) {
     await showStarters.click();
+    expect((await starters.boundingBox())!.width).toBeLessThan(300);
     await starters.getByRole('button', {name}).click();
   }
   const review = 'Review this patch and highlight the most consequential issues: ';

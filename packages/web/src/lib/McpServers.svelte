@@ -11,8 +11,8 @@
   import McpSignIn from './McpSignIn.svelte';
   import './mcp.css';
 
-  let { adding, forms, passkeyMode, dirty = $bindable(), removing = $bindable() }: {
-    adding: boolean; forms: readonly string[]; passkeyMode: boolean; dirty: boolean; removing: boolean;
+  let { adding, passkeyMode, dirty = $bindable(), removing = $bindable() }: {
+    adding: boolean; passkeyMode: boolean; dirty: boolean; removing: boolean;
   } = $props();
 
   const states: Record<McpState, { icon: 'check' | 'dots' | 'alert' | 'minus'; label: string }> = {
@@ -32,7 +32,7 @@
   let unconfined = $state<boolean>();
   // svelte-ignore state_referenced_locally
   let view = $state<keyof typeof titles>(adding ? 'add' : 'list');
-  let McpDiscourse = $state.raw<typeof import('../extensions/discourse/McpDiscourse.svelte').default>();
+  let McpDiscourse = $state.raw<typeof import('./McpDiscourse.svelte').default>();
   let busy = $state(false);
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
@@ -95,7 +95,7 @@
     if (next === 'discourse') {
       // Load the form before disconnecting a forum to change its access.
       busy = true;
-      try { McpDiscourse = (await import('../extensions/discourse/McpDiscourse.svelte')).default; }
+      try { McpDiscourse = (await import('./McpDiscourse.svelte')).default; }
       catch { feedback = { role: 'alert', text: 'Could not load Discourse. Reload the page to try again.' }; return; }
       finally { busy = false; }
       if (forum) {
@@ -211,7 +211,7 @@
     {#if servers}
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
-        {#if forms.includes('discourse')}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
+        <button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}

@@ -152,33 +152,31 @@ calls the model, and the reply streams to your browser as server-sent events.
 
 ## Make it yours
 
-[**Eclipse**](packages/web/src/extensions/eclipse/README.md) is the theme
-Pilot comes with. It has a light and a dark palette, a welcome screen that
-looks like a terminal and its own fonts. Nine more palettes, such as Nord and
-Gruvbox, and a Markdown notebook beside the chat come as [add-ons](docs/add-ons.md).
+Pilot comes with a light and a dark theme. The rest of its look comes as
+[add-ons](docs/add-ons.md) that you can turn off:
+[**Eclipse**](packages/web/src/addons/eclipse/README.md) with a welcome screen
+that looks like a terminal and a choice of fonts, nine more palettes such as
+Nord and Gruvbox, and a Markdown notebook beside the chat.
 
 | Starship Dawn, with the welcome screen | Starship Day, with a note open |
 | --- | --- |
-| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/extensions/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](docs/screenshots/notes.png) |
+| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/addons/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](docs/screenshots/notes.png) |
 
 The notebook is there for quick notes. For notes you want to keep, we recommend
 [Logbook](https://logbook.starbayhq.com/). It stores them as Markdown files,
 works offline, and lets Pilot search and read them. By default, Pilot asks
 before changing a note. You can [connect it](docs/server.md#connect-logbook) and turn the notebook off.
 
-Prefer it plain? Turn Eclipse off in **Settings → Add-ons**. Pilot then
-follows your device, with Starship Dawn in dark mode and Starship Day in
-light mode.
+Prefer it plain? Turn Eclipse off in **Settings → Add-ons**. The colors stay.
 
-The core stays small, and extensions do the rest:
+The core stays small, and add-ons do the rest:
 
-- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands, a panel and themes. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or turn on **Goal** in **Settings → Add-ons**, which keeps Pilot working until a goal is met.
+- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands, buttons, a panel and themes. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or turn on **Goal** in **Settings → Add-ons**, which keeps Pilot working until a goal is met.
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
 - **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
 - **Change how it looks** with [a theme](docs/add-ons.md#themes): a name and ten colors in one file. Or ask for one in a chat.
-- **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.
-- **Replace the whole interface** with [one you wrote](docs/customization.md#choose-what-to-extend). Pilot’s HTTP and streaming APIs work with any framework.
+- **Replace the whole interface** with [one you wrote](docs/customization.md#build-a-custom-client). Pilot’s HTTP and streaming APIs work with any framework.
 
 ## Run it on a server
 
@@ -200,7 +198,7 @@ the menu. Some versions put it under **Add to home screen** or
 | [Deployment](docs/deployment.md) | Install Pilot on a server and update it |
 | [Backup](docs/backup.md) | Save your data and restore it |
 | [Add-ons](docs/add-ons.md) | Add to Pilot without a rebuild, or make your own |
-| [Customization](docs/customization.md) | Write a theme or an extension |
+| [Customization](docs/customization.md) | Change its instructions or build your own client |
 | [Architecture](docs/architecture.md) | See how it works inside |
 | [Contributing](CONTRIBUTING.md) | Run the checks and prepare a change |
 | [Website](website/README.md) | Build and test the homepage and Pilot’s Handbook |

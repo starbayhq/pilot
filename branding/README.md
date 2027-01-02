@@ -32,15 +32,15 @@ Keep the artwork's proportions and use a quiet, contrasting background. The smal
 | Sun and its light on the water | `#E1662D` | `#FFAB73` |
 | Edge of the sun | `#D66382` | `#E7A0AF` |
 
-These are artwork colors. The dark set comes from [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Eclipse supplies the default palettes, [Starship Day](../packages/web/src/extensions/eclipse/themes/light/eclipse-starship-day.css) and [Starship Dawn](../packages/web/src/extensions/eclipse/themes/dark/eclipse-starship-dawn.css). Pilot’s own [base colors](../packages/web/src/lib/appearance.css) are the same two palettes, for a workspace without Eclipse. The [web manifest](../packages/web/public/manifest.webmanifest) uses the dark palette’s background for the installed app’s launch screen. Once the workspace opens, Eclipse matches the browser toolbar to the selected background or accent.
+These are artwork colors. The dark set comes from [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Pilot’s own two palettes, Starship Day and Starship Dawn, are in the [appearance defaults](../packages/web/src/lib/appearance.css). The [web manifest](../packages/web/public/manifest.webmanifest) uses the dark palette’s background for the installed app’s launch screen. Once the workspace opens, Eclipse matches the browser toolbar to the selected background or accent.
 
-The [appearance defaults](../packages/web/src/lib/appearance.css) use [Instrument Sans](../packages/web/src/lib/fonts/instrument-sans/LICENSE) for interface and chat text and [JetBrains Mono](../packages/web/src/lib/fonts/jetbrains/LICENSE) for code. They also select the logo for each color scheme. The Pilot name beside the mark is live text and follows [Eclipse’s UI font setting](../packages/web/src/extensions/eclipse/README.md#personalize-the-workspace).
+The same file sets [Instrument Sans](../packages/web/src/lib/fonts/instrument-sans/LICENSE) for interface and chat text and [JetBrains Mono](../packages/web/src/lib/fonts/jetbrains/LICENSE) for code. It also selects the logo for each color scheme. The Pilot name beside the mark is live text and follows [Eclipse’s UI font setting](../packages/web/src/addons/eclipse/README.md#personalize-the-workspace).
 
 ## Edit and export
 
 [svg/logo.svg](svg/logo.svg) is the editable master for the regular logo and app icons. [svg/favicon.svg](svg/favicon.svg) is the separate small-size drawing. Edit those sources, then regenerate the deployed assets. The exporter derives the dark logo from the regular master using the color mapping in [generate.mjs](generate.mjs).
 
-The welcome screen in [Eclipse](../packages/web/src/extensions/eclipse/Home.svelte) shows the logo in Braille characters, one layer for the rocket and one for the sun. They are the same drawing at 56 by 72 dots, without the empty column on each side. Make them again when it changes.
+The welcome screen in [Eclipse](../packages/web/src/addons/eclipse/Home.svelte) shows the logo in Braille characters, one layer for the rocket and one for the sun. They are the same drawing at 56 by 72 dots, without the empty column on each side. Make them again when it changes.
 
 Everything in [packages/web/public/brand](../packages/web/public/brand/) and [favicon.ico](../packages/web/public/favicon.ico) is generated. Keep those outputs checked in so the normal application build can use them directly. Edit the sources and export recipe rather than the generated copies.
 

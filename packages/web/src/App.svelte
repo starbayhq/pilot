@@ -757,7 +757,7 @@
 {/snippet}
 
 <svelte:window onfocus={() => { clearNotifications(); if (!active.watch?.refreshPending()) revisit(); }}
-  onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
+  onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); }}
   onpopstate={restoreHistory} onhashchange={() => { if (linkCode()) void openLink(); }} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !narrow.current) drawer = false;
 }} />
@@ -883,9 +883,7 @@
   {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
       <Settings context={uiContext} initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
-        {extensions} unsavedDrafts={drafts.unsaved.size > 0}
-        {reattachFiles}
-        {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
+        {extensions} {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
         {logout} {openProvider} {openTelegram} {renameAssistant} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}

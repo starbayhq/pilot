@@ -8,5 +8,3 @@ config.toml
 test-results/
 playwright-report/
 *.tsbuildinfo
-/packages/web/src/.pilot-ui/
-/packages/web/src/.pilot-ui-active/*.js

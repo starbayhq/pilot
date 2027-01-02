@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { UiContext } from '../../lib/ui-extensions';
-  import { accents, eclipsePalette, fonts, mountPreferences, preferences, setPreferences, sizes, toolbarColors, type Preferences } from './appearance/preferences';
+  import { accents, fonts, mountPreferences, preferences, setPreferences, sizes, toolbarColors, type Preferences } from './appearance/preferences';
   import './appearance/workspace.css';
 
   let {}: { context: UiContext } = $props();
@@ -13,12 +13,11 @@
   }
 </script>
 
-{#snippet field(label: string, key: keyof Preferences, options: [string, string][], locked?: boolean)}
+{#snippet field(label: string, key: keyof Preferences, options: [string, string][])}
   <label>
     <span>{label}</span>
-    <span class={['select-wrap', { accent: key === 'accent' && !locked }]}>
-      <select disabled={locked} title={locked ? 'Select an Eclipse palette to change its accent' : undefined}
-        value={$preferences[key]} onchange={e => setPreferences({ [key]: e.currentTarget.value })}>
+    <span class={['select-wrap', { accent: key === 'accent' }]}>
+      <select value={$preferences[key]} onchange={e => setPreferences({ [key]: e.currentTarget.value })}>
         {#each options as [value, name]}
           <option {value} style:--color={key === 'accent' && value !== 'theme' ? 'var(--palette-' + value + ')' : undefined}>{name}</option>
         {/each}
@@ -33,7 +32,7 @@
     <div class="fields">
       {@render field('UI font', 'uiFont', Object.entries(fonts))}
       {@render field('Chat font', 'chatFont', Object.entries(fonts))}
-      {@render field('Accent', 'accent', accents.map(color => [color, color === 'theme' ? 'Default' : capitalize(color)]), !$eclipsePalette)}
+      {@render field('Accent', 'accent', accents.map(color => [color, color === 'theme' ? 'Default' : capitalize(color)]))}
       {@render field('Text size', 'size', Object.entries(sizes))}
       {@render field('Browser toolbar', 'toolbar', toolbarColors.map(color => [color, capitalize(color)]))}
       <label class="home">
@@ -105,13 +104,11 @@
     font-size:var(--eclipse-ui,.8125rem);
     cursor:pointer;
   }
-  select:hover:not(:disabled) { background:var(--eclipse-hover,var(--tint)); }
+  select:hover { background:var(--eclipse-hover,var(--tint)); }
   select:focus-visible, summary:focus-visible {
     outline:2px solid var(--eclipse-accent-ink,var(--pilot-accent));
     outline-offset:-2px;
   }
-  .select-wrap:has(:disabled) { opacity:.6; }
-  select:disabled { cursor:default; }
   .home {
     display:flex;
     gap:.55rem;
@@ -164,6 +161,5 @@
   @media (forced-colors:active) {
     select { appearance:auto; }
     .select-wrap::before { display:none; }
-    .select-wrap:has(:disabled) { opacity:1; }
   }
 </style>

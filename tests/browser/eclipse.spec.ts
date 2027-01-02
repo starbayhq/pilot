@@ -15,11 +15,10 @@ test('keeps the new-chat readout and message box in view on short screens', { ta
   }
 });
 
-test('Eclipse starts in Starship Dawn and restores saved choices after a browser opt-out', async ({ page, harness, message }) => {
+test('Eclipse starts in Starship Dawn and keeps the saved choices while it is off', async ({ page, harness, message }) => {
   const root = page.locator('html');
   const showSidebar = page.getByRole('button', { name: 'Show sidebar', exact: true });
   const home = page.getByRole('heading', { name: 'What are we working on?' });
-  const palettes = page.locator('meta[name="pilot-theme"][data-extension="eclipse"]');
   async function toggle(enabled: boolean) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -27,16 +26,15 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
     const eclipse = settings.getByRole('checkbox', { name: 'Eclipse', exact: true });
     await expect(eclipse).toBeChecked({ checked: !enabled });
     await eclipse.setChecked(enabled);
-    await settings.getByRole('button', { name: 'Reload to apply' }).click();
+    await expect(eclipse).toBeEnabled();
+    await settings.getByRole('button', { name: 'Close settings' }).click();
   }
 
   await openWorkspace(page, harness);
   await expect(home).toBeInViewport();
   await expect(showSidebar).toBeVisible();
   await expect(root).toHaveAttribute('data-mode', 'dark');
-  await expect(root).toHaveAttribute('data-dark-theme', 'eclipse-starship-dawn');
-  await expect(root).toHaveAttribute('data-light-theme', 'eclipse-starship-day');
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-dawn');
+  await expect(root).not.toHaveAttribute('data-palette');
   await expect(root).toHaveCSS('background-color', 'rgb(30, 40, 43)');
   await expect(root).toHaveAttribute('data-eclipse-ui-font', 'instrument-sans');
   await expect(root).toHaveAttribute('data-eclipse-chat-font', 'instrument-sans');
@@ -44,9 +42,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   const appearance = page.getByRole('dialog', { name: 'Appearance' });
   const palette = (name: string) => appearance.getByRole('radio', { name, exact: true });
-  await expect(palette('Default')).toHaveCount(0);
   await expect(palette('Starship Dawn')).toBeChecked();
-  await expect(palette('Starship')).toHaveCount(0);
   await expect(palette('Everforest')).toBeVisible();
   await expect(palette('Starship Day')).toBeChecked();
   await expect(palette('Tokyo Night')).toBeVisible();
@@ -55,7 +51,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(modes.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
   await modes.getByRole('radio', { name: 'System', exact: true }).check();
   await expect(root).toHaveAttribute('data-mode', 'system');
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-day');
+  await expect(root).not.toHaveAttribute('data-palette');
   await expect(root).toHaveCSS('background-color', 'rgb(255, 248, 233)');
   await palette('Kanagawa').check();
   await appearance.getByText('Eclipse preferences').click();
@@ -75,12 +71,15 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await toggle(false);
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
   await expect(home).toHaveCount(0);
-  // These two are add-ons of their own.
+  // The palettes are an add-on of their own.
   await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa');
   await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
   await expect(message).toHaveCSS('font-family', /Instrument Sans/);
-  await expect(palettes).toHaveCount(0);
+  // It stays off from the start of the next visit, and the others stay.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
+  await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
   await message.fill('/notes');
   await expect(page.getByRole('option', { name: /Open notes/ })).toBeVisible();
   await message.clear();

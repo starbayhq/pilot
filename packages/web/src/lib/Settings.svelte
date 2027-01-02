@@ -16,14 +16,12 @@
 
   const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Add-ons'] as const;
   type Section = typeof tabs[number];
-  let { context, initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
+  let { context, initialSection, addMcp, extensions, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
     /** For the add-ons' own settings. */
     context: UiContext;
     initialSection: 'Account' | 'Workspace' | 'MCP';
     addMcp: boolean;
     extensions: ReturnType<typeof createExtensions>;
-    unsavedDrafts: boolean;
-    reattachFiles: boolean;
     workspaceChanged: () => Promise<void>;
     runtime: ChatRuntime;
     busy: boolean;
@@ -103,7 +101,7 @@
   $effect(() => {
     if (!dirty && !removing && !savingProvider) return;
     const signal = getAbortSignal();
-    // Reload to apply has its own confirmation. A different unsaved draft can still cancel the reload.
+    // The reload after an update has its own confirmation. A different unsaved draft can still cancel the reload.
     window.addEventListener('beforeunload', event => {
       if (!applying) event.preventDefault();
       applying = false;
@@ -221,7 +219,7 @@
           {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Add-ons' && visited['Add-ons']}
           {#await import('./Addons.svelte') then { default: Addons }}
-            <Addons {extensions} {context} {passkeyMode} {busy} {unsavedDrafts} {reattachFiles} {reload}/>
+            <Addons {extensions} {context} {passkeyMode}/>
           {:catch}<p role="alert" class="error">Could not load add-ons. Reload the page to try again.</p>{/await}
         {:else if section === 'Workspace' && visited.Workspace}
           <DeveloperWorkspace {passkeyMode} changed={workspaceChanged} bind:dirty={workspaceDirty}/>
@@ -231,7 +229,7 @@
           {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
         {:else if section === 'MCP' && visited.MCP}
           {#await import('./McpServers.svelte') then { default: McpServers }}
-            <McpServers adding={addMcp} forms={extensions.mcpForms} {passkeyMode} bind:dirty={mcpDirty} bind:removing/>
+            <McpServers adding={addMcp} {passkeyMode} bind:dirty={mcpDirty} bind:removing/>
           {:catch}<p role="alert" class="error">Could not load MCP servers. Reload the page to try again.</p>{/await}
         {/if}
       </div>

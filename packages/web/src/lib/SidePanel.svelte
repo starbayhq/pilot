@@ -82,7 +82,7 @@
         {#if 'content' in tab}
           {#key chatKey}{@render tab.content()}{/key}
         {:else}
-          {#snippet failed()}<p role="status">Could not display the {tab.id} extension.</p>{/snippet}
+          {#snippet failed()}<p role="status">Could not display {tab.title}.</p>{/snippet}
           <svelte:boundary {failed}>
             {#await untrack(() => 'load' in tab ? tab.load() : tab.component) then Component}
               <Component bind:this={view} {context}/>

@@ -65,29 +65,61 @@
   color-scheme:light;
 }
 :where(:root[data-scheme="dark"]) { --brand-mark:url('/brand/logo-dark.svg'); color-scheme:dark; }
-/* Without a theme, Pilot uses Starship Day in light mode and Starship Dawn in dark mode.
-   Eclipse ships the same palettes, and base-colors.test.ts checks that the values agree. */
+/* Starship Day and Starship Dawn. Each hue has at least 4.5:1 contrast on the page, the sidebar and a row tinted with it,
+   so any of them can be the accent. */
 :where(:root:not([data-palette]), [data-palette=""]) {
   --palette-accent:#a4420a;
-  --palette-blue:#316397;
-  --palette-green:#4d6a27;
+  --palette-selection:#486356;
   --palette-gold:#805b08;
-  --surface:#f8f0de;
+  --palette-orange:#9f4800;
+  --palette-yellow:var(--palette-gold);
+  --palette-green:#4d6a27;
+  --palette-cyan:#166c60;
+  --palette-blue:#316397;
+  --palette-magenta:#984277;
   --sidebar:#f4ebd7;
-  --sidebar-text:#37474a;
-  --muted:#50645e;
-  --control-line:#cec9b5;
 }
 :where([data-scheme="dark"]:not([data-palette]), [data-scheme="dark"][data-palette=""]) {
   --palette-accent:#ffab73;
-  --palette-blue:#8fb4df;
-  --palette-green:#a7c489;
   --palette-gold:#e6bf7c;
-  --surface:#2b383b;
+  --palette-orange:#f39c5d;
+  --palette-green:#a7c489;
+  --palette-cyan:#80c1b2;
+  --palette-blue:#8fb4df;
+  --palette-magenta:#d6a1c7;
   --sidebar:#172023;
-  --sidebar-text:#c3cbb9;
-  --muted:#a3b5a9;
-  --control-line:#536961;
 }
-:where(:root:not([data-palette]))::selection { color:#fff1d8; background:#486356; }
+/* These win over what Eclipse derives from other palettes. */
+html:root[data-scheme]:not([data-palette]) {
+  --surface:#f8f0de;
+  --muted:#50645e;
+  --sidebar-text:#37474a;
+  --eclipse-subtle:var(--muted);
+  --syntax-green:var(--palette-green);
+  --danger:var(--palette-red);
+  --control-line:#cec9b5;
+  --eclipse-bright:#11181a;
+  --eclipse-sun:#e1662d;
+  --eclipse-sun-edge:#d66382;
+
+  &::selection { color:#fff1d8; background:var(--palette-selection); }
+  .markdown h1 { --heading-color:var(--pilot-accent); }
+  [data-pilot-region="composer"]:focus-within {
+    border-color:transparent;
+    background:linear-gradient(var(--surface) 0 0) padding-box, linear-gradient(var(--eclipse-sun-edge),var(--eclipse-sun)) border-box;
+  }
+}
+html:root[data-scheme="light"]:not([data-palette]) { --eclipse-accent-ink:var(--pilot-accent); }
+html:root[data-scheme="dark"]:not([data-palette]) {
+  --surface:#2b383b;
+  --muted:#a3b5a9;
+  --sidebar-text:#c3cbb9;
+  --control-line:#536961;
+  --eclipse-bright:#fff1d8;
+  --eclipse-sun:#ffab73;
+  --eclipse-sun-edge:#e7a0af;
+
+  .transcript :is(.plain,.markdown) { color:var(--palette-fg); }
+  [data-pilot-region="composer"]:not(:focus-within) { border-color:#536961aa; }
+}
 :root[data-corners="rounded"] { --radius:6px; --radius-sm:4px; }

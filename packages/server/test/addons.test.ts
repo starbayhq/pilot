@@ -361,7 +361,7 @@ it('makes an add-on in a chat and changes it, each time after the user has agree
   await expect(access(addonState(data))).rejects.toThrow();
   await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
   const [guide, saved] = results((await pilot.end()).state);
-  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)\n- logbook: Logbook\. .* \(off\)\n- notes: Notes\. .*\n- palettes: Palettes\. .*\.$/);
+  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n[^]*- goal: Goal\. .* \(off\)\n[^]*- notes: Notes\. .*\.\n/);
   const [{ version, source }] = await pilot.addons.list();
   expect(source).toBe('Chat');
   expect(saved).toContain(`Saved Greeter as version ${version}.`);
