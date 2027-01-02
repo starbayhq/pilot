@@ -150,7 +150,7 @@ it('keeps tools of an add-on apart from built-in ones, and its data and requests
   const pilot = await start();
   const extension = pilot.addons.extensions().find(item => item.name === 'addon.bash')!;
   expect(extension).toMatchObject({ online: true, tools: [{ name: 'bash__bash', approval: { scope: 'addon.bash:mcp.forum' } }], sections: [{ key: 'addon_bash_pilot_skills' }] });
-  expect([...pilot.routes.keys()]).toEqual(['addon.bash']);
+  expect([...pilot.routes.keys()]).toEqual(['addon.bash', 'addon.notes']);
   await pilot.routes.get('addon.bash')!(new Request('http://pilot.test'), '/notes');
   expect(await readFile(join(data, 'extensions/addon.bash/seen'), 'utf8')).toBe('/notes');
   await expect(access(join(data, 'extensions/addon.no-data'))).rejects.toThrow();
@@ -361,7 +361,7 @@ it('makes an add-on in a chat and changes it, each time after the user has agree
   await expect(access(addonState(data))).rejects.toThrow();
   await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
   const [guide, saved] = results((await pilot.end()).state);
-  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)\n- palettes: Palettes\. .*\.$/);
+  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)\n- notes: Notes\. .*\n- palettes: Palettes\. .*\.$/);
   const [{ version, source }] = await pilot.addons.list();
   expect(source).toBe('Chat');
   expect(saved).toContain(`Saved Greeter as version ${version}.`);

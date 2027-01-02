@@ -7,6 +7,7 @@ import { getRequestListener } from '@hono/node-server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
+import { changeAddon, readAddons } from './addon-files.ts';
 import { openAddons, type Addons } from './addons.ts';
 import { createApp } from './app.ts';
 import { loadAccessToken, openSessionStore } from './auth.ts';
@@ -66,6 +67,8 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const modules = await loadExtensionModules(config.extensionModules, data);
       const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
+      // After the first start, Settings → Add-ons decides.
+      if (config.notesOff && !(await readAddons(data)).notes) await changeAddon(data, 'notes', false);
       const addons = await openAddons(data, extensionRoutes);
       resources.defer(addons.close);
       addOns = addons;

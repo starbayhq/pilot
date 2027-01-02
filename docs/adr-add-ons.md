@@ -65,6 +65,8 @@ export default {
 };
 ```
 
+Pilot’s own Notes is the exception. Its panel is a large Svelte component that shares Pilot’s styles and icons, so it is compiled with Pilot and loads only while the add-on is on. Its server part is an ordinary one.
+
 Plain DOM is the one interface that every framework can target and that doesn’t tie an add-on to a Svelte version. `context.request(path, init)` reaches the add-on’s own `fetch` handler on the server.
 
 ### Themes

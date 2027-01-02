@@ -1,7 +1,7 @@
 import AddonView from './AddonView.svelte';
 import { apiPath } from './api';
 import type { Theme } from './themes';
-import type { PanelComponent, UiComponent, UiContext, UiExtension } from './ui-extensions';
+import type { PanelComponent, UiComponent, UiContext, UiExtension, UiPassage } from './ui-extensions';
 
 /** `source` is “Pilot” for one that comes with Pilot. */
 export type Addon = { id: string; name: string; description: string; source: string; on: boolean; version?: string; web?: true;
@@ -27,7 +27,7 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
     const view: PanelComponent = (anchor, props) => AddonView(anchor, { mount: mount as AddonMount, get context() { return withRequest(props.context); } });
     return view;
   }
-  const { commands, search, panel } = page as Pick<UiExtension, 'commands' | 'search'> & {
+  const { commands, selectionActions, search, panel } = page as Pick<UiExtension, 'commands' | 'selectionActions' | 'search'> & {
     panel?(context: AddonContext): { title: string; view: AddonMount } | undefined;
   };
   let view: { mount: AddonMount; component: PanelComponent } | undefined;
@@ -36,6 +36,9 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
     ...commands && { commands: !Array.isArray(commands) ? commands : commands.map(command => command && { ...command,
       ...command.available && { available: (context: UiContext) => command.available!(withRequest(context)) },
       run: typeof command.run === 'function' ? (context: UiContext) => command.run(withRequest(context)) : command.run }) },
+    ...selectionActions && { selectionActions: !Array.isArray(selectionActions) ? selectionActions : selectionActions.map(action => action && { ...action,
+      ...action.available && { available: (context: UiContext) => action.available!(withRequest(context)) },
+      run: typeof action.run === 'function' ? (passage: UiPassage, context: UiContext) => action.run(passage, withRequest(context)) : action.run }) },
     ...search && { search: typeof search === 'function' ? (query: string, context: UiContext) => search(query, withRequest(context)) : search },
     ...panel && { panel: typeof panel !== 'function' ? panel : (context: UiContext) => {
       const shown = panel(withRequest(context));
@@ -49,15 +52,20 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
 }
 
 const loaded = new Map<string, UiExtension>();
+/** These come with Pilot and use its components, so their page parts are built with it. */
+const own: Record<string, () => Promise<UiExtension>> = { notes: async () => (await import('../addons/notes/index')).default };
 /**
  * One loader for each add-on with a page part. The address holds its version, so an update is never served from a cache.
  * The same version gives the same components. A change to one add-on leaves the views of the others alone.
  */
-export const pageModules = (addons: readonly Addon[]) => Object.fromEntries(addons.filter(addon => addon.web).map(({ id, version }) => {
-  const name = 'addon.' + id, address = apiPath(`addons/${id}/${version}/web.js`);
-  return [name, async () => {
+export const pageModules = (addons: readonly Addon[]) => Object.fromEntries(addons.flatMap(({ id, version, web, on, source }) => {
+  const name = 'addon.' + id;
+  if (on && source === 'Pilot' && own[id]) return [[name, own[id]]];
+  if (!web) return [];
+  const address = apiPath(`addons/${id}/${version}/web.js`);
+  return [[name, async () => {
     const page = loaded.get(address) ?? pageExtension(name, (await import(/* @vite-ignore */ address)).default);
     loaded.set(address, page);
     return page;
-  }];
+  }]];
 }));

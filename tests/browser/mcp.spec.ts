@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, waitForApproval } from './actions.ts';
+import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, waitForApproval, offerNotes } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -22,11 +22,12 @@ async function standIn(page: Page, servers: McpServerView[] = [],
   };
   // From the first request on: with its drawer closed, a phone asks again only after a minute.
   await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
+  await offerNotes(page);
   await page.route('**/api/v1/extensions', async route => {
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
     const enabled = servers.filter(s => s.state !== 'off').map(s => 'mcp.' + s.name);
-    await route.fulfill({ response, json: [...await response.json(), 'pilot.mcp', 'eclipse', ...enabled] });
+    await route.fulfill({ response, json: [...await response.json(), 'pilot.mcp', ...enabled] });
   });
   await page.route('**/api/v1/mcp/**', async route => {
     const request = route.request();

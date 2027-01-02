@@ -41,27 +41,28 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
       if (!signal.aborted) handleUnauthorized(error);
     } finally { if (!signal.aborted) { request = undefined; checked = true; } }
   }
-  // The workspace doesn't wait for add-ons. Most have no page part, and then this is one small request.
-  let changes = 0, hasAddons = false;
+  // The workspace doesn't wait for add-ons.
+  let changes = 0, hasAddons = false, addonsLoaded = $state(false);
   async function loadAddons() {
     const change = ++changes;
     try {
       const all = await api<Addon[]>('addons');
       if (change === changes) setThemes(all.flatMap(addon => addon.themes ?? []));
-      const addons = all.filter(addon => addon.web);
-      if (!addons.length && !hasAddons) return;
       const { pageModules } = await import('./addon-page');
-      const added = await loadUiExtensions(reserved, { ...modules, ...pageModules(addons) }, disabled);
+      const pages = pageModules(all), some = Object.keys(pages).length > 0;
+      if (!some && !hasAddons) return;
+      const added = await loadUiExtensions(reserved, { ...modules, ...pages }, disabled);
       if (change !== changes) return;
-      hasAddons = addons.length > 0;
+      hasAddons = some;
       registry = added;
     } catch (error) { if (!handleUnauthorized(error)) console.error('Could not load add-ons.', error); }
+    finally { if (change === changes) addonsLoaded = true; }
   }
   $effect(() => { if (ready()) untrack(() => void loadAddons()); });
   $effect(() => {
     if (!ready()) return;
-    if (registry.usesHostExtensions) void refresh();
-    return () => { request?.abort(); request = undefined; host = undefined; checked = false; };
+    void refresh();
+    return () => { request?.abort(); request = undefined; host = undefined; checked = addonsLoaded = false; };
   });
 
   async function search(query: string, context: UiContext): Promise<SwitcherItem[]> {
@@ -88,7 +89,8 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     async load() { registry = await loading; },
     ensureHost() { if (!host && !request) void refresh(); },
     get registry() { return registry; },
-    get checkingHost() { return registry.usesHostExtensions && !checked; },
+    /** A panel can still turn up. */
+    get loading() { return !checked || !addonsLoaded; },
     get host() { return host; }
   };
 }

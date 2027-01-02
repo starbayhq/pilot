@@ -58,9 +58,8 @@ max_concurrent_runs = 2
 
 [extensions]
 # Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search,
-# MCP servers in Settings (pilot.mcp), add-ons from a chat or Settings (pilot.add-ons), coding, Bash and Eclipse Notes.
-# Add "eclipse" to disabled to turn off the notebook for all signed-in clients.
-# Settings → Extensions controls the Eclipse interface in each browser.
+# MCP servers in Settings (pilot.mcp), add-ons from a chat or Settings (pilot.add-ons), coding and Bash.
+# Settings → Add-ons turns Pilot’s own add-ons on and off, such as Notes.
 # Use add to keep current and future defaults. Codemode combines and filters diagnostics.
 # add = ["codemode"]
 # Explicitly opt out of a default capability.

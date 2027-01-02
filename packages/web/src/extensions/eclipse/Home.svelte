@@ -63,7 +63,8 @@
 
   const interfaceFeatures = new Map([
     ['prompt-starters', 'Prompt starters'],
-    ['eclipse', 'Eclipse themes and welcome screen']
+    ['eclipse', 'Eclipse themes and welcome screen'],
+    ['addon.notes', 'Notes']
   ]);
   const serverFeatures = new Map([
     ['pilot.delegate', 'Run delegated tasks in parallel'],
@@ -76,7 +77,6 @@
     ['pilot.web-artifacts', 'Publish web previews'],
     ['pilot.web-search', 'Search the web via the model provider'],
     ['pilot.public-web', 'Read public URLs and search the web'],
-    ['eclipse', 'Store notes'],
     ['pilot.coding', 'Edit and publish project files'],
     ['pilot.bash', 'Run Bash and local background jobs'],
     ['pilot.project-read', 'Read and search project files'],

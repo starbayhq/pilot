@@ -7,8 +7,8 @@
   import { onMount, tick, untrack } from 'svelte';
   import { chatDate } from '../../lib/dates';
   import Icon from '../../lib/Icon.svelte';
-  import { noteRequest } from './notes/commands';
-  import { keepUnsaved, readUnsaved, request, read, remember } from './notes/api.js';
+  import { noteRequest } from './open';
+  import { keepUnsaved, readUnsaved, request, read, remember } from './api.js';
 
   let { context } = $props();
   let search = $state(), editor = $state(), Editor = $state.raw();
@@ -98,7 +98,7 @@
         try {
           // Start loading the editor and the note together. A capture already has the saved record.
           const [module, note] = await Promise.all([
-            import('./notes/Editor.svelte'),
+            import('./Editor.svelte'),
             wanted ? request('/' + encodeURIComponent(wanted)) : record
           ]);
           if (disposed) return;
@@ -189,7 +189,7 @@
     if (event.isComposing || !rows.length || loading) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       selected = (selected + rows.length + (event.key === 'ArrowDown' ? 1 : -1)) % rows.length;
-      document.getElementById('eclipse-row-' + rows[selected].id)?.scrollIntoView({ block:'nearest' });
+      document.getElementById('note-row-' + rows[selected].id)?.scrollIntoView({ block:'nearest' });
     } else if (event.key === 'Enter') void enter('note', { id:rows[selected].id });
     else return;
     event.preventDefault();
@@ -201,7 +201,7 @@
     if (back) {
       const id = draft.id;
       await enter('list', { focus:false });
-      if (!disposed) (document.getElementById('eclipse-row-' + id) ?? search)?.focus();
+      if (!disposed) (document.getElementById('note-row-' + id) ?? search)?.focus();
       return false;
     }
     busy = true;
@@ -260,7 +260,7 @@
 
 <svelte:window onfocus={revisit} onpagehide={() => { if (draft?.dirty) void save(true); }}/>
 <svelte:document onvisibilitychange={() => { if (document.hidden && draft?.dirty) void save(true); }}/>
-<section id="eclipse-notes">
+<section id="notes">
   <header>
     {#if draft}
       <button type="button" class="back" aria-label="Back to notes" disabled={busy} onclick={() => enter('list')}><Icon name="chevron"/>Notes</button>
@@ -329,12 +329,12 @@
     <div class="search-box">
       <Icon name="search"/>
       <input class="search" type="search" role="combobox" aria-label="Search notes" aria-autocomplete="list"
-        aria-controls="eclipse-list" aria-expanded="true" aria-activedescendant={rows[selected] ? 'eclipse-row-' + rows[selected].id : undefined}
+        aria-controls="note-list" aria-expanded="true" aria-activedescendant={rows[selected] ? 'note-row-' + rows[selected].id : undefined}
         bind:this={search} placeholder="Search notes…" value={query} oninput={filter} onkeydown={listKeys}/>
     </div>
-    <div class="rows" id="eclipse-list" role="listbox" aria-label="Saved notes" aria-busy={loading}>
+    <div class="rows" id="note-list" role="listbox" aria-label="Saved notes" aria-busy={loading}>
       {#each rows as note, i (note.id)}
-        <button type="button" id={'eclipse-row-' + note.id} role="option" aria-selected={i === selected}
+        <button type="button" id={'note-row-' + note.id} role="option" aria-selected={i === selected}
           class="row" disabled={busy || loading} onfocus={() => selected = i} onclick={() => enter('note', { id:note.id })}>
           <strong>{#if note.pinned}<span class="dot" aria-label="Pinned"></span>{/if}{note.title || 'Untitled'}</strong>
           <time datetime={new Date(note.updated_at).toISOString()}>{chatDate.format(note.updated_at)}</time>

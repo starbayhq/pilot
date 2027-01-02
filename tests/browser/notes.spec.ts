@@ -7,7 +7,7 @@ async function openNote(page: Page, harness: Harness) {
   await openWorkspace(page, harness);
   const opener = page.getByRole('button', { name: 'Show sidebar', exact: true });
   await expect(opener).toBeVisible();
-  const endpoint = harness.url + '/api/v1/extensions/eclipse/notes';
+  const endpoint = harness.url + '/api/v1/extensions/addon.notes/notes';
   const headers = { Origin: harness.origin };
   const created = await page.request.post(endpoint, { headers, data: { body: 'Original' } });
   await expect(created).toBeOK();

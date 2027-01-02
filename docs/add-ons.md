@@ -8,9 +8,9 @@ An add-on gives Pilot something new: tools for the model, instructions, a comman
 
 [Goal](../addons/goal/server.mjs) comes with Pilot and is off at first. Turn it on under **Included with Pilot**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
 
-## Turn off Palettes
+## Turn off Notes or Palettes
 
-Palettes also comes with Pilot and is on at first. It adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. If you turn it off while you use one of them, Pilot shows its usual theme and remembers your choice.
+These two also come with Pilot and are on at first. [Notes](using-pilot.md#notes) keeps Markdown notes beside the chat. Palettes adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. Turning one off removes it from every browser and keeps your notes and your choice of theme.
 
 ## Add one
 
@@ -164,6 +164,17 @@ To put something in another place, export a function under the name of that plac
 | `update(context)` | Something in `context` changed, such as the draft. |
 | `destroy()` | The view goes away. |
 | `beforeLeave(back)` | Only in a panel, before the user leaves it. Return `false` to keep it open. |
+
+To offer something for the text that the user selects in a chat, add a button beside **Quote**:
+
+```js
+selectionActions: [{
+  label: 'Add to standup',
+  async run({ body }, context) { await context.request('/note', { method: 'POST', body }); }
+}]
+```
+
+`run` gets the text as Markdown in `body`, a link to the message in `source` and an `id` that stays the same when the user tries again. Return `{ url, label }` to show a link in place of the button. Throw an error to show its message.
 
 The styles of the page apply to your elements. Use its colors, such as `var(--muted)`, `var(--line)` and `var(--accent-text)`, to follow the theme.
 

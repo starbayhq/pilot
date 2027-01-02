@@ -1,4 +1,4 @@
-import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, silenceFirstStream, streamSnapshot, waitForApproval } from './actions.ts';
+import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, silenceFirstStream, streamSnapshot, waitForApproval, offerNotes } from './actions.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -1534,8 +1534,8 @@ test('keeps project changes beside the chat and refreshes after a command', asyn
   await withBrowserHost({ ...options, mockResponse: () => fauxAssistantMessage([
     fauxToolCall('bash', { command: 'pwd' }), fauxToolCall('bash', { command: 'ls' })
   ], { stopReason: 'toolUse' }) }, async host => {
-    await page.route('**/api/v1/extensions', route => route.fulfill({ json: ['eclipse'] }));
-    await page.route('**/extensions/eclipse/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
+    await offerNotes(page);
+    await page.route('**/extensions/addon.notes/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
     await openWorkspace(page, host);
     await send(page, 'Check the project');
     const approve = page.getByRole('button', { name: 'Approve', exact: true });

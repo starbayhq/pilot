@@ -6,7 +6,7 @@ Publish your extension as a Git repository. The operator clones it on the machin
 
 ## Learn from the bundled extensions
 
-Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Add-ons** and reloading.
+Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) through its UI slots and themes. [Notes](../packages/web/src/addons/notes/index.ts) has a panel, commands and search results, and [a server part](../addons/notes/server.mjs) that keeps the data. Try disabling each example in **Settings → Add-ons** and reloading.
 
 [Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) and [Logbook](../packages/web/src/lib/McpAdd.svelte) are off by default. Their switches show or hide setup buttons in **Settings → MCP** immediately. Pilot loads the forum form on demand. Logbook uses the standard add-server form with a fixed name. These buttons are specific to Settings and add no public component slot.
 
@@ -125,9 +125,9 @@ Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context
 
 ### Respond to server capabilities
 
-Set `usesHostExtensions: true` on the UI extension to request the shared list of enabled host extension IDs. Pilot fetches it after sign-in and updates `context.hostExtensions` when it arrives. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
+`context.hostExtensions` lists the enabled host extensions. Pilot fetches it after sign-in. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
 
-Eclipse checks `context.hostExtensions?.includes('eclipse')` before [offering Notes](../packages/web/src/extensions/eclipse/index.ts), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
+For example, `/logbook` checks `context.hostExtensions?.includes('mcp.logbook')` [before it is offered](../packages/web/src/lib/default-commands.ts). Server routes enforce access independently.
 
 ## Add a component
 

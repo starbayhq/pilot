@@ -27,15 +27,6 @@ describe('workspace extensions', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it('only requests host capabilities for registered extensions', async () => {
-    const modules = {
-      a: async () => ({ id: 'a', usesHostExtensions: true }),
-      b: async () => ({ id: 'b', usesHostExtensions: true, commands: [command('/new')] })
-    };
-    expect((await loadUiExtensions(['/new'], modules, new Set(['a']))).usesHostExtensions).toBe(false);
-    expect((await loadUiExtensions(['/new'], modules)).usesHostExtensions).toBe(true);
-  });
-
   it('skips disabled modules before import and lets enabled extensions claim their commands', async () => {
     const first = vi.fn(async () => ({ id: 'a', commands: [command('/shared')] }));
     const modules = { a: first, b: async () => ({ id: 'b', commands: [command('/shared')] }) };
@@ -77,12 +68,12 @@ describe('workspace extensions', () => {
       b: async () => ({ id: 'b', commands: [{ command: '/bad' }] }) as unknown as UiExtension,
       c: async () => ({ id: 'c', newConversation: vi.fn(), composerActions: 'broken' }) as unknown as UiExtension,
       d: async () => ({ id: 'd', commands: [command('/hello')] }),
-      e: async () => ({ id: 'e', usesHostExtensions: 'false' }) as unknown as UiExtension
+      e: async () => ({ id: 'e', selectionActions: [{ label: 'Save' }] }) as unknown as UiExtension
     });
     expect(registry.errors).toHaveLength(4);
     expect(registry.newConversation).toEqual([]);
     expect(registry.errors[2]).toContain('composerActions');
-    expect(registry.errors[3]).toContain('usesHostExtensions');
+    expect(registry.errors[3]).toContain('selected text');
     expect(registry.commands.map(item => item.command)).toEqual(['/hello']);
   });
 

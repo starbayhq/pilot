@@ -154,18 +154,17 @@ calls the model, and the reply streams to your browser as server-sent events.
 
 [**Eclipse**](packages/web/src/extensions/eclipse/README.md) is the theme
 Pilot comes with. It has a light and a dark palette, a welcome screen that
-looks like a terminal and a Markdown notebook beside the chat. Nine more
-palettes, such as Nord and Gruvbox, come as [an add-on](docs/add-ons.md).
+looks like a terminal and its own fonts. Nine more palettes, such as Nord and
+Gruvbox, and a Markdown notebook beside the chat come as [add-ons](docs/add-ons.md).
 
 | Starship Dawn, with the welcome screen | Starship Day, with a note open |
 | --- | --- |
-| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/extensions/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](packages/web/src/extensions/eclipse/screenshots/notes.png) |
+| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/extensions/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](docs/screenshots/notes.png) |
 
 The notebook is there for quick notes. For notes you want to keep, we recommend
 [Logbook](https://logbook.starbayhq.com/). It stores them as Markdown files,
 works offline, and lets Pilot search and read them. By default, Pilot asks
-before changing a note. Once you [connect it](docs/server.md#connect-logbook), it takes the
-notebook’s place.
+before changing a note. You can [connect it](docs/server.md#connect-logbook) and turn the notebook off.
 
 Prefer it plain? Turn Eclipse off in **Settings → Add-ons**. Pilot then
 follows your device, with Starship Dawn in dark mode and Starship Day in

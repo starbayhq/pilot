@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 const chat = 'https://eclipse.test/chats/fixture';
-const capture = await readFile(new URL('../../packages/web/src/extensions/eclipse/notes/capture.js', import.meta.url), 'utf8');
+const capture = await readFile(new URL('../../packages/web/src/lib/capture.js', import.meta.url), 'utf8');
 
 async function fixture(page: Page, rows: string, hash: string, activity = '') {
   await page.route('https://eclipse.test/**', route => {

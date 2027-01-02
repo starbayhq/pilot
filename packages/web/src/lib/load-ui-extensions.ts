@@ -1,13 +1,13 @@
 import type { bundledModules } from './bundled-ui-extensions';
-import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel } from './ui-extensions';
+import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel, UiSelectionAction } from './ui-extensions';
 
 const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
 export type UiSlotEntry = { id: string; component: UiComponent };
 
 export class UiRegistry {
   ids: string[] = [];
-  usesHostExtensions = false;
   commands: UiCommand[] = [];
+  selectionActions: UiSelectionAction[] = [];
   search: { id: string; search: NonNullable<UiExtension['search']> }[] = [];
   panel: { id: string; panel: NonNullable<UiExtension['panel']> }[] = [];
   sidebar: UiSlotEntry[] = [];
@@ -52,7 +52,7 @@ const bundled = new Map([
   ['discourse', { name: 'Discourse', description: 'Connect forums under MCP. Existing connections work even when this is off.' }],
   ['logbook', { name: 'Logbook', description: 'Connect your notes under MCP. Turning this off keeps Logbook connected.' }],
   ['prompt-starters', { name: 'Prompt starters', description: 'Insert a prompt in a new chat with the Starters menu or /starter.' }],
-  ['eclipse', { name: 'Eclipse', description: 'Customize themes and fonts, see workspace details in new chats and keep Markdown notes.' }]
+  ['eclipse', { name: 'Eclipse', description: 'Customize fonts and accents, and see workspace details in new chats.' }]
 ]);
 
 export function extensionDetails(id: string) {
@@ -88,9 +88,6 @@ export async function loadUiExtensions(
       for (const field of ['search', 'panel'] as const) {
         if (extension[field] !== undefined && typeof extension[field] !== 'function') throw new Error(`Expected a function for ${field}.`);
       }
-      if (extension.usesHostExtensions !== undefined && typeof extension.usesHostExtensions !== 'boolean') {
-        throw new Error('Expected a boolean for usesHostExtensions.');
-      }
       const entries = extension.commands === undefined ? [] : extension.commands;
       if (!Array.isArray(entries)) throw new Error('Expected an array of commands.');
       const names = new Set<string>();
@@ -103,12 +100,16 @@ export async function loadUiExtensions(
         if (commands.has(entry.command) || names.has(entry.command)) throw new Error(`Duplicate command ${entry.command}.`);
         names.add(entry.command);
       }
+      const selectionActions = extension.selectionActions ?? [];
+      if (!Array.isArray(selectionActions) || selectionActions.some(action => typeof action?.label !== 'string' || !action.label.trim() || typeof action.run !== 'function')) {
+        throw new Error('Each action for selected text needs a label and a run function.');
+      }
       // Commit the whole contribution after validation, so a broken extension claims no names.
       for (const name of names) commands.add(name);
-      if (extension.usesHostExtensions === true) registry.usesHostExtensions = true;
       if (extension.panel) registry.panel.push({ id, panel: extension.panel });
       if (extension.search) registry.search.push({ id, search: extension.search });
       registry.commands.push(...entries);
+      registry.selectionActions.push(...selectionActions);
       for (const slot of slots) {
         const component = extension[slot];
         if (component) registry[slot].push({ id, component });

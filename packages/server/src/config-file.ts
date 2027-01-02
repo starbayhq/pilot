@@ -4,7 +4,7 @@ import { parse, type TomlError } from 'smol-toml';
 
 export type ConfigFile = { path: string; parsed: unknown };
 
-// Only an explicit selection activates a configured path, including an Eclipse pin.
+// Only an explicit selection activates a configured path.
 // This runs before schema validation. Leave malformed selections to loadConfig.
 export function selectsHostModule({ modules, enabled, add }: Record<string, unknown> = {}) {
   const selected = enabled ?? add;

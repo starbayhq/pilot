@@ -1,22 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.ts';
-import { loadExtensionModules } from '../src/extensions.ts';
+
+const { default: notes } = await import(join(import.meta.dirname, '../../../addons/notes/server.mjs'));
 
 let root: string, dataDir: string, call: Awaited<ReturnType<typeof connect>>;
 
 async function connect() {
-  const config = await loadConfig(join(root, 'config.toml'));
-  const modules = await loadExtensionModules(config.extensionModules, config.dataDir);
-  const eclipse = modules.find(mod => mod.name === 'eclipse');
-  if (!eclipse?.fetch) throw new Error('Missing Eclipse notes handler.');
-  const fetch = eclipse.fetch;
+  const { fetch } = notes({ dataDir });
   return async (method: string, suffix = '', data?: unknown) => {
-    const url = new URL('https://pilot.example/sub/api/v1/extensions/eclipse/notes' + suffix);
+    const url = new URL('https://pilot.example/sub/api/v1/extensions/addon.notes/notes' + suffix);
     const request = new Request(url, {
       method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
@@ -27,9 +23,9 @@ async function connect() {
 }
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'eclipse-notes-'));
-  await writeFile(join(root, 'config.toml'), '');
-  dataDir = join(root, 'data/extensions/eclipse');
+  root = await mkdtemp(join(tmpdir(), 'pilot-notes-'));
+  dataDir = join(root, 'extensions/addon.notes');
+  await mkdir(dataDir, { recursive: true });
   call = await connect();
 });
 afterEach(async () => {
@@ -50,6 +46,16 @@ it('keeps notes across clients in one private SQLite file created on first use',
   expect((await other('GET', '/' + saved.id)).data).toEqual(saved);
   expect((await stat(join(dataDir, 'notes.sqlite'))).mode & 0o777).toBe(0o600);
   expect((await readdir(dataDir)).every(file => file.startsWith('notes.sqlite'))).toBe(true);
+});
+
+it('keeps using the notes from before it was an add-on', async () => {
+  const { data: { id } } = await call('POST', '', { body: 'From 0.9.1' });
+  await rename(dataDir, join(root, 'extensions/eclipse'));
+  await mkdir(dataDir);
+  const later = await connect();
+  expect((await later('GET')).data.notes).toMatchObject([{ id }]);
+  await later('POST', '', { body: 'From 0.9.2' });
+  expect(await readdir(dataDir)).toEqual([]);
 });
 
 it('requires every literal term, ranks title matches and returns summaries', async () => {

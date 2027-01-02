@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type * as AddonPage from '../src/lib/addon-page';
-import type { UiContext } from '../src/lib/ui-extensions';
+import type { UiContext, UiPassage } from '../src/lib/ui-extensions';
 import { loadSvelteModule } from './svelte-module';
 
 const context = { draft: 'Hello', canEditDraft: true } as UiContext;
@@ -12,10 +12,14 @@ describe('the page part of an add-on', () => {
   it('sends its requests to its own server part', async () => {
     const fetch = vi.fn(async (_path: string, _init?: RequestInit) => new Response());
     vi.stubGlobal('fetch', fetch);
-    const { commands } = page.pageExtension('addon.sample', { commands: [{ command: '/count', label: 'Count',
-      run: (context: AddonPage.AddonContext) => context.request('/count', { method: 'POST' }).then(() => {}) }] });
+    const { commands, selectionActions } = page.pageExtension('addon.sample', {
+      commands: [{ command: '/count', label: 'Count', run: (context: AddonPage.AddonContext) => context.request('/count', { method: 'POST' }).then(() => {}) }],
+      selectionActions: [{ label: 'Keep', run: ({ body }: UiPassage, context: AddonPage.AddonContext) => context.request('/keep', { body }).then(() => {}) }]
+    });
     await commands![0]!.run(context);
+    await selectionActions![0]!.run({ id: '1', body: 'This', source: { url: '', title: '' } }, context);
     expect(fetch.mock.calls[0]).toEqual([expect.stringMatching(/\/api\/v1\/extensions\/addon\.sample\/count$/), { method: 'POST' }]);
+    expect(fetch.mock.calls[1]).toEqual([expect.stringMatching(/addon\.sample\/keep$/), { body: 'This' }]);
   });
 
   it('keeps a panel’s view while its context changes', () => {

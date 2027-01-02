@@ -1,7 +1,4 @@
-import {
-  captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace,
-  refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot
-} from './actions.ts';
+import { captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot, offerNotes } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { signInCode } from '../../packages/server/src/auth.ts';
@@ -477,8 +474,8 @@ test('runs an extension command from the composer and quick switcher', async ({p
 });
 
 test('isolates failed extension search actions and sidebar views', async ({ page, harness, message }) => {
-  await page.route('**/api/v1/extensions', route => route.fulfill({ json: ['eclipse'] }));
-  await page.route('**/extensions/eclipse/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
+  await offerNotes(page);
+  await page.route('**/extensions/addon.notes/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
   await page.route('**/assets/prompt-starters-*.js', route => route.fulfill({
     contentType: 'text/javascript',
     body: `export default { id: 'prompt-starters', panel() {

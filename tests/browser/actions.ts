@@ -21,6 +21,11 @@ export async function openWorkspace(page: Page, host: Host) {
   await page.goto(host.url);
 }
 
+/** The host that tests share has no add-ons. */
+export const offerNotes = (page: Page) => page.route('**/api/v1/addons', route => route.fulfill({ json: [
+  { id: 'notes', name: 'Notes', description: 'Keeps notes.', source: 'Pilot', on: true }
+] }));
+
 // Install a snapshot or other routes before the first navigation.
 export async function seedChats(request: APIRequestContext, host: Host, titles: string[], archivedTitle?: string) {
   const api = await authenticate(request, host);

@@ -123,8 +123,7 @@ export async function loadConfig(file?: string | ConfigFile) {
   const entries = Object.entries(selection?.modules ?? {});
   const modules = new Map(entries.map(([name, file]) => [name.trim(), file.trim()]));
   if (modules.size !== entries.length) throw invalid('extensions.modules Duplicate extension name');
-  // Pinning a bundled module replaces its path and requires explicit enablement.
-  const defaults = builtins.filter(entry => !entry.optIn && !modules.has(entry.name));
+  const defaults = builtins.filter(entry => !entry.optIn);
   const enabled = allowlist ?? new Set([...defaults.map(entry => entry.name), ...additions]);
   for (const name of disabled) {
     if (!catalog.has(name) && !modules.has(name) && !(parsed.mcp && /^mcp\.[A-Za-z0-9_-]+$/.test(name))) {
@@ -133,8 +132,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     enabled.delete(name);
   }
   for (const name of modules.keys()) {
-    const builtin = catalog.get(name);
-    if (builtin && !builtin.file) throw new Error(`Cannot replace built-in extension ${name}.`);
+    if (catalog.has(name)) throw new Error(`Cannot replace built-in extension ${name}.`);
     if (parsed.mcp && name.startsWith(mcpExtensionPrefix)) {
       throw new Error('extensions.modules cannot use the mcp. prefix when [mcp] is configured.');
     }
@@ -153,11 +151,12 @@ export async function loadConfig(file?: string | ConfigFile) {
     console.warn('Ignored extensions.project_shell: pilot.coding and pilot.bash are disabled. Enable at least one to make Docker available in Settings.');
   }
   const extensionModules = [...enabled].flatMap(name => {
-    const file = modules.get(name) ?? catalog.get(name)?.file;
+    const file = modules.get(name);
     if (file) return [{ name, file: resolve(root, file) }];
     if (catalog.has(name) || enabledMcp.has(name)) return [];
     throw new Error(`Unknown extension ${name}. Set its path in extensions.modules.`);
   });
+  const notesOff = !enabled.delete('eclipse');
   const workspaceEnabled = enabled.has('pilot.workspace');
   const workspace = selection?.workspace_root?.trim();
   if (workspaceEnabled && !workspace) throw new Error('Set extensions.workspace_root when enabling pilot.workspace.');
@@ -179,7 +178,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: parsed.agent?.instructions ? resolve(root, parsed.agent.instructions.trim()) : defaultInstructions(root),
     agentModel: parsed.agent?.model,
-    enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
+    enabledExtensions: [...enabled], notesOff, extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',
       ssh_config: dev.ssh_config && resolve(root, dev.ssh_config) } : undefined,

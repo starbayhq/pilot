@@ -167,15 +167,20 @@ test('turns on an add-on that comes with Pilot in Settings, without a reload', a
   });
 });
 
-test('keeps a theme that moved into an add-on, and has it before the add-ons load', async ({ page }) => {
+test('keeps a theme and an open panel that moved into add-ons, and has the theme before these load', async ({ page }) => {
   await withBrowserHost({ withAddons: true }, async host => {
-    await page.addInitScript(() => localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'dark', darkTheme: 'eclipse-nord' })));
+    // As version 0.9.1 left them.
+    await page.addInitScript(base => {
+      localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'dark', darkTheme: 'eclipse-nord' }));
+      localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: true, view: 'eclipse' }));
+    }, new URL(host.url).pathname);
     const nord = async () => {
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'palettes.nord');
       await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(46, 52, 64)');
     };
     await openWorkspace(page, host);
     await nord();
+    await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
     await page.route('**/api/v1/addons', () => {}); // Never answers.
     await page.reload();
     await nord();

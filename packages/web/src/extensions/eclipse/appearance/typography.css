@@ -51,7 +51,7 @@
   .activity-heading .tool { font-family:var(--pilot-font-mono); font-size:var(--eclipse-meta); }
   time { font-variant-numeric:tabular-nums; }
 
-  .markdown, :where(#eclipse-notes) .preview {
+  .markdown, :where(#notes) .preview {
     :is(h1,h2,h3) { font-weight:600; letter-spacing:-.02em; }
     strong { font-weight:650; }
     :not(pre) > code { font-size:max(.85em,var(--eclipse-code)); }
@@ -63,7 +63,7 @@
     #workspace-navigation > nav a { font-weight:430; }
     #workspace-navigation > nav a[aria-current="page"] { font-weight:600; }
     .speaker { font-size:.8125rem; }
-    #eclipse-notes .preview { font-size:.9375rem; line-height:1.65; }
+    #notes .preview { font-size:.9375rem; line-height:1.65; }
     .markdown {
       h1 { font-size:1.45em; }
       h2 { font-size:1.25em; }

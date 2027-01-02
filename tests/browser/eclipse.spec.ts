@@ -20,15 +20,9 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   const showSidebar = page.getByRole('button', { name: 'Show sidebar', exact: true });
   const home = page.getByRole('heading', { name: 'What are we working on?' });
   const palettes = page.locator('meta[name="pilot-theme"][data-extension="eclipse"]');
-  const requests: string[] = [];
-  page.on('request', request => {
-    if (request.url().includes('/api/v1/extensions')) requests.push(request.url());
-  });
   async function toggle(enabled: boolean) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await expect(settings.getByRole('tab', { name: 'Skills' })).toBeVisible();
-    if (enabled) expect(requests).toEqual([harness.url + '/api/v1/extensions']);
     await settings.getByRole('tab', { name: 'Add-ons' }).click();
     const eclipse = settings.getByRole('checkbox', { name: 'Eclipse', exact: true });
     await expect(eclipse).toBeChecked({ checked: !enabled });
@@ -78,27 +72,17 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(root).toHaveAttribute('data-eclipse-ui-font', 'jetbrains');
   await expect(root).toHaveAttribute('data-eclipse-chat-font', 'system');
 
-  requests.length = 0;
   await toggle(false);
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
   await expect(home).toHaveCount(0);
-  expect(requests).toEqual([]);
-  // Files needs the host list even when the browser has no Eclipse commands or panels.
-  await page.route(harness.url + '/api/v1/extensions', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
-  }, { times: 1 });
-  await send(page, '/files');
-  await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa'); // This one is from another add-on.
+  // These two are add-ons of their own.
+  await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa');
   await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
   await expect(message).toHaveCSS('font-family', /Instrument Sans/);
   await expect(palettes).toHaveCount(0);
   await message.fill('/notes');
-  await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /Open notes/ })).toBeVisible();
   await message.clear();
   await toggle(true);
   await expect(home).toBeVisible();
@@ -258,7 +242,7 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
   await notes.getByRole('button', { name: 'Edit', exact: true }).click();
   const save = Promise.withResolvers<Route>();
-  await page.route('**/extensions/eclipse/notes/*', route => save.resolve(route), { times: 1 });
+  await page.route('**/extensions/addon.notes/notes/*', route => save.resolve(route), { times: 1 });
   await editor.fill('Private note');
   await insert.click();
   await page.goBack();
@@ -331,7 +315,7 @@ test('quotes selected Markdown above the draft without sending or dropping attac
 test('saves one note on retry after a lost response and scrolling the selection out of view', async ({ page, harness }) => {
   await openWorkspace(page, harness);
   await send(page, 'Example\n\n```text\nwide ' + 'x'.repeat(450) + '\n```');
-  const endpoint = harness.url + '/api/v1/extensions/eclipse/notes';
+  const endpoint = harness.url + '/api/v1/extensions/addon.notes/notes';
   await page.route(endpoint, async route => {
     await route.fetch();
     await route.abort();
@@ -410,7 +394,7 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   expect(sent[0]).toMatchObject({ body: 'Local echo: Keep this', source: { url: expect.stringContaining('#message-') } });
   const notebook = page.getByRole('dialog', { name: 'Notes', exact: true });
   await expect(notebook).toBeHidden();
-  const own = () => page.request.get(harness.url + '/api/v1/extensions/eclipse/notes').then(async response => (await response.json()).total);
+  const own = () => page.request.get(harness.url + '/api/v1/extensions/addon.notes/notes').then(async response => (await response.json()).total);
   expect(await own()).toBe(0);
   // The same selection can go to Notes too.
   await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeInViewport({ ratio: 1 });
@@ -455,12 +439,12 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   await expect(logbook.first()).toHaveAttribute('href', openLogbook.pathname + '?path=Daily%2FNew%3F%20%231.md');
 });
 
-test.describe('when the host opts out of Notes', () => {
+test.describe('when the configuration leaves out Notes by its old name', () => {
   test.use({ extensions: 'disabled = ["eclipse"]' });
-  test('keeps Eclipse appearance and home without Notes actions or requests', async ({ page, harness, message }) => {
+  test('offers no Notes, until the owner turns it on in Settings', async ({ page, harness, message }) => {
     const requests: string[] = [];
     page.on('request', request => {
-      if (request.url().includes('/extensions/eclipse/')) requests.push(request.url());
+      if (request.url().includes('/extensions/addon.notes/')) requests.push(request.url());
     });
     await openWorkspace(page, harness);
     const features = page.getByRole('button', { name: 'Enabled features' });
@@ -483,6 +467,16 @@ test.describe('when the host opts out of Notes', () => {
     await message.press('Enter');
     await expect(message).toHaveValue(/^Write a handoff note[^]*tokens\.$/);
     expect(requests).toEqual([]);
-    expect((await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes')).status()).toBe(404);
+    expect((await page.request.get(harness.url + '/api/v1/extensions/addon.notes/notes')).status()).toBe(404);
+    await message.fill('/settings');
+    await message.press('Enter');
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
+    await page.getByRole('checkbox', { name: 'Notes' }).check();
+    await expect(page.getByText('Turned Notes on.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog.settings')).toHaveCount(0);
+    await message.fill('/new-note');
+    await message.press('Enter');
+    await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toBeFocused();
   });
 });

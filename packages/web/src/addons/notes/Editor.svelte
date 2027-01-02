@@ -106,14 +106,14 @@
   textarea::placeholder { color:var(--muted); }
   .composing textarea { color:var(--pilot-foreground); }
   .composing .paint { visibility:hidden; }
-  .paint :global(.eclipse-md-heading),.paint :global(.eclipse-md-box) { color:var(--note-accent-ink); }
-  .paint :global(.eclipse-md-mark),.paint :global(.eclipse-md-fence),.paint :global(.eclipse-md-url) { color:var(--muted); }
-  .paint :global(.eclipse-md-code),.paint :global(.eclipse-md-codeblock) { color:var(--syntax-green); }
-  .paint :global(.eclipse-md-bullet),.paint :global(.eclipse-md-quote-mark),.paint :global(.eclipse-md-hr) { color:var(--syntax-gold); }
-  .paint :global(.eclipse-md-bold),.paint :global(.eclipse-md-heading) { font-weight:bold; }
-  .paint :global(.eclipse-md-link) { color:var(--syntax-blue); text-decoration:underline; }
-  .paint :global(.eclipse-md-strike),.paint :global(.eclipse-md-done) { color:var(--muted); text-decoration:line-through; }
-  .paint :global(.eclipse-md-italic),.paint :global(.eclipse-md-quote) { font-style:italic; }
+  .paint :global(.note-md-heading),.paint :global(.note-md-box) { color:var(--note-accent-ink); }
+  .paint :global(.note-md-mark),.paint :global(.note-md-fence),.paint :global(.note-md-url) { color:var(--muted); }
+  .paint :global(.note-md-code),.paint :global(.note-md-codeblock) { color:var(--syntax-green); }
+  .paint :global(.note-md-bullet),.paint :global(.note-md-quote-mark),.paint :global(.note-md-hr) { color:var(--syntax-gold); }
+  .paint :global(.note-md-bold),.paint :global(.note-md-heading) { font-weight:bold; }
+  .paint :global(.note-md-link) { color:var(--syntax-blue); text-decoration:underline; }
+  .paint :global(.note-md-strike),.paint :global(.note-md-done) { color:var(--muted); text-decoration:line-through; }
+  .paint :global(.note-md-italic),.paint :global(.note-md-quote) { font-style:italic; }
   .preview { padding:1rem 1.1rem 2rem; font-family:var(--pilot-font-chat); font-size:var(--eclipse-text,.875rem); line-height:var(--eclipse-leading,1.75); overflow-wrap:anywhere; }
   .preview :global(p) { margin:0 0 .8em; }
   .preview :global(:is(h1,h2,h3,h4,h5,h6)) { margin:1.4em 0 .55em; line-height:1.35; font-size:1em; font-weight:600; }

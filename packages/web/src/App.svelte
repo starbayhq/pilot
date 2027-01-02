@@ -24,6 +24,8 @@
   import type { AccessMode } from './lib/passkey';
   import Mark from './lib/Mark.svelte';
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
+  import Selection from './lib/Selection.svelte';
+  import { defaultCommands, defaultSelectionActions } from './lib/default-commands';
   import WorkspacePicker from './lib/WorkspacePicker.svelte';
   import Icon from './lib/Icon.svelte';
   import { api, ApiError, apiPath, controlTimeout, request, setUnauthorizedHandler, Unreachable } from './lib/api';
@@ -102,7 +104,8 @@
     const prefs = JSON.parse(localStorage.getItem(panelKey) ?? '{}');
     saved.open = prefs.open === true;
     saved.listHidden = prefs.listHidden === true;
-    if (typeof prefs.view === 'string') saved.view = prefs.view;
+    // Up to version 0.9.1, Notes was part of Eclipse.
+    if (typeof prefs.view === 'string') saved.view = prefs.view === 'eclipse' ? 'addon.notes' : prefs.view;
     saved.width = Number(prefs.width ?? localStorage.getItem('pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.width')) || 420;
   } catch { /* Preferences are optional. */ }
   let shownPanel = $state<string | null>(null);
@@ -362,8 +365,8 @@
   });
   const wantedView = $derived((shownIn === active && shownPanel) || saved.view);
   const showsTab = (id: string, useful?: boolean) => useful || (wantedView === id && (useful === undefined || (keepShown && shownPanel === id)));
-  // Wait for the host before falling back from a remembered extension. The built-in tabs are always available otherwise.
-  const waitingForPanel = $derived(!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view));
+  // Wait for the add-ons before falling back from a panel of one. The names of built-in tabs start with a slash.
+  const waitingForPanel = $derived(!shownPanel && extensions.loading && !!saved.view && !saved.view.startsWith('/'));
   const views: PanelView[] = $derived.by(() => {
     if (waitingForPanel) return [];
     const views: PanelView[] = uiRegistry.panels(uiContext);
@@ -378,7 +381,8 @@
   const sideView = $derived([wantedView, '/tasks', hasFiles || !changesUrl ? '/files' : '', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   const addonsEnabled = $derived(extensions.host?.includes('pilot.add-ons') ?? true);
-  let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
+  const commands = $derived([...uiRegistry.commands, ...defaultCommands.filter(({ command }) => !uiRegistry.commands.some(entry => entry.command === command))]);
+  let actions: Action[] = $derived([...builtInActions, ...commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
     run: () => runAction(() => entry.run(uiContext))
   }))]);
@@ -846,6 +850,7 @@
           {@render workspacePicker()}
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
+        <Selection context={uiContext} actions={[...uiRegistry.selectionActions, ...defaultSelectionActions]}/>
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
         {#if !waitingForPanel}
           {const label = $derived(sideOpen ? 'Hide sidebar' : 'Show sidebar')}

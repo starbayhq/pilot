@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { toMarkdown } from '../src/extensions/eclipse/notes/capture.js';
-import { editorBlocks, highlight, renderMarkdown, toggleTask, toggleTaskAt } from '../src/extensions/eclipse/notes/markdown.js';
+import { toMarkdown } from '../src/lib/capture.js';
+import { editorBlocks, highlight, renderMarkdown, toggleTask, toggleTaskAt } from '../src/addons/notes/markdown.js';
 
 interface FixtureElement {
   nodeName: string;

@@ -15,7 +15,7 @@ function closesFence(line, fence) {
 
 /* ------------------------------------------------------------- highlight */
 
-const span = (cls, text) => (text ? `<span class="eclipse-md-${cls}">${esc(text)}</span>` : "");
+const span = (cls, text) => (text ? `<span class="note-md-${cls}">${esc(text)}</span>` : "");
 
 // Inline marks, leftmost first: code, bold, italic, strikethrough, links and
 // bare URLs. Each keeps its markers, dimmed.
@@ -31,7 +31,7 @@ function inlineMarks(text) {
     out += esc(text.slice(last, at));
     last = at + token.length;
     const wrap = (cls, size) =>
-      `<span class="eclipse-md-${cls}">${span("mark", token.slice(0, size))}${inlineMarks(token.slice(size, -size))}${span("mark", token.slice(-size))}</span>`;
+      `<span class="note-md-${cls}">${span("mark", token.slice(0, size))}${inlineMarks(token.slice(size, -size))}${span("mark", token.slice(-size))}</span>`;
     if (m[1]) out += span("code", token);
     else if (m[2]) out += wrap("bold", 2);
     else if (m[3]) {
@@ -104,7 +104,7 @@ export function highlight(src, fence = null) {
     }
     let m = line.match(/^(\s{0,3})(#{1,6})(\s.*)?$/);
     if (m) {
-      out.push(`${esc(m[1])}<span class="eclipse-md-heading">${span("mark", m[2])}${inlineMarks(m[3] ?? "")}</span>`);
+      out.push(`${esc(m[1])}<span class="note-md-heading">${span("mark", m[2])}${inlineMarks(m[3] ?? "")}</span>`);
       continue;
     }
     if (RULE.test(line)) {
@@ -113,7 +113,7 @@ export function highlight(src, fence = null) {
     }
     m = line.match(/^(\s*)(>+)(.*)$/);
     if (m) {
-      out.push(`${esc(m[1])}${span("quote-mark", m[2])}<span class="eclipse-md-quote">${inlineMarks(m[3])}</span>`);
+      out.push(`${esc(m[1])}${span("quote-mark", m[2])}<span class="note-md-quote">${inlineMarks(m[3])}</span>`);
       continue;
     }
     m = line.match(LIST_ITEM);
@@ -122,7 +122,7 @@ export function highlight(src, fence = null) {
       const done = Boolean(box) && box[1] !== " ";
       const gap = done ? rest.match(/^\s*/)[0] : ""; // the strike starts at the words
       out.push(esc(indent) + span("bullet", marker) + esc(space) + (box ? span(done ? "box-done" : "box", box) : "") +
-        (done ? `${esc(gap)}<span class="eclipse-md-done">${inlineMarks(rest.slice(gap.length))}</span>` : inlineMarks(rest)));
+        (done ? `${esc(gap)}<span class="note-md-done">${inlineMarks(rest.slice(gap.length))}</span>` : inlineMarks(rest)));
       continue;
     }
     out.push(inlineMarks(line));

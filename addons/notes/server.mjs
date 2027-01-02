@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -60,8 +60,9 @@ function preview(body) {
 }
 
 function openNotes(directory) {
-  const file = join(directory, 'notes.sqlite');
-  // The factory receives Pilot's already-created, private extension directory.
+  // Up to version 0.9.1, Notes was part of Eclipse. Notes from then stay in its folder, so that an older Pilot still finds them.
+  const earlier = join(directory, '../eclipse/notes.sqlite');
+  const file = existsSync(earlier) ? earlier : join(directory, 'notes.sqlite');
   closeSync(openSync(file, 'a', 0o600));
   const db = new DatabaseSync(file, { timeout: 5000 });
   try {
@@ -228,11 +229,10 @@ function restoreNote(db, id) {
   return json(getNote(db, id));
 }
 
-export default function eclipse({ dataDir }) {
+export default function notes({ dataDir }) {
   let database;
   const db = () => database ??= openNotes(dataDir);
   return {
-    name: 'eclipse',
     async fetch(request, path) {
       try {
         const { method } = request;

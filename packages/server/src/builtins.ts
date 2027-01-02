@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import type { HostExtension, PilotRuntime, RuntimeOptions } from '@starbayhq/pilot-core';
 import { hostedSearchExtensionName, planExtensionName, questionExtensionName } from '@starbayhq/pilot-core/contracts';
 import { addonsExtensionName, attachmentsExtensionName, mcpSettingsName, otherChatsExtensionName, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
@@ -8,7 +7,7 @@ import type { ExtensionFetch } from './extensions.ts';
 export type RuntimeFlag = Extract<keyof RuntimeOptions, `${string}Enabled`>;
 type Context = { addons: Addons; dataDir: string; codingRoot?: string; workspaceRoot?: string; started: () => Promise<PilotRuntime> };
 type Builtin = {
-  name: string; optIn?: boolean; flag?: RuntimeFlag; file?: string; afterLocations?: boolean;
+  name: string; optIn?: boolean; flag?: RuntimeFlag; afterLocations?: boolean;
   open?(context: Context): Promise<{
     extension: HostExtension; fetch?: ExtensionFetch; close?: () => Promise<void>; routineServiceCheck?: RuntimeOptions['routineServiceCheck'];
     skillNames?(): string[];
@@ -35,7 +34,8 @@ export const builtins: readonly Builtin[] = [
   } },
   { name: projectCodingName },
   { name: projectShellName },
-  { name: 'eclipse', file: resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs') },
+  // The add-on Notes. Configurations from before it was one can leave it out or select it by this name.
+  { name: 'eclipse' },
   { name: 'pilot.workspace', optIn: true, afterLocations: true, async open({ workspaceRoot, dataDir }) {
     return { extension: await (await import('@starbayhq/pilot-core/workspace')).createWorkspaceExtension(workspaceRoot!, dataDir) };
   } },

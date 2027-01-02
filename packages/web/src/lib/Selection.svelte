@@ -1,8 +1,9 @@
 <script>
   import { onMount } from 'svelte';
 
-  /** Quote and Save for the text selected in a chat. Without `onsaved`, a link to what was saved takes the place of that action. */
+  /** Quote and the actions of add-ons for the text selected in a chat. A link that an action returns takes its place. */
   let { context, actions } = $props();
+  const offered = $derived(actions.filter(action => action.available?.(context) ?? true));
   let clip = $state.raw(null), clipBusy = $state('');
   let clipTimer, tracking = false, disposed = false;
 
@@ -15,8 +16,8 @@
   };
 
   async function loadCapture() {
-    try { return await import('./notes/capture.js'); }
-    catch (cause) { console.warn('Could not load Eclipse selection tools.', cause); }
+    try { return await import('./capture.js'); }
+    catch (cause) { console.warn('Could not load the tools for selected text.', cause); }
   }
 
   function selectionChanged() {
@@ -44,21 +45,20 @@
     clip = null;
   }
 
-  async function clipSelection({ label, save, onsaved }) {
+  async function act({ label, run }) {
     if (!clip || clipBusy || clip.conversationId !== context.conversationId) return;
     clipBusy = label;
     const captured = clip;
     captured.id ??= crypto.randomUUID();
     try {
-      const saved = await save({ id:captured.id, body:captured.body, source:captured.source });
+      const link = await run({ id:captured.id, body:captured.body, source:captured.source }, context);
       if (disposed || clip !== captured || captured.conversationId !== context.conversationId) return;
-      if (!onsaved) {
-        clip = { ...captured, error:'', saved:saved.url };
+      if (link) {
+        clip = { ...captured, error:'', links:{ ...captured.links, [label]:link } };
         return;
       }
       document.getSelection()?.removeAllRanges();
       clip = null;
-      await onsaved(saved);
     } catch (cause) {
       if (clip === captured) clip = { ...captured, error:cause.message };
     } finally {
@@ -82,16 +82,17 @@
   });
 </script>
 
-{#if clip && !clip.hidden && clip.conversationId === context.conversationId}
+{#if clip && !clip.hidden && clip.conversationId === context.conversationId && (context.canEditDraft || offered.length)}
   <div {@attach portal} class="save-clip" style:--x={clip.left + 'px'} style:top={clip.top + 'px'}>
     {#if context.canEditDraft}
       <button type="button" disabled={!!clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
     {/if}
-    {#each actions as action (action.label)}
-      {#if clip.saved && !action.onsaved}
-        <a href={clip.saved} target="_blank" rel="noreferrer">Saved. Open in Logbook</a>
+    {#each offered as action (action.label)}
+      {const link = $derived(clip.links?.[action.label])}
+      {#if link}
+        <a href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
       {:else}
-        <button type="button" disabled={!!clipBusy} onmousedown={e => e.preventDefault()} onclick={() => clipSelection(action)}>{clipBusy === action.label ? 'Saving…' : action.label}</button>
+        <button type="button" disabled={!!clipBusy} onmousedown={e => e.preventDefault()} onclick={() => act(action)}>{clipBusy === action.label ? 'Saving…' : action.label}</button>
       {/if}
     {/each}
     {#if clip.error}<span role="alert">{clip.error}</span>{/if}

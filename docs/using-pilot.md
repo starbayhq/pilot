@@ -153,7 +153,7 @@ If a message or a text file in it seems to contain an API key, a token or a priv
 
 ## Appearance and notes
 
-[Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to pick another theme, select **Light** for Starship Day, or use **System** to follow your device. Nine of the themes come from the add-on [Palettes](add-ons.md#turn-off-palettes). With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
+[Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to pick another theme, select **Light** for Starship Day, or use **System** to follow your device. Nine of the themes come from the add-on [Palettes](add-ons.md#turn-off-notes-or-palettes). With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
 
 To give your assistant a name, select **Pilot** beside **name** on Eclipse’s new chat screen. You can also choose **Rename your assistant** in **Settings → Account** or the quick switcher. Save a name of up to 40 characters, or clear it to go back to Pilot. The name appears above replies on every device. From your next message, even in an existing chat, the assistant knows what you call it. The same name works in Telegram, routines and side questions. The app, its settings and its alerts still say Pilot.
 
@@ -161,11 +161,27 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select text in the chat or in tool output and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), you can also choose **Save to Logbook** for a selection. **Open Logbook** in **Files**, or `/logbook`, opens it in a new browser tab. Notes stays available and separate, and the switcher searches only Notes. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+### Notes
+
+![A Markdown checklist open beside the workspace in Starship Day, with code wrapping enabled in Preview.](screenshots/notes.png)
+
+Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The first line becomes its title, and Pilot saves while you type. If your session ends before that, the text returns when you sign in again in the same tab. Write in Markdown and look at the result under **Preview**, where you can also check off tasks. In the editor, press **Ctrl+Enter** or **⌘Enter** on the line of a task. **Insert into message** puts the note into your draft.
+
+Select text in the chat or in tool output and choose **Quote** to put it above your draft, or **Save note** to keep it with a link to the message. The quick switcher finds notes by title, and the search field in Notes also looks inside them.
+
+Everyone who signs in to this Pilot shares the notes. Pilot sends one to a model only when you put it into a message. If two windows change the same note, Pilot asks which text to keep. A deleted note can be brought back for a moment with **Undo delete**.
+
+If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), use Notes for quick notes beside the chat and Logbook for those you want to keep. A selection then also offers **Save to Logbook**. **Open Logbook** in **Files**, or `/logbook`, opens it in a new browser tab. The two don’t sync, and the switcher searches only Notes.
+
+Notes is [an add-on](add-ons.md). Turn it off in **Settings → Add-ons**. Your notes stay in the data directory, and come back when you turn it on again. While it is off, `/notes` and `/new-note` open Logbook if that is connected.
+
+### Hand off work
 
 To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, the request asks Pilot to save the note there so you can refer to it by title in another chat.
 
-Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. The [Discourse and Logbook extensions](#mcp-servers) are off by default. Their switches take effect immediately. In the same place you [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal).
+### Turn these off
+
+Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Add-ons** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser. The [Discourse and Logbook extensions](#mcp-servers) are off by default. Their switches take effect immediately. In the same place you turn **Notes** and **Palettes** off for everyone, [add your own](add-ons.md) and turn on [Goal](add-ons.md#turn-on-goal).
 
 ## Routines
 
