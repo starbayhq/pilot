@@ -23,8 +23,8 @@ const positive = (...values) => values.find(value => Number.isSafeInteger(value)
 
 const copyOf = id => id + '-pilot';
 /**
- * Ollama’s own API, if this is Ollama. It says what a model can do, which the shared API leaves out. It also starts most
- * models with 4,096 tokens, and only a copy of a model can have more without a change to Ollama’s own settings.
+ * Ollama’s own API, if this is Ollama. It says what a model can do, which the shared API leaves out. On most
+ * computers it also starts models with 4,096 tokens, and only a copy can have more without a change to Ollama’s own settings.
  */
 async function ollama(url, key) {
   const root = url.replace(/\/v1$/, '');

@@ -273,7 +273,7 @@ Without an explicit `agent.model`, Pilot starts new chats with the connected Cha
 
 **The context window** is how much a model reads at once. Pilot takes it from the server where it can, and otherwise you enter the number that is set there. Pilot needs at least 8,192 tokens, and a chat with files or tools soon needs 32,000 or more.
 
-Ollama starts most models with only 4,096 tokens and refuses longer requests. Pilot therefore makes a copy of the model with the window that you choose, such as `qwen3:4b-pilot`. It uses the same files and takes no space. It goes when you remove the server or the model in Pilot.
+On a computer with less than 24 GB of graphics memory, Ollama [starts models with 4,096 tokens](https://docs.ollama.com/context-length) and refuses longer requests. Pilot therefore makes a copy of the model with the window that you choose, such as `qwen3:4b-pilot`. It uses the same files and takes no space. It goes when you remove the server or the model in Pilot.
 
 Choose a model that is made for tools, because Pilot always offers some. To leave a small model more room, [turn off](add-ons.md#choose-what-the-model-can-do) what you don’t need.
 
