@@ -48,6 +48,12 @@ A follow-up keeps the child conversation and gives it a new title. Pilot uses th
 
 For a running task, `delegation_status` reports tools that have not finished and the last 1,024 UTF-16 code units of each retained output. This is a progress summary. Open the child transcript when you need the assignment and full recorded conversation. <Source file="packages/core/src/workers.ts" />
 
+<Aside>
+
+Pilot has other workers that hold no conversation. One is a separate process that [opens a PDF](/handbook/files-and-artifacts/#the-model-gets-prepared-content) with PDFium. Another supervises a [background command](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply). <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
+
+</Aside>
+
 ## The slot pool bounds parallel work
 
 Several children can belong to one parent. Across the runtime, `pilot.delegation-slots` records active supervisor IDs. `maxConcurrentRuns`, default two, bounds that pool separately from top-level input admission. When the pool is full, another assignment returns a tool error. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
@@ -81,16 +87,16 @@ While a child waits for approval, its assignment remains active and retains its 
     { id: 'parent', label: 'Top-level response', layer: 'core' },
     { id: 'child', label: 'Child assignment', layer: 'pi' }
   ]} rows={[
-    { label: 'Initial time', cells: { parent: '40 minutes with a project, 20 without (`runtime.run_timeout_ms`).', child: '40 minutes with a project, 20 without (`runtime.worker_timeout_ms`).' } },
-    { label: 'Turns including the answer', cells: { parent: '200 with a project, 50 if the host offers workspace tools, otherwise 20 (`runtime.max_turns`).', child: '200 with a project, 100 without (`runtime.worker_max_turns`).' } },
-    { label: 'Capacity', cells: { parent: 'A top-level run takes no slot during approval waits or sleeping `wait_delegate` calls.', child: 'Separate delegated-task pool, bounded by runtime.max_concurrent_runs.' } },
+    { label: 'Initial time', cells: { parent: '40 minutes with a project, 20 without (`runtime.run_timeout_ms`). In a [job](/handbook/jobs/), the time limit you chose.', child: '40 minutes with a project, 20 without (`runtime.worker_timeout_ms`).' } },
+    { label: 'Turns including the answer', cells: { parent: '200 with a project, 5,000 in a job, 50 if the host offers workspace tools, otherwise 20 (`runtime.max_turns`).', child: '200 with a project, 100 without (`runtime.worker_max_turns`).' } },
+    { label: 'Capacity', cells: { parent: 'A top-level run takes no slot during approval waits or sleeping `wait_delegate` calls. Jobs and ordinary replies are counted apart.', child: 'Separate delegated-task pool, bounded by runtime.max_concurrent_runs.' } },
     { label: 'Stop parent', cells: { parent: 'Ends this response.', child: 'Keeps running. Cancel the assignment separately.' } }
   ]} />
 </Figure>
 
 `beginBudget()` starts each child assignment with the current worker timeout, refreshes instructions and tools, and saves the current worker turn cap, lowered by an optional Core `AgentConfig.maxTurns`. It clears earlier timeout, tool-time, and closeout markers. `continue_delegate` therefore reuses the transcript while giving the next assignment a new budget. <Source file="packages/core/src/index.ts" />
 
-If you switch models between assignments, the next follow-up uses the parent’s model and thinking level, including Auto. If you change only the thinking level, the child keeps its own. To switch models, finish or cancel all active tasks first. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/provider-switch.test.ts" />
+If you switch models between assignments, the next follow-up uses the parent’s model and thinking level, including Auto. If you change only the thinking level, the child keeps its own. To switch models, finish or cancel all active tasks first. A task that you gave to [another model](/handbook/delegation/#ask-another-model-to-check-the-work) stays on it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/provider-switch.test.ts" />
 
 If the model runs out of output space, the parent gets a warning and the text so far. The task counts as failed even when that text looks like an answer. The parent can inspect the result and use `continue_delegate` for the remaining checks. **Resume response** is available only in a top-level conversation. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/view.ts" />
 
@@ -100,7 +106,7 @@ By default a child can use up to 199 tool rounds in a project or 99 outside one.
 
 <Aside>
 
-`worker_timeout_ms` accepts 1,000–3,600,000 milliseconds. `worker_max_turns` accepts 1–500. These host settings limit the assignment. Its transcript remains available for follow-ups. <Source file="packages/server/src/config.ts" />
+`worker_timeout_ms` accepts 1,000–3,600,000 milliseconds. `worker_max_turns` accepts 1–500. These host settings limit the assignment. Its transcript remains available for follow-ups. In a job with a cost limit, a child also has to give its final answer once the chat and its tasks have used up the money. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/jobs.ts" />
 
 </Aside>
 
@@ -120,9 +126,9 @@ Core observes Pi’s commits and keeps one deadline timer per chat. On wake, `ch
 
 A child can ask for approval while the parent continues working or is idle. Its request appears in the parent’s delegation row, with the child ID used when you decide it. The child pauses its budget for the approval. A parent waiting on that child can also suspend expiry while the child waits for you. Other children keep their own clocks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-Each assignment takes the parent’s current YOLO setting. If you turn it off between assignments, the same child asks again on its next follow-up. A routine in an earlier workspace passes on no grant. <Source file="packages/core/src/workers.ts" />
+Each assignment takes the parent’s current YOLO setting. If you turn it off between assignments, the same child asks again on its next follow-up. A job that may work without asking passes that on too, until it ends or you stop it. A routine in an earlier workspace passes on no grant. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/jobs.ts" />
 
-When a tool runs, Core checks the parent’s delegation permission. Automatic approval requires the same workspace revision and YOLO scope in both chats. YOLO covers only project tools. Even in a child, `service_logs` and [an MCP tool marked **asks first**](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+When a tool runs, Core checks the parent’s delegation permission. Automatic approval requires the same workspace revision in both chats, and a grant of the parent that still covers the child’s project. YOLO covers only project tools. Even in a child, `service_logs` and [an MCP tool marked **asks first**](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 With Telegram connected, a request that has waited for a minute sends you an alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/owner-alerts.ts" />
 

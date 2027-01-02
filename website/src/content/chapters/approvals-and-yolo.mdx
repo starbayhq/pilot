@@ -100,7 +100,7 @@ You ask Pilot to check why a project’s tests are failing. It reads a file, the
 
 The card asks for <Term id="workspace-approval">workspace approval</Term>, your decision on one proposed action. Pilot puts a check around each tool in `pilot.coding` and `pilot.bash` before handing control to the implementation. The wrapper checks the host’s enablement, the run’s <Term id="workspace-location">location</Term> and project scope, and whether the location supports the tool. Pilot can read and search visible files or inspect [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) without asking, given a current binding. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-Directory searches with `find` and `grep` skip hidden and ignored files. Naming a file directly bypasses those filters. For hidden paths like `.env` or `.ssh/config`, `read`, `ls`, `find` and `grep` ask first unless YOLO is on. Keep credentials outside the project. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
+Directory searches with `find` and `grep` skip hidden and ignored files. Naming a file directly bypasses those filters. For hidden paths like `.env` or `.ssh/config`, `read`, `ls`, `find` and `grep` ask first unless YOLO is on. On **This machine** they also ask before they leave the project, and the card says so. Only a project’s skills in `.agents/skills` and `.claude/skills` count as visible. Keep credentials outside the project. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
 
 A decision covers the workspace identity Pilot used when the tool asked. Pilot represents that identity with a fingerprint called a <Term id="workspace-scope">workspace scope</Term>. `boundWorkspace()` looks up the backend at the pinned location and checks the scope there. A replacement workspace can have a different scope even if you still call it by the same name. <Source file="packages/core/src/index.ts" />
 
@@ -110,7 +110,7 @@ Look for the destination in the question, for example “Approve bash in This ma
 
 Read the whole request in the scrollable box. A command comes first, with its real line breaks and a number beside each line when there are several. The other arguments follow by name. For an edit, the card compares **Find** with **Replace with**. Pilot highlights what differs and uses JSON strings to show changes in spacing or hidden characters. **Original request** holds the same arguments as JSON. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/EditReview.svelte" />
 
-Decide in the chat. Open the activity line in **Tasks** to check the result. For a project, [**Changes**](/handbook/three-ways-to-reach-a-project/#review-the-whole-project) compares the files with the last commit, including other people’s edits. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/lib/Changes.svelte" />
+Decide in the chat. Open the activity line in **Tasks** to check the result. For a project, [**Changes**](/handbook/three-ways-to-reach-a-project/#review-the-whole-project) shows the edited files line by line. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/lib/Changes.svelte" />
 
 <Aside>
 
@@ -118,9 +118,9 @@ Some characters have no visible shape or change the order of the text around the
 
 </Aside>
 
-The buttons wait 0.7 seconds when they come into view. Closing the sidebar on a phone starts the wait again, so a quick second tap can’t approve a command. Holding down <Kbd>Enter</Kbd> won’t press the next button either. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" />
+The buttons wait 0.7 seconds when they come into view. Closing the sidebar on a phone starts the wait again, so a quick second tap can’t approve a command. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" />
 
-**Approve** wakes the call to check the current workspace. **Deny** returns a tool error to the model before that check. [The Docker project](/handbook/the-docker-project/) and [The development workspace](/handbook/the-development-workspace/) show where tools that pass the check execute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+**Approve** wakes the call to check the current workspace. **Deny** returns a tool error to the model before that check. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
 ## The request can wait for you
 
@@ -132,9 +132,7 @@ An approval request doesn’t expire. The chat stays busy and its deadline pause
 
 If you shut Pilot down while the card is on screen, the wait is already saved. If the same workspace is available after restart, you can decide from the same card. The time Pilot was down counts as time spent waiting. [The core runtime](/handbook/the-core-runtime/) explains how the rest of a reply’s deadline works. <Source file="packages/core/test/runtime.test.ts" />
 
-An MCP server can move or change a tool’s definition while a call waits. If the tool is still available, **Approve** brings up a new request, even if new calls no longer need approval. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
-
-The chat list shows **Needs approval** under **Needs attention**. While visible, it checks every 15 seconds. If you [connect Telegram](/handbook/telegram/), the bot also tells you once a request has waited a minute. When a [delegated specialist](/handbook/delegation/) asks, look in the parent chat for its card. The decision still belongs to the conversation that made the call. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/owner-alerts.ts" /> <Source file="tests/browser/workspace.spec.ts" />
+The chat list shows **Needs approval** under **Needs attention**. If you [connect Telegram](/handbook/telegram/), the bot also tells you once a request has waited a minute. When a [delegated specialist](/handbook/delegation/) asks, look in the parent chat for its card. The decision still belongs to the conversation that made the call. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/owner-alerts.ts" /> <Source file="tests/browser/workspace.spec.ts" />
 
 <Figure caption="An example of the approval object inside a live tool entry. The browser sends the task ID and park back with your decision.">
   <Anatomy id="approval-request" title="Illustration of one approval in a snapshot" lang="json" parts={requestParts} />
@@ -150,7 +148,7 @@ The *park* is a saved wait. In the card’s data, `park` is the number of this w
 
 The wrapper writes the workspace scope, indented JSON arguments, request time and park number into the slot’s details in `pi.live`. It returns a sleep and a checkpoint containing the scope and count. The `pilot.workspace-decision` signal uses a key formed from the scope and the count, `<scope>#<n>`. Each signal key can be used once per task. The count distinguishes repeated waits under the same scope. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
 
-`approvalRequest()` reads a sleeping slot and uses `executionWorkspace()` to set `workspaceName` when a location is known. `snapshot()` puts each at `liveTools[].approval`. An action outside the project carries `external: true` and no workspace name. For an MCP web server, Pilot adds `serverUrl`. A routine change includes the `routine` it would save. The request can also include `hiddenCharacters: true` and `stale: true`. Each task starts at park 1. A missing or zero park gets HTTP 400. `activity()` scans sleeping tasks for the decision signal, skips tasks marked for abort, and uses the owner’s conversation ID for child requests. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/view.ts" />
+`approvalRequest()` reads a sleeping slot and uses `executionWorkspace()` to set `workspaceName` when a location is known. `snapshot()` puts each at `liveTools[].approval`. An action outside the project carries `external: true` and no workspace name. For an MCP web server, Pilot adds `serverUrl`. A routine change includes the `routine` it would save. The request can also include `hiddenCharacters: true`, `outsideProject: true` and `stale: true`. Each task starts at park 1. A missing or zero park gets HTTP 400. `activity()` scans sleeping tasks for the decision signal, skips tasks marked for abort, and uses the owner’s conversation ID for child requests. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/view.ts" />
 
 The browser posts `{allow, park}` to `POST /api/v1/conversations/:id/workspace-approvals/:task`. In `approveWorkspace()`, the admission queue orders the decision alongside new inputs and deadline aborts. In one commit, the handler verifies that the tool task belongs to that conversation, has no abort requested and still sleeps on the specified park. It delivers the signal and credits the wait to the deadline. When requests overlap, the shared time counts once. For a delegated child, it credits that child’s own deadline. A parent waiting on the child accounts for its bounded wait separately. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -186,16 +184,22 @@ For a persistent project, `scoped()` uses SHA-256 to hash the transport (`local`
 
 `boundWorkspace()` requires a named project and its saved scope to match at the pinned location. For Docker it compares the saved `projectScope` with the open backend’s scope. `projectScope()` returns a scope only when the binding is current and workspace capabilities are enabled. <Source file="packages/core/src/index.ts" />
 
-A tool can declare an `approval` scope of its own. MCP includes the tool’s description, input schema and annotations in the scope, along with the resolved connection settings. <Source file="packages/server/src/mcp-connections.ts" /> `read_url` uses `pilot.public-web`. Routine changes use `pilot.routines`, searches of other chats use `pilot.other-chats` and service logs use `pilot.service-logs.` followed by the platform. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/server/src/other-chats.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+A tool can declare an `approval` scope of its own. MCP includes the tool’s description, input schema and annotations in the scope, along with the resolved connection settings. If one of these changes while a call waits and the tool is still available, **Approve** brings up a new request, even if new calls no longer need approval. <Source file="packages/server/src/mcp-connections.ts" /> `read_url` uses `pilot.public-web`. Routine changes use `pilot.routines`, searches of other chats use `pilot.other-chats` and service logs use `pilot.service-logs.` followed by the platform. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/server/src/other-chats.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
 
 On wake, the wrapper first handles a denial, then checks cancellation, the workspace binding and supported tools. For a call bound to a current workspace, the gate compares two possible permissions against that scope. One comes from YOLO, the other from a decision. A decision for another scope cannot supply that permission. A matching YOLO grant can still let the call run. For a delegated child, the parent and child must also agree on the workspace revision and the grant. With neither match, the wrapper saves a fresh request before the original implementation can run. YOLO never grants permission for a tool with its own scope. The grant is `yoloScope` in `pilot.chat`, and `workspaceStatus()` reports `yolo: true` only while it matches the current scope.
 
 The transcript shows no row for a call from a [Code Mode](/handbook/tools-and-extensions/#the-built-ins-cover-different-jobs) script, so nobody could decide it. A call that would have to ask fails there. For a `write`, the checkpoint also keeps the file’s device, inode, change time and size, or `null` if there was no file.
 
 ```ts title="packages/core/src/index.ts" source
-const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !hiddenPath(path, directory)
+const outside = location === 'local' && directory !== undefined
+  && outsideProject(path, directory);
+const readOnly = bound !== undefined && (projectReaders.includes(tool.name)
+  ? !outside && !hiddenPath(path, directory)
   : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
-const gate = approval ? approval.scope : readOnly ? undefined : bound;
+// The owner wrote this command when they handed over the job.
+const job = extension.name === 'pilot.bash' ? activeJob(chat) : undefined;
+const gate = approval ? approval.scope
+  : readOnly || (job && runsCheck(tool.name, args, job)) ? undefined : bound;
 // …
 const undecided = gate !== undefined && approved?.workspaceScope !== gate &&
   (approval !== undefined || autoScope !== gate);
@@ -224,6 +228,7 @@ These rules apply with or without a workspace. They also apply to [delegated tas
 | Send a page address to Jina Reader with `read_url` | For [links you didn’t supply](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) after **Use in new chat**, or when the chat or a task uses MCP or searches other chats, even in the same round. | Check the address for private text. <Source file="packages/core/src/workspace-approval.ts" /> |
 | Schedule a prompt with a [routine](/handbook/routines/) tool | When it adds or resumes a routine, or changes a prompt, schedule, service check or, with a channel, the name | The name, schedule, workspace and whole prompt. The card says if the routine will stay paused or finished. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> |
 | Search your [other chats](/handbook/search-context-and-cost/#pilot-can-search-your-other-chats) | Each call | The words, and whether it searches archived chats |
+| Save an [add-on](/handbook/tools-and-extensions/), which changes Pilot itself | Each call. In passkey mode, **Approve** also needs your passkey. | Its files, and whether they hold code. Code in an add-on can read everything Pilot can. <Source file="packages/server/src/addon-tools.ts" /> |
 | Read service logs | Each call | The service, its scope and the number of lines. On macOS, the program and the last five minutes instead of a scope |
 
 A search through your model provider or Exa can [send private text without asking](/handbook/the-security-model/#some-data-can-leave-without-a-card). So can a read-only MCP tool. <Source file="docs/server.md" />
@@ -238,27 +243,23 @@ Pilot asks before a tool of a [host module](/handbook/tools-and-extensions/#the-
 
 ## YOLO gives one chat permission to keep going
 
-To let Pilot work without pausing, open **Runtime → Workspace approvals** and choose **YOLO in this chat**. <Term id="yolo">YOLO</Term> is advance approval for what this chat does in its current workspace: edits, commands, reads of hidden files and the other project tools. It doesn’t cover the actions in the table above. Pilot follows a project’s `AGENTS.md` or `CLAUDE.md`, so leave YOLO off for files you don’t trust. The composer then shows a **YOLO** badge. You can choose it for a new chat or change it between replies. On **This machine**, Bash still runs as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+To let Pilot work without pausing, open **Runtime → Workspace approvals** and choose **YOLO in this chat**. <Term id="yolo">YOLO</Term> is advance approval for what this chat does in its current workspace: edits, commands, reads of hidden files and the other project tools. On **This machine** that includes files outside the project, though file tools stay out of Pilot’s data directory. It doesn’t cover the actions in the table above. Pilot follows a project’s `AGENTS.md` or `CLAUDE.md`, so leave YOLO off for files you don’t trust. The composer then shows a **YOLO** badge. You can choose it for a new chat or change it between replies. On **This machine**, Bash still runs as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-To start future workspace chats this way, open **Settings → Workspace**, select **Start new chats in YOLO mode**, and save. The setting starts off. You can still choose **Ask before edits and commands** for an individual draft. The browser remembers your explicit choice across a reload and when you use a slash command such as `/model`. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="tests/browser/workspace.spec.ts" />
+To start future workspace chats this way, open **Settings → Workspace**, select **Start new chats in YOLO mode**, and save. The setting starts off. You can still choose **Ask before edits and commands** for an individual draft. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="tests/browser/workspace.spec.ts" />
 
 [Switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) and Core clears the grant. YOLO stays off when you switch back. It also starts off when you [branch](/handbook/using-pilot/#try-another-answer) or use `/new-here`. A YOLO change includes the <Term id="workspace-revision">workspace revision</Term> so a stale tab gets 409 instead of approving work somewhere else. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/core/src/index.ts" />
+
+A [job](/handbook/jobs/) can have the same permission just until it ends. Without it, Pilot still runs the job’s own check command without asking, because you wrote it. <Source file="packages/core/src/jobs.ts" />
 
 A delegated child takes the parent’s current YOLO setting for each assignment, including follow-ups. A routine in an earlier workspace gets no grant. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
 
 Runtime locks model, thinking and approval changes during an active reply. The approval setting also needs an available workspace. **Stop response** leaves delegated tasks running. Use their **Cancel** controls to stop them. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
-<Callout type="try" title="Find the setting in an idle chat">
-
-In a chat with workspace access, open **Runtime** and find **Workspace approvals**. The choices are **Ask before edits and commands** and **YOLO in this chat**. Read the selected value, then close the picker. <Source file="packages/web/src/lib/RuntimePicker.svelte" />
-
-</Callout>
-
 An approval can wait until you return, but the build you approve may need longer than a reply. How can Pilot come back to the same build from another reply? [Workers](/handbook/workers/) follows the conversation Pilot keeps for that job.
 
 <Recap>
 
-- Project tools check cancellation, the workspace binding and supported operations. Without a YOLO grant, only `background_jobs` and reads of visible files skip the decision.
+- Project tools check cancellation, the workspace binding and supported operations. Without a YOLO grant, only `background_jobs`, reads of visible project files and a job’s own check skip the decision.
 - YOLO covers one chat’s work in its project. It leaves all other approval rules in place.
 - A decision names both a tool task and its current park, and waiting time is credited back to the reply.
 - Disabling a location interrupts pending requests there. Switching an idle chat clears YOLO.

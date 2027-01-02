@@ -5,7 +5,7 @@ terms:
     definition: Starting an independent child conversation with a self-contained assignment and collecting its result later.
   - id: specialist
     term: Delegated child
-    definition: A conversation that receives an explicit assignment, inherits the parent’s model and tools, and runs with its own budget.
+    definition: A conversation that receives an explicit assignment, inherits the parent’s tools and usually its model, and runs with its own budget.
 ---
 
 export const handoff = {
@@ -19,7 +19,7 @@ export const handoff = {
     { from: 'parent', to: 'store', label: 'delegate({task})', title: 'Record an independent assignment', body: 'One commit creates a background supervisor and its child conversation, saves the assignment, and claims a delegated-task slot.' },
     { from: 'store', to: 'parent', label: 'Task ID', kind: 'reply', title: 'Return before the child finishes', body: 'The parent receives the child conversation ID immediately and can continue its own work.' },
     { from: 'supervisor', to: 'store', label: 'Admit input', title: 'Give the child its own budget', body: 'The supervisor checks authorization, refreshes the child’s tools and instructions, and admits the assignment with a durable request ID.' },
-    { from: 'supervisor', to: 'child', label: 'Run', title: 'The child works independently', body: 'It uses the inherited model, thinking level, and optional workspace. It cannot delegate again.' },
+    { from: 'supervisor', to: 'child', label: 'Run', title: 'The child works independently', body: 'It uses the chat’s model, or the one you asked for, and the chat’s workspace if there is one. It cannot delegate again.' },
     { from: 'parent', to: 'store', label: 'wait_delegate', title: 'Wait when the result is needed', body: 'A timed wait parks on a completion signal. The child keeps running if the wait expires.' },
     { from: 'child', to: 'store', label: 'Settle', kind: 'store', title: 'Save the answer or failure', body: 'Pi settles the child’s submission and notifies its supervisor.' },
     { from: 'supervisor', to: 'store', label: 'Collect', kind: 'store', title: 'Save status and artifact references', body: 'The supervisor releases the slot and signals waiting calls.' },
@@ -37,6 +37,7 @@ You ask Pilot to investigate a bug and check the documentation for a related API
 
 - Follow a delegated assignment from the first instruction to the result.
 - Understand what a child inherits and what context you must supply.
+- Have another model check the work.
 - Distinguish waiting, stopping the parent, and canceling a child.
 - Find child transcripts, approvals, and published artifacts.
 
@@ -48,15 +49,15 @@ You ask Pilot to investigate a bug and check the documentation for a related API
   <Walkthrough id="delegate-handoff" title="An independent assignment" {...handoff} />
 </Figure>
 
-A handoff to an independent conversation is called <Term id="delegation">delegation</Term>. The current chat is the parent. The new conversation is a <Term id="specialist">delegated child</Term>. `delegate` takes `{task}` and returns an ID as soon as it has saved the assignment. It does not hold the call open until the child answers. <Source file="packages/core/src/workers.ts" />
+A handoff to an independent conversation is called <Term id="delegation">delegation</Term>. The current chat is the parent. The new conversation is a <Term id="specialist">delegated child</Term>. `delegate` takes the task, and another model if you asked for one. It returns an ID as soon as it has saved the assignment. It does not hold the call open until the child answers. <Source file="packages/core/src/workers.ts" />
 
-The default host list includes `pilot.delegate`. At first the model sees only `delegate` for this job. Starting the first assignment reveals `delegation_status`, `wait_delegate`, `continue_delegate` and `cancel_delegate`. These work with or without a project. OpenCode Go chats have no delegation tools. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
+The default host list includes `pilot.delegate`. At first the model sees only `delegate`. Starting the first assignment reveals `delegation_status`, `wait_delegate`, `continue_delegate` and `cancel_delegate`. These work with or without a project. OpenCode Go chats have no delegation tools. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled` list, to disable delegation. <Source file="packages/server/src/config.ts" />
 
 <Callout type="key" title="The child has its own lifetime">
 
-**Stop response** ends the parent reply and reports any tasks still active. You can cancel an assignment in **Tasks**. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
+**Stop response** ends the parent reply and reports any tasks still active. You can cancel an assignment in **Tasks**. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/core/src/workers.ts" />
 
 </Callout>
 
@@ -74,7 +75,7 @@ The ID returned by the tool is the child conversation ID. Use that string as `id
 
 </Aside>
 
-Pi copies the parent’s saved model and thinking level. `prepareChild()` applies the shared agent instructions and tools. The child can’t ask you a question, schedule a routine or delegate again. The child inherits the workspace of the run that launched it, including an earlier workspace if a scheduled prompt is running there. <Source file="packages/core/src/index.ts" />
+Pi copies the parent’s saved model and thinking level. `prepareChild()` applies the shared agent instructions and tools, and the model you named, if any. The child can’t ask you a question, keep a plan, schedule a routine or delegate again. The child inherits the workspace of the run that launched it, including an earlier workspace if a scheduled prompt is running there. <Source file="packages/core/src/index.ts" />
 
 The child inherits the parent’s saved browser time zone for interpreting local dates and times. At each assignment, including a follow-up, `beginBudget()` refreshes that default from the parent before applying instructions. A follow-up can therefore use a different time zone. <Source file="packages/core/src/index.ts" />
 
@@ -84,14 +85,20 @@ The child inherits the parent’s saved browser time zone for interpreting local
     { id: 'separate', label: 'Separate', layer: 'store' }
   ]} rows={[
     { label: 'Context', cells: { shared: 'The explicit task and shared agent instructions.', separate: 'A new transcript. Earlier parent messages are not copied.' } },
-    { label: 'Runtime', cells: { shared: 'Model and thinking level on creation and after a model switch.', separate: 'Its own deadline and tool-round budget.' } },
-    { label: 'Tools', cells: { shared: 'Enabled tools filtered for the inherited workspace and web access setting.', separate: 'No question, scheduling or delegation tools.' } },
+    { label: 'Runtime', cells: { shared: 'Model and thinking level on creation and after a model switch, unless you named a model for the task.', separate: 'Its own deadline and tool-round budget.' } },
+    { label: 'Tools', cells: { shared: 'Enabled tools filtered for the inherited workspace and web access setting.', separate: 'No plan, question, scheduling or delegation tools.' } },
     { label: 'Files', cells: { shared: 'The same selected workspace, if any.', separate: 'No automatic checkout or filesystem isolation.' } },
-    { label: 'Approvals', cells: { shared: 'The parent’s current YOLO setting for each assignment in the same workspace, including follow-ups.', separate: 'Its own requests, which you decide in the parent chat. An MCP tool can ask even in YOLO.' } }
+    { label: 'Approvals', cells: { shared: 'The parent’s current YOLO setting, or the permission you gave its [job](/handbook/jobs/), for each assignment in the same workspace, including follow-ups.', separate: 'Its own requests, which you decide in the parent chat. An MCP tool can ask even in YOLO.' } }
   ]} />
 </Figure>
 
 When children edit a shared project, give them distinct files or independent read-only investigations. Two conversations do not mean two copies of the repository. The `delegate` tool asks the model to split edits by file. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+## Ask another model to check the work
+
+Name the model in your message, for example “Let Grok review these changes.” Pilot passes that name to `delegate`. It has to be connected in **Settings**, and the name has to fit exactly one model. If it fits several or none, the tool answers with a list of model IDs, so that Pilot can choose again or ask you. <Source file="packages/core/src/index.ts" />
+
+The provider of that model gets the assignment and everything the child reads for it. **Tasks** shows the model’s name beside the task. A follow-up stays on the same model, even after you switch the chat to another one. Models of OpenCode Go can’t take such a task. <Source file="packages/web/src/lib/DelegateRow.svelte" /> <Source file="packages/core/src/workers.ts" />
 
 ## Wait for a result, or continue other work
 
@@ -105,7 +112,7 @@ A task can report `running`, `waiting`, `stopping`, `completed`, `failed`, or `s
 
 </Aside>
 
-After the task ends, `continue_delegate({id, task})` can give the child a follow-up in the same conversation and workspace. The title comes from the first 160 characters of the trimmed assignment. If the parent switched models, the child takes its current model and thinking level. That can send earlier child messages to a different provider. Changing only the parent’s thinking level leaves the child’s level alone. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+After the task ends, `continue_delegate({id, task})` can give the child a follow-up in the same conversation and workspace. The title comes from the first 160 characters of the trimmed assignment. If the parent switched models, a child without a model of its own takes the parent’s current model and thinking level. That can send earlier child messages to a different provider. Changing only the parent’s thinking level leaves the child’s level alone. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <DeepDive title="Why a retry does not create a second child">
 
@@ -125,7 +132,7 @@ The assignment accepts up to 32,768 UTF-16 code units and must contain nonblank 
 
 Open **Tasks** in the right sidebar or enter `/tasks`. A task can finish while you’re reading the parent’s answer. Finished tasks stay here even when the chat no longer lists them. After a minute, a running task shows elapsed time, including any waits for approval. Select the task to follow its transcript. <Source file="packages/web/src/lib/DelegateRow.svelte" /> Open a failed task to see why it stopped. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/DelegateTranscript.svelte" />
 
-Approvals stay in the parent chat. A child that asks to edit a file waits there for your decision. Its published files appear in **Files**, where **Show in chat** can take you back to the task. If a task keeps saying it’s stopping, you can cancel it again. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/DelegateRow.svelte" />
+Approvals stay in the parent chat. A child that asks to edit a file waits there for your decision. Its published files appear in **Files**, where **Show in chat** can take you back to the task. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/DelegateRow.svelte" />
 
 <Callout type="try" title="Watch two independent tasks">
 

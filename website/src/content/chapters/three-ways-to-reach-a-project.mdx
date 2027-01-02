@@ -13,7 +13,7 @@ export const comparison = {
   ],
   rows: [
     { label: 'Where tools run', cells: { host: 'In the Pilot host process, with a separate Node.js process for checkout search.', docker: 'In a new container that Pilot creates for each Bash call or file operation.', dev: 'Directly on the Pilot host or through SSH to the configured Linux account.' } },
-    { label: 'Where files live', cells: { host: 'In a configured checkout or notes folder on the Pilot host.', docker: 'In a named volume on the selected Docker engine, mounted at `/workspace`.', dev: 'In a project under the host’s data directory or in a project folder on the SSH machine.' } },
+    { label: 'Where files live', cells: { host: 'In a configured checkout or notes folder on the Pilot host.', docker: 'In a named volume on the selected Docker engine, mounted at `/workspace`.', dev: 'In a project under the host’s data directory, in a folder you opened on the host, or in a project folder on the SSH machine.' } },
     { label: 'What persists', cells: { host: 'Your existing files.', docker: 'Files saved in the volume.', dev: 'Files saved in the project, including the checkout and dependencies installed there.' } },
     { label: 'Attach a project file to a chat', cells: { host: 'Host reader tools only open and search files.', docker: 'Use `publish_file` with a coding grant and approval or YOLO.', dev: 'Use `publish_file` with a coding grant and approval or YOLO.' } },
     { label: 'Network for project work', cells: { host: 'Local reads and searches only.', docker: 'Bash and file calls run offline. Optional web lookups run outside the project. An enabled `git_clone` uses a separate networked container.', dev: 'Network access available to the account running Bash.' } },
@@ -88,7 +88,7 @@ A *glob* matches filenames, such as `*.ts`. A *regular expression* matches text 
 
 <Callout type="gotcha" title="A missing search result can be an ignored file">
 
-A directory search with `find` or `grep` follows the project’s `.gitignore` and `.ignore` files and skips hidden files. `grep` also skips binary files and files over 2 MiB. Name a file directly and both tools can find it even if Git ignores it. `find` checks the name regardless of size. `grep` can search a named file up to 16 MiB. Its glob still applies. With `*.md`, a search of `example.txt` returns no matches. The reader’s path checks still apply. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/server/src/coding-search.ts" />
+A directory search with `find` or `grep` follows the project’s `.gitignore` and `.ignore` files and skips hidden files. `grep` also skips binary files and files over 2 MiB. Name a file directly and both tools can find it even if Git ignores it. `find` checks the name regardless of size. `grep` can search a named file up to 16 MiB. Its glob still applies. With `*.md`, a search of `example.txt` returns no matches. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/server/src/coding-search.ts" />
 
 </Callout>
 
@@ -104,15 +104,9 @@ Each search returns at most 200 lines and 48 KiB, including a last line that say
 
 ## Share a folder of notes with Pilot
 
-To let Pilot look up release instructions, set `extensions.workspace_root` to a dedicated folder of shareable text. Keep it separate from Pilot’s data directory and avoid hidden folders anywhere in its path. Enable `pilot.workspace` and restart. You can keep these notes on the host while Pilot edits code in a project. <Source file="packages/core/src/workspace.ts" /> <Source file="packages/server/src/config.ts" />
+To let Pilot look up release instructions, set `extensions.workspace_root` to a dedicated folder of shareable text. Keep it separate from Pilot’s data directory and avoid hidden folders anywhere in its path. Enable `pilot.workspace` and restart. <Source file="packages/core/src/workspace.ts" /> <Source file="packages/server/src/config.ts" />
 
-Ask for the release checklist and Pilot can call `workspace_list` for immediate directories and readable text files, `workspace_search` to look through subdirectories for exact text, or `workspace_read` for a file it knows by name. The reader takes a relative path and accepts single-link regular UTF-8 files up to 16 KiB without NUL bytes. That makes this a good place for short instructions and handover notes. <Source file="packages/core/src/workspace.ts" />
-
-<Callout type="plain" title="A reading copy">
-
-Think of the notes as a copy you set out on a reading table. The agent can turn the pages, while updates happen back at your desk. In Pilot, the directory is the copy you choose to share, and `pilot.workspace` provides only read, list, and search.
-
-</Callout>
+Ask for the release checklist and Pilot can call `workspace_list` for immediate directories and readable text files, `workspace_search` to look through subdirectories for exact text, or `workspace_read` for a file it knows by name. The reader takes a relative path and accepts single-link regular UTF-8 files up to 16 KiB without NUL bytes. <Source file="packages/core/src/workspace.ts" />
 
 <DeepDive title="How the text workspace treats paths, links, and search">
 
@@ -135,7 +129,9 @@ Search uses a case-sensitive substring of up to 128 characters on a single line.
 
 ## Give Pilot a place to write and run
 
-If you need to download packages or leave an app running, use a development workspace. When you enable **This machine**, Pilot lists folders directly under `projects/` in its data directory. Use up to 64 ASCII letters, digits, hyphens, underscores or internal spaces. Start each name with a letter or digit. Pilot lists `my-site` and skips `my.site` because of the dot. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/core/src/contracts.ts" />
+If you need to download packages or leave an app running, use a development workspace. When you enable **This machine**, Pilot lists the folders directly under `projects/` in its data directory. It skips a name with a dot, such as `my.site`. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/core/src/contracts.ts" />
+
+To use a folder you already have on that machine, start a chat, click the workspace name and choose **Open folder…**. Pilot works in the folder where it is. For a Git checkout you can also tick **Work in a separate copy**, so that your own files stay as they are. [Jobs](/handbook/jobs/#a-separate-copy-leaves-your-own-files-alone) follows such a copy. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/src/project-copies.ts" />
 
 An approved command on **This machine** runs as the Pilot service user and can read that account’s files, including `durable.sqlite`, any saved model login, API keys and tokens. That access also applies when YOLO approves a command automatically. [The development workspace](/handbook/the-development-workspace/) follows a call on either machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
@@ -147,7 +143,7 @@ The operator describes an SSH destination in `[extensions.development_workspace]
 
 </Aside>
 
-Open **Settings → Workspace**. Without `workspace-settings.json`, all locations start off, even with an existing chat database. Select locations. If you select more than one, choose **Default for new chats**. Choose **Save changes**. In passkey mode, confirm with your passkey when enabling **This machine**. Pilot checks each new location before saving. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+Open **Settings → Workspace** and select locations. If you select more than one, choose **Default for new chats**. Choose **Save changes**. In passkey mode, confirm with your passkey when enabling **This machine**. Pilot checks each new location before saving. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 **Start new chats in YOLO mode** is off by default. Turn it on to give new chats a grant for their own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
@@ -155,21 +151,23 @@ A new draft starts at the default location. Click the location in the composer t
 
 In a project chat, `/new-here` opens a blank draft with the same project, machine, model and reasoning effort. YOLO starts off. Web access stays off if either the chat or the project disables it. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/chat-runtime.svelte.ts" />
 
-By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before it opens a hidden file, such as `.env`, or searches a hidden folder. Reading and searching visible files or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before it opens a hidden file, such as `.env`, or searches a hidden folder. On **This machine** the file tools can leave the project, and Pilot asks before that too. Reading and searching visible project files or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
-With `pilot.coding`, Pilot reads `AGENTS.md` in the project’s top folder for a new message or [delegated assignment](/handbook/delegation/). Only a missing file makes it try `CLAUDE.md`. The usual text read checks apply. The model gets up to 8 KiB of guidance and a warning if there’s more. These rules grant no approvals. <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+With `pilot.coding`, Pilot reads `AGENTS.md` in the project’s top folder for a new message or [delegated assignment](/handbook/delegation/). Only a missing file makes it try `CLAUDE.md`. The usual text read checks apply. The model gets up to 8 KiB of guidance and a warning if there’s more. It also sees the names and descriptions of up to 40 [skills](/handbook/agent-and-models/#a-skill-teaches-one-kind-of-work) in `.agents/skills` and `.claude/skills`, and can read one without asking. Neither rules nor skills grant approvals. <Source file="packages/server/src/skills.ts" /> <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
-A project reply and each [delegated assignment](/handbook/delegation/) start with [200 turns and 40 minutes](/handbook/the-core-runtime/) by default. They work on the same files. <Source file="packages/core/src/index.ts" />
+A project reply and each [delegated assignment](/handbook/delegation/) start with [200 turns and 40 minutes](/handbook/the-core-runtime/) by default. They work on the same files. For longer work, [hand over a job](/handbook/jobs/) with a time limit of your own. <Source file="packages/core/src/index.ts" />
 
 ## Review the whole project
 
 Open the sidebar and choose **Changes**. Pilot hides the tab if the project has no `.git` entry. After adding Git, reopen the sidebar or enter `/changes`. <Source file="packages/web/src/App.svelte" />
 
-Open a file to compare staged and unstaged edits with the last commit, including other people’s work. Pilot also lists new files unless Git ignores them. The list updates as Pilot works. Choose **Refresh changes** after editing elsewhere. <Source file="packages/web/src/lib/Changes.svelte" />
+On **This machine** a menu sets the starting point. **In this chat** begins before the chat’s first change, **Last reply** before the latest reply’s. **Since last commit** includes staged edits and other people’s work, and is the only choice in Docker and over SSH. Git’s ignored files stay out. The list updates as Pilot works. Choose **Refresh changes** after editing elsewhere. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/server/src/reply-snapshots.ts" />
 
-Opening **Changes** sends nothing to the model. **Ask for a review** adds a request to your draft without filenames or code. Select a line number to add its file and line. Or press <Kbd>Tab</Kbd> to reach the first change, then use the up and down arrows and <Kbd>Enter</Kbd>. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/App.svelte" />
+Under **Last reply**, **Undo** puts the files back as they were. A file you have edited since stays as it is, and Pilot names it. <Source file="packages/server/src/reply-snapshots.ts" /> <Source file="docs/server.md" />
 
-The comparison needs Git, a `.git` directory at the project root and a commit. Pilot skips hidden paths, links and submodules and shows at most 40 files and 128 KiB. <Source file="packages/server/src/project-changes.mjs" />
+Opening **Changes** sends nothing to the model. **Review** adds a request to your draft without filenames or code. To [comment on lines](/handbook/jobs/#comment-on-the-lines-you-want-changed), select a line number. In a development workspace you can also [commit and push](/handbook/jobs/#commit-push-and-start-a-pull-request) here. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/lib/Commit.svelte" />
+
+The comparison needs Git, a checkout with a commit and its `.git` at the project root. Pilot skips hidden paths, links and submodules and shows at most 40 files and 128 KiB. <Source file="packages/server/src/project-changes.mjs" />
 
 <DeepDive title="How Pilot decides whether to show Changes">
 
@@ -199,7 +197,7 @@ Suppose you schedule a <Term id="routine">routine</Term> to update a weekly repo
 
 Open **Workspace** beside the chat title, choose **No workspace**, then confirm with **Switch workspace**. The chat keeps its history and your unsent draft. A line in the transcript names the old and new locations. You can also switch to an available location and choose a project there. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="tests/browser/workspace.spec.ts" />
 
-**Another project on the same machine.** You can’t change the project name alone in a saved chat. To keep the discussion, switch to **No workspace**, then reopen **Workspace** and select the same machine with the other project. Each confirmation counts as a switch. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/test/workspace-locations.test.ts" />
+**Another project on the same machine.** You can’t change the project name alone in a saved chat. To keep the discussion, switch to **No workspace**, then reopen **Workspace** and select the same machine with the other project. Each confirmation counts as a switch. A chat in a separate copy can go to the original project directly. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/test/workspace-locations.test.ts" />
 
 <Callout type="key" title="Files and routines stay where you left them">
 
@@ -228,12 +226,6 @@ One commit saves the new binding, increments `workspaceRevision`, clears the old
 The server registers one set of project tools. When none of the enabled locations is open, `GET /api/v1/extensions` leaves out the project tool bundles. That list describes the server as a whole. For a particular call, Core checks the run’s location and project and `route` checks them again before passing the call to the location’s tool. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 </DeepDive>
-
-<Callout type="try" title="Check which locations are ready">
-
-In a signed-in browser, open **Settings → Workspace** to see which locations are enabled and why a connection failed. You can also open `/api/v1/extensions` on your Pilot origin, with the deployment’s URL prefix if it has one, to see which extension bundles the server advertises. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/app.ts" />
-
-</Callout>
 
 When Docker is your choice, what happens between approving a test run and seeing its exit code, and where do the files land? [The Docker project](/handbook/the-docker-project/) opens up one call.
 

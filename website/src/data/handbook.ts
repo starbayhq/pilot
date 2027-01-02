@@ -518,6 +518,29 @@ export const chapters: Chapter[] = [
     ]
   },
   {
+    slug: 'jobs', part: 'projects', title: 'Jobs', level: 'beginner',
+    summary: 'Hand over work with a command that decides when it is done, then review it, move it or open a pull request.',
+    sources: [
+      'packages/core/src/jobs.ts',
+      'packages/core/src/job-retry.ts',
+      'packages/core/src/background-jobs.ts',
+      'packages/core/src/turn-budget.ts',
+      'packages/core/src/index.ts',
+      'packages/server/src/project-copies.ts',
+      'packages/server/src/project-git.ts',
+      'packages/server/src/project-changes.mjs',
+      'packages/server/src/local-background-jobs.ts',
+      'packages/server/src/development-workspace.ts',
+      'packages/web/src/lib/JobSetup.svelte',
+      'packages/web/src/lib/jobs.ts',
+      'packages/web/src/lib/Changes.svelte',
+      'packages/web/src/lib/Commit.svelte',
+      'packages/web/src/lib/CopySetup.svelte',
+      'docs/using-pilot.md',
+      'docs/server.md'
+    ]
+  },
+  {
     slug: 'the-docker-project', part: 'projects', title: 'The Docker project', level: 'intermediate',
     summary: 'Offline Bash and file calls in fresh containers, a persistent volume, and web lookups outside the container.',
     sources: [

@@ -1,0 +1,261 @@
+---
+terms:
+  - id: job
+    term: Job
+    definition: A reply that goes on until a command you chose succeeds, or until its time or money runs out.
+  - id: worktree
+    term: Worktree
+    definition: A second folder for the same Git repository, with its own files and its own branch.
+---
+
+export const jobTrip = {
+  lanes: [
+    { id: 'tab', label: 'Browser', layer: 'browser' },
+    { id: 'core', label: 'Pilot', layer: 'core' },
+    { id: 'model', label: 'Model', layer: 'outside' },
+    { id: 'copy', label: 'Copy', layer: 'server', sub: 'worktree' }
+  ],
+  scenarios: [
+    { id: 'check', label: 'The check fails', steps: [
+      { from: 'tab', to: 'core', label: 'Start job', title: 'You hand over the job', body: 'The command, the limits and your choice of a copy go along with your message.' },
+      { from: 'core', to: 'copy', label: 'Create copy', title: 'Pilot makes the copy first', body: 'It starts at your last commit, on a branch of its own. Your setup command begins there in the background.' },
+      { from: 'core', to: 'model', label: 'Task and check', title: 'The model gets the task and the command', body: 'Pilot has saved the job with the chat, so you can close the tab. It tells the model to run the command exactly as written, and never to weaken it or its tests.' },
+      { from: 'core', to: 'copy', label: 'Edit, run check', title: 'Pilot runs the tools the model asks for', body: 'The check itself needs no approval. Other commands and edits ask, unless you allowed them for this job.' },
+      { from: 'copy', to: 'core', kind: 'reply', label: 'Exit code 1', title: 'The command fails', body: 'Pilot saves the result of the command. Nothing the model writes can change it.' },
+      { from: 'model', to: 'core', label: 'Answer', title: 'The model finishes anyway', body: 'It sums up its work and calls the last error unrelated.' },
+      { from: 'core', to: 'model', kind: 'event', label: 'Not passed yet', title: 'Pilot sends it back to work', body: 'The chat shows “The check has not passed yet. Pilot keeps working.” The model gets the command once more.' },
+      { from: 'core', to: 'copy', label: 'Fix, run check', title: 'The model fixes the cause', body: 'It edits the file behind the last error and runs the command again.' },
+      { from: 'copy', to: 'core', kind: 'reply', label: 'Exit code 0', title: 'The command succeeds', body: 'No edit and no other command follows it, so the result counts.' },
+      { from: 'core', to: 'tab', kind: 'event', label: 'Job done', title: 'You come back to a result', body: 'The line above the message box says **Job done · check passed**, with the time and, if known, the cost.' }
+    ] },
+    { id: 'build', label: 'A build takes long', steps: [
+      { from: 'core', to: 'copy', label: 'Start tests', title: 'The model starts the tests in the background', body: 'It asks Pilot to continue the chat when they end. A separate process looks after the command.' },
+      { from: 'model', to: 'core', label: 'Answer', title: 'The reply ends, the job doesn’t', body: 'The line says **Job waits for a background command**. The time limit stands still.' },
+      { from: 'copy', to: 'core', kind: 'event', label: 'Tests ended', title: 'Pilot sees that the command has ended', body: 'It looks every two seconds, with or without an open browser.' },
+      { from: 'core', to: 'model', label: 'Continue', title: 'The chat goes on by itself', body: 'A line in the chat says how the command ended. The model reads its output.' },
+      { from: 'core', to: 'copy', label: 'Fix, run check', title: 'The work continues', body: 'The model fixes what failed and runs the check as an ordinary command.' },
+      { from: 'copy', to: 'core', kind: 'reply', label: 'Exit code 0', title: 'The check passes', body: 'Only this run counts. The one in the background was for the model to learn from.' },
+      { from: 'core', to: 'tab', kind: 'event', label: 'Job done', title: 'The job is done', body: 'The time you see includes the wait for the background command.' }
+    ] },
+    { id: 'plan', label: 'The plan runs out', steps: [
+      { from: 'core', to: 'model', label: 'Next request', title: 'Pilot asks for the next step', body: 'The files and the results so far are saved.' },
+      { from: 'model', to: 'core', kind: 'reply', label: 'Limit reached', title: 'The provider refuses', body: 'Your plan has reached its usage limit. An outage or a broken connection has the same effect.' },
+      { from: 'core', to: 'tab', kind: 'event', label: 'Job paused', title: 'The job waits', body: 'The line says **Job paused · tries again at** and the time. The job keeps the time it had left.' },
+      { from: 'core', to: 'core', kind: 'self', label: 'Wait', title: 'Pilot sets its own alarm', body: 'The first try comes after a minute, the next after 5 and 15 minutes, and then one every half hour.' },
+      { from: 'core', to: 'model', label: 'Try again', title: 'The same work, once more', body: 'Pilot resumes the reply as **Resume response** would.' },
+      { from: 'model', to: 'core', kind: 'reply', label: 'Next step', title: 'The provider answers', body: 'The job goes on from the step where it stopped.' }
+    ] }
+  ]
+};
+
+<Lede>
+
+It’s four in the afternoon, and strict type checks in your pantry app fail in forty places. None of them is hard to fix, but together they’d take the evening. You hand the work to Pilot, with the command that will show when it’s done, and close the tab.
+
+</Lede>
+
+<Learn>
+
+- Hand over work with a command that decides when it’s done.
+- Tell what Pilot does when the check fails, a build takes long or your plan runs out.
+- Read the result and send back comments on single lines.
+- Bring the work into your own files, or into a pull request.
+
+</Learn>
+
+## A command decides when the job is done
+
+In a project chat, write what you want, such as “Turn on strict type checks and fix what fails. Keep the behavior as it is.” Then choose the flag beside **Send**, **Hand over as a job**, or enter `/job`. The message box grows a small form. <Source file="packages/web/src/lib/JobSetup.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
+
+| In the form | What you choose |
+| --- | --- |
+| **Done when this command succeeds** | A command for the project folder, here `pnpm tsc --strict --noEmit && pnpm test` |
+| **Time limit** | 1, 4, 12 or 24 hours. It starts at 4. |
+| **Cost limit** | **None**, $1, $5, $20 or $50, with delegated tasks included. It’s missing if Pilot doesn’t know what the model costs. |
+| **Edit files and run commands without asking, until the job ends** | A permission for this job and its delegated tasks. A chat in [YOLO mode](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) already has it. |
+| **Work in a separate copy of pantry** | Files of its own for the job |
+
+**Start job** sends the message. You now have a <Term id="job">job</Term>, a reply that goes on until the command succeeds or a limit ends it. The browser remembers the command, the limits and the copy for the next job in this project, but not the permission. <Source file="packages/web/src/lib/jobs.ts" /> <Source file="packages/core/src/jobs.ts" />
+
+<Callout type="key" title="The command decides, not the answer">
+
+Pilot reads the exit code of your command itself. If the model says that it’s finished while the command fails, the work goes on. So choose a command that fails today and passes only when the work is right. <Source file="packages/core/src/jobs.ts" />
+
+</Callout>
+
+Without the permission, edits and other commands wait for [your approval](/handbook/approvals-and-yolo/). Waiting takes nothing from the time limit, but the job stands still until you come back. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+The [usual limits](/handbook/the-core-runtime/) of 200 turns and 40 minutes don’t apply to a job. It can take 5,000 turns. <Source file="packages/core/src/jobs.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+## A separate copy leaves your own files alone
+
+If you go on working in `pantry` meanwhile, you and the job would edit the same files. Let it work in a separate copy instead. Pilot makes a Git <Term id="worktree">worktree</Term> next to your folder, such as `pantry.worktrees/turn-on-strict-type-checks`, on the branch `pilot/turn-on-strict-type-checks`. <Source file="packages/server/src/project-copies.ts" />
+
+You can choose this in a new chat on **This machine**, for [a folder you opened](/handbook/the-development-workspace/#the-first-send-opens-a-real-directory) that is a Git repository with at least one commit. The choice is also there for ordinary messages, under the workspace name. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/src/project-copies.ts" />
+
+The copy starts at your last commit. It lacks your uncommitted work and everything Git ignores, such as `node_modules` and `.env`. To add those to every new copy, open **Settings → Workspace**, choose **Set up new copies…** under the folder and save a command. <Source file="packages/web/src/lib/CopySetup.svelte" />
+
+```sh title="An example setup command"
+cp "$PILOT_ORIGINAL/.env" . && pnpm install
+```
+
+`PILOT_ORIGINAL` is the folder of the original. The command runs in the background as soon as the copy exists, without asking, for up to an hour. The model starts on your message meanwhile and knows that it has to wait for the command before it needs the packages. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/index.ts" />
+
+## A failed check sends the model back to work
+
+<Figure caption="Follow one job. Then switch to a long build and to a plan that runs out, and see who waits for whom." wide>
+  <Walkthrough id="job-trip" title="A job that runs into trouble" {...jobTrip} />
+</Figure>
+
+Each time the model gives its final answer, Pilot looks for the check. If the command hasn’t succeeded since the last change, the model gets a notice and continues. That happens up to 30 times. It ends sooner if the model answers a notice without doing anything, because then it’s stuck. <Source file="packages/core/src/jobs.ts" />
+
+While the job works, the line above the message box says when it has to end. Afterwards it says how it went.
+
+| Line | What it means |
+| --- | --- |
+| **Job done · check passed** | The command succeeded after the last change. |
+| **Job not done · check not passed** | The model gave up. Its last message should say why. |
+| **Job ended at its cost limit · check not passed** | The last message says what is left. Pilot checks the cost before each request, so a job can go a little over. |
+| **Job stopped · check not passed** | You stopped it, its time ran out, or the model failed in a way that waiting doesn’t fix. |
+
+After the last two, **Resume response** lets the job go on with the full time again, and with as much money again if that had run out. While a job works, you can steer it like any reply. A routine in the same chat waits until the job has ended. <Source file="packages/web/src/lib/jobs.ts" /> <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="How Pilot knows that the check really passed">
+
+`continueJob()` runs whenever the model gives an answer that calls no tool. It asks `progress()`, which reads the saved steps of the reply from the newest back. Each tool call it meets goes through these lines: <Source file="packages/core/src/jobs.ts" />
+
+```ts title="packages/core/src/jobs.ts" source
+if (runsCheck(block.name, block.arguments, job)) {
+  if (!checked && !worked && failed.get(block.id) === false) return 'passed';
+  checked = true;
+} else if (!harmless.includes(block.name)) worked = true;
+```
+
+`runsCheck()` accepts only a direct call of `bash` with your command as you wrote it, in the project folder. A run in the background, in another folder or with one more option doesn’t count. Only the newest run counts, so an earlier success can’t hide a later failure. <Source file="packages/core/src/jobs.ts" />
+
+A change after the check makes it worthless. Pilot doesn’t try to work out what a call has changed. It keeps a short list of calls that can’t change the project: reads and searches, the plan, `publish_file`, `background_jobs` and public web lookups. After any other call, even `git status`, the command has to run again. <Source file="packages/core/src/jobs.ts" />
+
+The results come from the harness, which records a nonzero exit code as an error. The model can’t write one. But Pilot sees only the steps of this chat. It can’t tell that you, or another chat, edited a file after the check. <Source file="packages/core/src/jobs.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+
+</DeepDive>
+
+<Callout type="gotcha" title="A passing check shows only what it checks">
+
+The model is told never to weaken the command or its tests. Only the changes show whether it did. Your command also runs without asking when the job has edited a script that it calls. <Source file="packages/core/src/jobs.ts" /> <Source file="docs/using-pilot.md" />
+
+</Callout>
+
+## A long build can continue the chat
+
+A test suite that takes half an hour doesn’t have to hold the reply open. On **This machine**, the model can start it as a [background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) and finish its answer. Meanwhile the line says **Job waits for a background command**, and the time limit stands still. When the command ends, the chat goes on by itself. The last run of the check still has to be an ordinary command, which can take up to an hour. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/core/src/background-jobs.ts" />
+
+You can use this without a job too. Ask, for example, “Run the full test suite in the background and fix what fails.” Pilot continues a chat this way at most 20 times without a message from you. Routines, Telegram chats, delegated tasks and OpenCode Go models wait for the command instead. <Source file="packages/core/src/background-jobs.ts" /> <Source file="docs/using-pilot.md" />
+
+## A job waits when your plan runs out
+
+A usage limit, an outage or a broken connection pauses a job. The line says when Pilot tries again: after 1, 5 and 15 minutes, then every half hour. After about a day it gives up. None of this uses up the time limit. **Resume response** or **Try again** goes on at once, for example after you’ve chosen another model. **Stop trying** ends the job. With OpenCode Go, Pilot can’t try by itself, because that plan requires somebody at the keyboard. <Source file="packages/core/src/job-retry.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="docs/using-pilot.md" />
+
+<DeepDive title="What happens to a job when Pilot restarts">
+
+The command, the limits and the state of the job are saved in the chat’s `pilot.chat` document. What a restart does depends on what the job was waiting for. <Source file="packages/core/src/index.ts" />
+
+| The job was | After the restart |
+| --- | --- |
+| Working | Pi continues the reply from its last saved step. A Bash command that was cut short gets an error as its result, so half a check never passes. The deadline is a point in time, and the time Pilot was down counts. <Source file="docs/backup.md" /> |
+| Waiting for your approval | The same card is back. The wait costs no time. |
+| Waiting for the provider | The task `pilot.job-retry` saved its next try and the time left. If the moment has passed, it tries at once. <Source file="packages/core/src/job-retry.ts" /> |
+| Waiting for a background command | Pilot finds a file in `workspace-jobs/wakes/` that names the chat, the reply and the project. If the command has ended meanwhile, the chat goes on. <Source file="packages/server/src/local-background-jobs.ts" /> |
+
+If the deadline passed while Pilot was down, the line says **Job stopped**, and **Resume response** gives the full time again. An interrupted OpenCode Go reply also waits for that button. <Source file="docs/backup.md" />
+
+The process that looks after a background command is separate from Pilot, so it survives a restart of Pilot alone. The supplied systemd unit stops both. Then the chat goes on with a line saying that the command was interrupted or stopped reporting, and the model decides whether to start it again. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="docs/server.md" />
+
+</DeepDive>
+
+## Comment on the lines you want changed
+
+Choose **Review changes** beside the line. [**Changes**](/handbook/three-ways-to-reach-a-project/#review-the-whole-project) opens with what the job did. Open a file, select the number beside a changed line and write what you want. Select a second number to include the lines up to it. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/lib/LineComment.svelte" />
+
+**Add to message** puts the file, the line numbers, up to 20 of the lines and your comment into your draft. You stay in **Changes** for the next comment and send them all together. That message starts an ordinary reply. If the check should decide again, hand it over as a job too. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/core/src/index.ts" />
+
+## Take the work home or send it for review
+
+<Figure caption="Both start in Changes. One gives you files to finish yourself, the other a branch for others to read.">
+  <Compare id="take-the-work" title="Two ways out of the copy" columns={[
+    { id: 'move', label: 'Move changes', layer: 'server' },
+    { id: 'push', label: 'Commit and push', layer: 'outside' }
+  ]} rows={[
+    { label: 'What arrives', cells: { move: 'Your own folder gets every change in the copy, committed or not.', push: 'The remote repository gets the commits on the branch of the copy.' } },
+    { label: 'Who commits', cells: { move: 'You do, later. Pilot commits nothing.', push: 'Pilot, with your Git name and the files you ticked.' } },
+    { label: 'If it doesn’t fit', cells: { move: 'Nothing moves, and Pilot names the files.', push: 'The remote refuses. Pilot never forces a push.' } }
+  ]} />
+</Figure>
+
+**Move changes to pantry** brings the work into your folder. You can go on in the copy and move again. Then only what is new comes along, including what you took back. <Source file="packages/server/src/project-copies.ts" />
+
+**Delete copy** removes the folder, with every change that you neither moved nor committed. Commits that exist nowhere else stay on their branch. The chat goes on in the original project. <Source file="packages/server/src/project-copies.ts" /> <Source file="docs/using-pilot.md" />
+
+<DeepDive title="How moving changes from a copy works">
+
+Pilot doesn’t merge branches. `moveProjectCopy()` turns the work into patches and applies them to the files of the original. First it puts everything in the copy, except ignored files, into a tree through a temporary index. Your staging area stays as it is. The patch `all` goes from the last commit that both sides share to that tree. <Source file="packages/server/src/project-copies.ts" />
+
+After a move, the ref `refs/worktree/pilot-moved` in the copy keeps the tree. The next move makes two more patches from it: `moved`, what the original already has, and `new`, what has changed since.
+
+```sh title="packages/server/src/project-copies.ts" source
+if apply "$1/moved" --check --reverse 2> /dev/null; then
+  [ -s "$1/new" ] || { echo new; exit 0; }
+  apply "$1/new" && echo new
+else
+  apply "$1/all" && echo all ||
+    { apply "$1/new" && echo new; } ||
+    { apply "$1/new" --check --reverse 2> /dev/null && echo none; }
+fi
+```
+
+The first line asks whether the earlier changes are still in the original. If so, it needs only the new ones. If not, perhaps because you undid them, Pilot tries everything and then just the new ones. `git apply` changes every file or none, so a conflict leaves the original alone. Pilot then names up to three files. Commit your edits there, ask Pilot to merge that commit into the copy, and move again. <Source file="packages/server/src/project-copies.ts" />
+
+A Git repository inside the copy stops the move before it starts. Git would record only its commit, and its files would be missing. <Source file="packages/server/src/project-copies.ts" />
+
+</DeepDive>
+
+## Commit, push and start a pull request
+
+The buttons for this are at the top of **Changes**, on **This machine** and over SSH, with or without a copy. They wait until the reply and its delegated tasks have ended. <Source file="packages/web/src/lib/Commit.svelte" /> <Source file="docs/using-pilot.md" />
+
+1. Choose **Commit…** and untick what you want to leave out. A new file that may hold a secret, such as `.env`, starts unticked.
+2. Write the message or choose **Draft message**. A draft sends the changes in the ticked files, the project’s rules and the latest messages to the chat’s model.
+3. Choose **Commit**. If a hook refuses, Pilot shows what it said, and nothing is committed.
+4. The **Push** button names the number of commits and the branch, which has the same name on the other side.
+5. **Open a pull request** opens the form on GitHub, GitLab or Codeberg with both branches filled in. You send it there, so Pilot needs no access token. <Source file="packages/web/src/lib/Commit.svelte" /> <Source file="packages/server/src/project-git.ts" />
+
+<DeepDive title="What Git runs and what it doesn’t">
+
+A Git repository can name programs for Git to run: hooks, filters such as Git LFS, and a file system monitor. Opening a panel shouldn’t start any of them. An action you asked for should work as in your terminal. <Source file="packages/server/src/project-git.ts" />
+
+| What you do | What can run |
+| --- | --- |
+| Open **Changes** | Nothing from the repository. Git gets a temporary folder with links to the objects and refs, and without your configuration. <Source file="packages/server/src/project-changes.mjs" /> |
+| See the files to commit | Nothing. This folder has links to everything except configuration and hooks. Git gets only the settings that say how to read the files, such as their line endings. <Source file="packages/server/src/project-git.ts" /> |
+| Make, move or delete a copy | Filters, with your usual configuration. Hooks and the monitor stay off, since a hook could need packages that a new copy doesn’t have. <Source file="packages/server/src/project-copies.ts" /> |
+| Draft, commit or push | Your usual configuration, hooks and filters. <Source file="docs/server.md" /> |
+
+A commit gets its own index with the last commit and the files you ticked. If it’s refused or cut short, whatever you had staged is still there. Pilot doesn’t commit in the middle of a merge or a cherry-pick, or while another Git command holds the lock. <Source file="packages/server/src/project-git.ts" />
+
+Nobody can type a password during a push. Git uses the saved credentials and the SSH configuration of the account that runs the project’s commands, but not `SSH_AUTH_SOCK`. To use an SSH agent, name its socket with `IdentityAgent` in that configuration. Pilot builds the address for the pull request from the address of the remote and leaves out any user name or password in it. <Source file="docs/server.md" /> <Source file="packages/server/src/project-git.ts" />
+
+</DeepDive>
+
+On **This machine**, a job works with your account’s files and its network. What can it do in a project that has neither? [The Docker project](/handbook/the-docker-project/) opens up one call.
+
+<Recap>
+
+- A job ends when your command succeeds after the last change, or when its time or money runs out. What the model says about it doesn’t count.
+- A separate copy is a worktree at your last commit. A setup command adds what Git leaves out.
+- A long build and an exhausted plan pause the job. It keeps the time it had left.
+- Comments on lines go into your draft. Then move the changes into your folder, or commit, push and open a pull request.
+
+</Recap>
