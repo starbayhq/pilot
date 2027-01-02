@@ -140,7 +140,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [x] **Pick another model for a delegated task.** One model can then check the work of another: “Let Grok review these changes”.
 
-- [ ] **Measure coding on real tasks.** Take ten changes from this repository’s history, each with a test that the model doesn’t see. Compare success, time and cost before and after a change to the prompts or tools.
+- [x] **Measure coding on real tasks.** Six bugs from this repository’s history, each with a test that the model doesn’t see, and ten small tasks. With DeepSeek V4.1 Flash, Pilot took about half the time and half the money of term-llm. With GLM 5.3 Flash both took the same time. The runs led to four fixes: models think by default, silent providers are asked again sooner, failed edits show the lines that nearly match, and slow tests no longer run again only to see more of their output.
 
 - [x] **Show Changes in a linked Git worktree.** **Undo** works there too.
 
