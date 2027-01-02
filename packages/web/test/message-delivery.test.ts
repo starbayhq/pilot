@@ -22,7 +22,7 @@ it('uses model defaults for a new draft while respecting saved thinking settings
   expect(draftThinkingLevel(catalog, model.id, 'high')).toBe('xhigh');
   expect(draftThinkingLevel(catalog, model.id, 'low')).toBe('low');
   expect(draftThinkingLevel(catalog, model.id, 'off')).toBe('off');
-  expect(draftThinkingLevel(catalog, model.id, null)).toBeNull();
+  expect(draftThinkingLevel(catalog, model.id, null)).toBe('xhigh');
   expect(draftThinkingLevel([], model.id, 'high')).toBe('high');
   expect(draftThinkingLevel([model], model.id, 'high')).toBeNull();
 });

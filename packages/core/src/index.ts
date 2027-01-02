@@ -540,10 +540,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (requested != null && !levels.includes(requested)) {
       throw new RuntimeError(400, 'Select a thinking level supported by this model.');
     }
-    // Omission preserves a compatible existing setting. Explicit null delegates effort to Pi.
-    const thinkingLevel = requested === undefined
-      ? fallback && levels.includes(fallback) ? fallback : providers.defaultThinkingLevel(modelId) ?? null
-      : requested;
+    // Omission preserves a compatible existing setting. Explicit null asks for the model's default.
+    const kept = requested === undefined && fallback && levels.includes(fallback) ? fallback : undefined;
+    const thinkingLevel = requested ?? kept ?? providers.defaultThinkingLevel(modelId) ?? null;
     return { model: { provider: model.provider, modelId: model.id }, thinkingLevel };
   }
   function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,

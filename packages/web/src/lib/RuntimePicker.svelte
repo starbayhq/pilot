@@ -43,8 +43,7 @@
   } = $props();
 
   const panelId = $props.id();
-  function thinkingLabel(level: ThinkingLevel | null) {
-    if (!level) return 'Auto';
+  function thinkingLabel(level: ThinkingLevel) {
     return level === 'xhigh' ? 'Extra high' : level[0].toUpperCase() + level.slice(1);
   }
   let trigger: HTMLButtonElement;
@@ -123,11 +122,8 @@
   const qualities = $derived(activeModel?.quality
     ? groups.get(activeModel.quality.group)?.map(item => ({ id: item.id, name: item.quality!.label })) : undefined);
   let levels = $derived(activeModel?.reasoning ? activeModel.thinkingLevels : []);
-  let thinkingOptions = $derived([
-    { id: '', name: thinkingLabel(null) },
-    ...levels.map(id => ({ id, name: thinkingLabel(id) }))
-  ]);
-  let thinkingName = $derived(thinkingLabel(thinkingLevel));
+  let level = $derived(thinkingLevel ?? activeModel?.defaultThinkingLevel ?? 'off');
+  let thinkingName = $derived(thinkingLabel(level));
   let runtimeLabel = $derived(['Runtime settings', modelName,
     destination || (project && 'project ' + project), levels.length > 0 && 'thinking ' + thinkingName, yolo && 'YOLO', offline && 'web access off'].filter(Boolean).join(', '));
 
@@ -263,7 +259,7 @@
     {@render field('Quality', model, qualities, selectModel)}
   {/if}
   {#if levels.length}
-    {@render field('Thinking', thinkingLevel ?? '', thinkingOptions, id => change({ thinkingLevel: levels.find(level => level === id) ?? null }))}
+    {@render field('Thinking', level, levels.map(id => ({ id, name: thinkingLabel(id) })), id => change({ thinkingLevel: id as ThinkingLevel }))}
   {/if}
   {#if location ? hasWorkspace && agent?.locations : agent?.workspace}
     {@render field('Workspace approvals', yolo ? 'yolo' : 'ask', approvalOptions, id => change({ yolo: id === 'yolo' }),

@@ -3175,7 +3175,7 @@ test.describe('conversation settings', () => {
   test('changes model and thinking level on an existing conversation', async ({page,harness}) => {
     await openWorkspace(page, harness);
     const trigger = page.getByRole('button',{name:/Runtime settings/});
-    await expect(trigger).toHaveAccessibleName('Runtime settings, GPT-5.4, No workspace, thinking Auto');
+    await expect(trigger).toHaveAccessibleName('Runtime settings, GPT-5.4, No workspace, thinking Medium');
     await trigger.click();
     const panel = page.getByRole('dialog',{name:'Runtime settings'});
     const model = panel.getByRole('button',{name:/^Model, /});

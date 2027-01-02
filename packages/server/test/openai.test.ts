@@ -80,7 +80,7 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
     await runtime.submit(id, 'Continue.', 'continue-after-switch');
     await waitForChat(runtime, id, view => view.status === 'idle' && view.messages.length === 4, signal);
     expect(efforts).toEqual(['high', 'low']);
-    expect((await runtime.configure(id, { thinkingLevel: null })).thinkingLevel).toBeNull();
+    expect((await runtime.configure(id, { thinkingLevel: null })).thinkingLevel).toBe('medium');
   } finally {
     release.resolve();
     await runtime?.close();

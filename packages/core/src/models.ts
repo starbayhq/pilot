@@ -1,7 +1,7 @@
 import type { Api, AuthInteraction, Model, ModelThinkingLevel, StreamOptions } from '@earendil-works/pi-ai';
 import { revokeChatGPT, verifyChatGPT } from './chatgpt-session.ts';
 import { ChatGPTStore, PilotCredentials, type PlanModel } from './credentials.ts';
-import { createModels, getSupportedThinkingLevels, type Provider } from '@earendil-works/pi-ai/models';
+import { clampThinkingLevel, createModels, getSupportedThinkingLevels, type Provider } from '@earendil-works/pi-ai/models';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
@@ -276,9 +276,11 @@ export function modelRegistry(options: ModelRegistryOptions) {
   function billing(provider: string, id: string, cost = recordedModel(provider, id)?.cost): ModelBilling | undefined {
     return extensions.get(provider)?.billing ?? modelBilling(provider, id, cost);
   }
+  /** The level for a model when nobody chose one. Without a level, Pi turns thinking off, also in models that think by default. */
   function defaultThinkingLevel(id: string) {
-    const slash = id.indexOf('/');
-    return extensions.get(id.slice(0, slash))?.defaults.get(id.slice(slash + 1));
+    const slash = id.indexOf('/'), provider = id.slice(0, slash), name = id.slice(slash + 1);
+    const model = models.getModel(provider, name);
+    return extensions.get(provider)?.defaults.get(name) ?? (model?.reasoning ? clampThinkingLevel(model, 'medium') : undefined);
   }
   function catalog(): ModelInfo[] {
     return models.getModels().map(model => {

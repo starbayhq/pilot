@@ -44,8 +44,6 @@ export function keepModel(draft: Draft) {
 }
 
 export function draftThinkingLevel(models: ModelInfo[], model: string, level?: ThinkingLevel | null) {
-  // A saved null is an explicit choice of Auto. An unset preference follows the model.
-  if (level === null) return null;
   const entry = models.find(item => item.id === model);
   // Keep the level until the catalog can tell us whether the model supports it.
   if (!entry) return level ?? null;

@@ -352,7 +352,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         }
         if (modelId) {
           // Keep Pi's leading tool declarations and a stable prefix across turns. Only the request sees this section.
-          const identity = `Pilot configured ${modelId} with thinking set to ${thinkingLevel ?? 'Auto'} for this request. The provider may resolve this ID to another model.`;
+          const identity = `Pilot configured ${modelId}${thinkingLevel ? ' with thinking set to ' + thinkingLevel : ''} for this request. The provider may resolve this ID to another model.`;
           const first = request[0];
           if (first?.role === 'system') request[0] = { ...first, sections: { ...first.sections, 'pilot.runtime': identity } };
           else request.unshift({ role: 'system', content: identity, timestamp: 0 });

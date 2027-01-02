@@ -53,7 +53,7 @@ it('continues a finished child on the current provider and clears an old thinkin
   expect(await completedChild()).toBe(child);
   expect([a.state.callCount, b.state.callCount]).toEqual([3, 3]);
   const state = await runtime.get(child);
-  expect(state).toMatchObject({ model: second, thinkingLevel: null });
+  expect(state).toMatchObject({ model: second, thinkingLevel: 'medium' });
   expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['research', 'revise']);
 });
 
