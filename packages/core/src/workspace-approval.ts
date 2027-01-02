@@ -7,6 +7,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { bool, obj } from '@earendil-works/pi-schema';
 import { Chat, delegateParentId } from './chat.ts';
+import { autoApproved } from './jobs.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { AttachmentMessage, ResumeMessage, RoutineMessage, readPages } from './view.ts';
 import { QuestionAnswer } from './questions.ts';
@@ -111,12 +112,14 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
     // A task's answer brings what its tools returned into the chat, and from there into other tasks.
     const meta = await api.snapshot(Chat, chatId, ctx);
     for (const { child } of meta?.delegations ?? []) {
-      if (!(await history(child)).private) continue;
+      const task = await history(child);
+      if (task.project) chat.project = true;
+      if (!task.private) continue;
       chat.private = true;
       return true as const;
     }
-    // A command that sends project files somewhere asks too, unless the chat has YOLO.
-    const yolo = !meta?.routineWorkspace && meta?.yoloScope;
+    // A command that sends project files somewhere asks too, unless the chat may run one without asking.
+    const yolo = meta && !meta.routineWorkspace && autoApproved(meta);
     if ((own.project || chat.project) && !yolo && !own.found.has(source) && !chat.found.has(source)) return true as const;
   };
 }
@@ -130,7 +133,7 @@ export const projectReaders = ['read', 'ls', 'find', 'grep'];
 export const projectWriters = ['edit', 'write', 'bash', 'bash_background'];
 /** Every project tool that works on the file or folder in its `path`. */
 export const fileTools = [...projectReaders, 'edit', 'write'];
-const projectTools = new Set([...projectReaders, ...projectWriters]), publicTools = new Set(['read_url', 'search_public_web']);
+const projectTools = new Set([...projectReaders, ...projectWriters, 'background_jobs']), publicTools = new Set(['read_url', 'search_public_web']);
 
 /** Where coding agents keep the skills of a project, the shared folder first. */
 export const skillFolders = ['.agents/skills', '.claude/skills'];

@@ -95,17 +95,22 @@ it('checks live MCP calls and indexes only owner text across summaries, once per
   expect(scanEntries.mock.calls.map(([args]) => args.minEntryId)).toEqual([1, 5, 5, 5, 5, 5, 5, 5]);
 });
 
-it.each([undefined, 'local:site'])('asks before a page address that the model made up once it has read project files (YOLO: %s)', async yoloScope => {
+const job = { reply: 1, check: 'pnpm test', limitMs: 1, yoloScope: 'local:site' };
+it.each([
+  { by: 'the chat' }, { by: 'the chat in YOLO', chat: { yoloScope: 'local:site' } }, { by: 'a trusted job', chat: { reply: 1, job } },
+  { by: 'a delegated task', reader: 2, chat: { delegations: [{ child: 2 }] } }
+])('asks before a page address that the model made up once $by has read project files', async ({ reader = 1, chat = {} }) => {
   const url = 'https://docs.example.org/', result = (id: number, toolName: string, text: string) =>
-    ({ id, conversationId: 1, kind: 'pi.tool-result', model: [{ role: 'toolResult', toolName, content: [{ type: 'text', text }] }] });
+    ({ id, conversationId: toolName === 'read' ? reader : 1, kind: 'pi.tool-result', model: [{ role: 'toolResult', toolName, content: [{ type: 'text', text }] }] });
   const entries: object[] = [{ id: 1, conversationId: 1, kind: UserEntry.kind, model: [{ role: 'user', content: `Compare it with ${url}typed` }] }];
-  const scanEntries = ({ minEntryId }: { minEntryId: number }) => ({ items: entries.filter(entry => (entry as { id: number }).id >= minEntryId) });
+  const scanEntries = ({ conversationId, minEntryId }: { conversationId: number; minEntryId: number }) =>
+    ({ items: (entries as { id: number; conversationId: number }[]).filter(entry => entry.conversationId === conversationId && entry.id >= minEntryId) });
   const api = { registry: {}, conversationId: 1, commit: (change: (tx: Tx) => unknown) => change({ conversation: () => ({}), scanEntries } as unknown as Tx),
-    snapshot: (doc: object) => doc === Chat ? { yoloScope } : { tools: [] } } as unknown as ToolExecutionApi;
+    snapshot: (doc: object) => doc === Chat ? chat : { tools: [] } } as unknown as ToolExecutionApi;
   const review = pageReview(() => false, address => address), ask = (path: string) => review({ url: url + path }, api, BACKGROUND_CONTEXT);
   expect(await ask('made-up?key=1')).toBeUndefined();
   entries.push(result(2, 'read', `KEY=1\n${url}in-a-file`), result(3, 'search_public_web', JSON.stringify([{ url: url + 'found' }])), result(4, 'read_url', `[Next](${url}next)`));
   expect(await Promise.all(['typed', 'found', 'next'].map(ask))).toEqual([undefined, undefined, undefined]);
-  const asked = yoloScope ? undefined : true;
+  const asked = 'yoloScope' in chat || 'job' in chat ? undefined : true;
   expect(await Promise.all(['made-up?key=1', 'in-a-file'].map(ask))).toEqual([asked, asked]);
 });

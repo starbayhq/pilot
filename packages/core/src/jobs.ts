@@ -12,8 +12,8 @@ import { projectReaders } from './workspace-approval.ts';
 export const jobTurns = 5000;
 const noticeLimit = 30;
 const reminder = 'The check has not passed yet. Pilot keeps working.';
-/** Calls that leave the project as it was when the check ran. */
-const harmless = [...projectReaders, planTool, historyTool, 'publish_file', 'background_jobs', publicWebSearchTool, 'read_url'];
+/** Calls that leave the project as it was when the check ran, besides `projectReaders`. */
+const harmless = [planTool, historyTool, 'publish_file', 'background_jobs', publicWebSearchTool, 'read_url'];
 
 /** The job of the reply that runs or ran last. A later message starts a reply without one. */
 export function activeJob(meta: Metadata | undefined) {
@@ -75,7 +75,7 @@ async function progress(job: { check: string }, first: EntryId, api: HookApi, ct
         if (runsCheck(block.name, block.arguments, job)) {
           if (!checked && !worked && failed.get(block.id) === false) return 'passed';
           checked = true;
-        } else if (!harmless.includes(block.name)) worked = true;
+        } else if (!harmless.includes(block.name) && !projectReaders.includes(block.name)) worked = true;
       }
       // Providers can use an ID again in a later step.
       failed.clear();
