@@ -15,6 +15,8 @@ pnpm test:all
 
 `pnpm test:all` rebuilds the server and web client, then runs `pnpm test` and `pnpm test:e2e` in parallel. Each browser case has its own context and temporary data. Both suites [size their worker pools](tests/workers.ts) from CPU and memory limits. To set a smaller limit, run each suite separately with `pnpm test --maxWorkers=4` and `pnpm test:e2e --workers=4` after building.
 
+Add few tests. Cover what would hurt the user if it broke, and extend a case before you write another. Run a new one five times before you commit it. Remove one that fails by chance if you can’t make it reliable.
+
 Keep the browser suite small. Add a case there only when a unit test can’t show the behavior and its failure would hurt the user. A browser case runs once, on the desktop. If it depends on the phone’s layout, touch, on-screen keyboard or side panel, tag it `@mobile` to run it on both, or `@mobile-only` to run it on the phone alone.
 
 Aim to keep the full run under a minute. Keep cases independent so they can run in parallel. Wait for the event a test cares about. For deadlines and retries, advance [the runtime clock](tests/manual-clock.ts), Vitest timers or Playwright’s `page.clock` where possible.
