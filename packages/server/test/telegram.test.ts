@@ -28,7 +28,7 @@ it('posts the result of a routine with local times, in plain text if Telegram re
   await postRoutine(telegramBot('123:test_token'), '-1001234567890', { name: 'Morning report', status: 'completed with a tool error', timezone: 'Asia/Kolkata',
     detail: 'Saved three stories.\n' + '🌳'.repeat(3000), scheduledAt: at('01:30:00'), startedAt: at('01:30:02'), finishedAt: at('01:31:01') }, toHtml, signal);
   const [rich, plain] = sentBodies(fetch);
-  expect(rich).toEqual({ chat_id: '-1001234567890', rich_message: {
+  expect(rich).toEqual({ chat_id: '-1001234567890', link_preview_options: { is_disabled: true }, rich_message: {
     html: expect.stringMatching(/^<p>Morning report · completed with a tool error<br>Scheduled .*07:00:00.*<br>Started .*07:00:02.*<br>Finished .*07:01:01.* \(Asia\/Kolkata\)<\/p><p>Saved three stories\.<br>🌳+<\/p>\n$/u)
   } });
   // Telegram refuses buttons in a channel.
@@ -148,7 +148,7 @@ it('answers the original message and says where the rest is when Telegram has no
   fetch.mockResolvedValueOnce(Response.json({ ok: false }, { status: 400 }));
   await chat.reply({ id: '87', text: 'Failed.', link: { url, label: 'Details in Pilot' } }, signal);
   const [formatted, plain, long, full, labeled, refused] = sentBodies(fetch);
-  expect(formatted).toEqual({ ...context, rich_message: { html: '<p><strong>Friday</strong></p>\n' } });
+  expect(formatted).toEqual({ ...context, link_preview_options: { is_disabled: true }, rich_message: { html: '<p><strong>Friday</strong></p>\n' } });
   expect(plain).toEqual({ ...context, text: '**Report**.pdf', link_preview_options: { is_disabled: true } });
   for (const { text } of [long, full]) expect(text.length <= 4096 && text.isWellFormed()).toBe(true);
   expect(long.text.endsWith('…\n\nFull reply in Pilot\n' + url)).toBe(true);

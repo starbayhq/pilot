@@ -71,10 +71,12 @@ export function telegramBot(token) {
         chat_id: chatId, ...content, reply_markup, ...replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } }
       }, signal);
       let response;
+      // A preview would make Telegram open a link that only the model has seen.
+      const link_preview_options = { is_disabled: true };
       try {
-        if (html) response = await request('sendRichMessage', { rich_message: { html } });
+        if (html) response = await request('sendRichMessage', { rich_message: { html }, link_preview_options });
         // Telegram refuses what it cannot show, such as a very wide table.
-        if (!response || [400, 404, 413].includes(response.status)) response = await request('sendMessage', { text, link_preview_options: { is_disabled: true } });
+        if (!response || [400, 404, 413].includes(response.status)) response = await request('sendMessage', { text, link_preview_options });
       } catch (error) {
         if (failedBeforeSend(error?.cause)) return { retryAfterMs: 0 };
         throw deliveryError('telegram_unconfirmed');
