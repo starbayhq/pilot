@@ -189,7 +189,8 @@ it('refuses what it can’t install, and shows what it would add before anything
 
   for (const [folder, files, message] of [
     ['empty', {}, 'needs a server.mjs'], ['mcp', { 'web.js': '' }, 'reserved'], ['Bad', { 'web.js': '' }, 'addon.json'],
-    ['deps', { 'web.js': '', 'node_modules/a/index.js': '' }, 'node_modules'], ['broken', { 'addon.json': '{' }, 'not valid JSON']
+    ['deps', { 'web.js': '', 'node_modules/a/index.js': '' }, 'node_modules'], ['broken', { 'addon.json': '{' }, 'not valid JSON'],
+    ['dim', { 'themes/dim.json': JSON.stringify({ name: 'Dim', scheme: 'dark', colors: { background: 'url(//example.com)' } }) }, 'themes/dim.json']
   ] as const) await expect(run('add', await write(folder, files))).rejects.toThrow(message);
   const linked = await write('linked', { 'web.js': '' });
   await symlink('/etc/hostname', join(linked, 'host'));
@@ -360,7 +361,7 @@ it('makes an add-on in a chat and changes it, each time after the user has agree
   await expect(access(addonState(data))).rejects.toThrow();
   await pilot.runtime.approveWorkspace(pilot.id, request.taskId, true, request.park);
   const [guide, saved] = results((await pilot.end()).state);
-  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)$/);
+  expect(guide).toMatch(/^## Make one[^]*## The add-ons in this Pilot\n\n- goal: Goal\. .* \(off\)\n- palettes: Palettes\. .*\.$/);
   const [{ version, source }] = await pilot.addons.list();
   expect(source).toBe('Chat');
   expect(saved).toContain(`Saved Greeter as version ${version}.`);

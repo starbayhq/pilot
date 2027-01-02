@@ -54,7 +54,7 @@ export function setPreferences(changes: Partial<Preferences>) {
   });
 }
 
-const usesEclipsePalette = (look: AppearanceState) => currentPalette(look)?.extension === 'eclipse';
+const usesEclipsePalette = (look: AppearanceState) => !!currentPalette(look)?.accents;
 export const eclipsePalette = derived(appearance, usesEclipsePalette);
 
 /** The component stays mounted while its native popover is closed. */

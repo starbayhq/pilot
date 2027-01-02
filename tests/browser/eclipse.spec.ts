@@ -74,7 +74,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await showHome.check();
   await expect(home).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-kanagawa');
+  await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa');
   await expect(root).toHaveAttribute('data-eclipse-ui-font', 'jetbrains');
   await expect(root).toHaveAttribute('data-eclipse-chat-font', 'system');
 
@@ -92,7 +92,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await expect(root).not.toHaveAttribute('data-palette');
+  await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa'); // This one is from another add-on.
   await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
   await expect(message).toHaveCSS('font-family', /Instrument Sans/);
@@ -103,7 +103,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await toggle(true);
   await expect(home).toBeVisible();
   await expect(showSidebar).toBeVisible();
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-kanagawa');
+  await expect(root).toHaveAttribute('data-palette', 'palettes.kanagawa');
   await expect(root).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(message).toHaveCSS('font-family', /^system-ui/);
 });
@@ -139,7 +139,7 @@ test('accent text stays readable in every bundled theme', async ({ page, harness
   for (const mode of ['Light', 'Dark']) {
     await appearance.getByRole('radio', { name: mode, exact: true }).check();
     const themes = appearance.getByRole('group', { name: new RegExp('^' + mode + ' theme') }).getByRole('radio');
-    await expect.poll(() => themes.count()).toBeGreaterThan(1);
+    await expect(appearance.getByRole('radio', { name: mode === 'Dark' ? 'Nord' : 'Flexoki Light' })).toBeVisible();
     for (const theme of await themes.all()) {
       await theme.check();
       const palette = await page.locator('html').getAttribute('data-palette');

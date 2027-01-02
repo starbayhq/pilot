@@ -73,7 +73,7 @@ it('bundles only explicitly enabled Git revisions, and the shipped client withou
     const eclipseTree = join(web, 'src/.pilot-ui/eclipse-' + first);
     await mkdir(dirname(eclipsePin), { recursive: true });
     await mkdir(join(eclipseTree, 'themes/dark'), { recursive: true });
-    await writeFile(join(eclipseTree, 'themes/dark/eclipse-kanagawa.css'), '/* Theme: Pinned Kanagawa */\n[data-palette="eclipse-kanagawa"]{color:red}\n');
+    await writeFile(join(eclipseTree, 'themes/dark/eclipse-starship-dawn.css'), '/* Theme: Pinned Dawn */\n[data-palette="eclipse-starship-dawn"]{color:red}\n');
     await writeFile(join(eclipseTree, 'index.js'), "export default {id: 'eclipse', commands: [{command: '/pinned-eclipse', label: 'Pinned', run() {}}]};\n");
     await writeFile(eclipsePin, `export const provenance = {"commit":"${first}"};\nexport { default } from "../.pilot-ui/eclipse-${first}/index.js";\n`);
 
@@ -84,8 +84,8 @@ it('bundles only explicitly enabled Git revisions, and the shipped client withou
     expect(await readFile(pointer, 'utf8')).toContain(first);
     const enabled = await build();
     expect(enabled).toContain('/pinned-eclipse');
-    expect(enabled).toContain('data-label="Pinned Kanagawa" data-extension="eclipse"');
-    expect(enabled).not.toContain('content="eclipse-flexoki-light"');
+    expect(enabled).toContain('data-label="Pinned Dawn" data-extension="eclipse"');
+    expect(enabled).not.toContain('content="eclipse-starship-day"');
     expect(enabled).toContain('PILOT_SAMPLE_RELEASE_ONE');
     expect(enabled).toContain(`data-label="Sample blue" data-preferred="true" data-extension="${extensionId}"`);
     const sheet = enabled.match(/<link rel="stylesheet" href="\/ai\/assets\/([^"]+)" disabled data-extension="example\.sample"/);
@@ -112,7 +112,7 @@ it('bundles only explicitly enabled Git revisions, and the shipped client withou
     expect(removed).not.toContain('/pinned-eclipse');
     expect(removed).toContain('/starter');
     expect(removed).toContain('/new-note');
-    expect(removed).toContain('content="eclipse-kanagawa"');
+    expect(removed).toContain('content="eclipse-starship-dawn"');
     const eclipseSheet = removed.match(/<link rel="stylesheet" href="(\/ai\/assets\/[^"]+)" disabled data-extension="eclipse"/);
     expect(eclipseSheet).toBeTruthy();
     expect(removed).not.toContain(`rel="preload" as="style" href="${eclipseSheet![1]}"`);

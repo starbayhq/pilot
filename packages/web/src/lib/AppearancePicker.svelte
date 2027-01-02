@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
-  import { appearance, applyAppearance, palettes } from './appearance';
+  import { appearance, applyAppearance } from './appearance';
   import ExtensionSlot from './ExtensionSlot.svelte';
   import type { UiSlotEntry } from './load-ui-extensions';
   import type { UiContext } from './ui-extensions';
@@ -55,12 +55,12 @@
   <ExtensionSlot {extensions} {context} />
 
   {#if visible}
-    {#each tones.filter(tone => palettes[tone].length > 1) as tone}
+    {#each tones.filter(tone => $appearance.palettes[tone].length > 1) as tone}
       {const theme = $derived(`${tone}Theme` as const)}
       <fieldset>
         <legend>{labels[tone]} theme{#if $appearance.scheme === tone}<span class="active-scheme" aria-hidden="true">in use</span>{/if}</legend>
         <div class="swatches">
-          {#each palettes[tone] as {id: key, name} (key)}
+          {#each $appearance.palettes[tone] as {id: key, name} (key)}
             <label class="swatch">
               <input type="radio" name={id + '-' + tone} checked={$appearance[theme] === key}
                 onclick={() => applyAppearance({ [theme]: key, mode: $appearance.scheme === tone ? $appearance.mode : tone })} />

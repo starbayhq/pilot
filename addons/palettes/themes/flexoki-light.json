@@ -1,0 +1,19 @@
+{
+  "name": "Flexoki Light",
+  "scheme": "light",
+  "colors": {
+    "background": "#fffcf0",
+    "text": "#100f0f",
+    "accent": "#205ea6",
+    "selection": "#cecdc3",
+    "surface": "#e6e4d9",
+    "sidebar": "#f2efe4",
+    "red": "#d14d41",
+    "orange": "#d0772b",
+    "yellow": "#d0a215",
+    "green": "#879a39",
+    "cyan": "#3aa99f",
+    "blue": "#205ea6",
+    "magenta": "#ce5d97"
+  }
+}

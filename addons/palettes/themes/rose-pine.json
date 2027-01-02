@@ -1,0 +1,19 @@
+{
+  "name": "Rose Pine",
+  "scheme": "light",
+  "colors": {
+    "background": "#faf4ed",
+    "text": "#575279",
+    "accent": "#56949f",
+    "selection": "#dfdad9",
+    "surface": "#f2e9e1",
+    "sidebar": "#ede7e1",
+    "red": "#b4637a",
+    "orange": "#cf8057",
+    "yellow": "#ea9d34",
+    "green": "#286983",
+    "cyan": "#d7827e",
+    "blue": "#56949f",
+    "magenta": "#907aa9"
+  }
+}

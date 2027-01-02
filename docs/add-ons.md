@@ -1,12 +1,16 @@
 # Add-ons
 
-An add-on gives Pilot something new: tools for the model, instructions, a command, a button or a side panel. It is one folder, and you add it while Pilot runs. There is nothing to build, configure or restart.
+An add-on gives Pilot something new: tools for the model, instructions, a command, a button, a side panel or a theme. It is one folder, and you add it while Pilot runs. There is nothing to build, configure or restart.
 
 **Settings → Add-ons** has two lists. **Added by you** has the ones you added and the ones Pilot made for you. Under **Included with Pilot** you switch Pilot’s own extras on and off.
 
 ## Turn on Goal
 
 [Goal](../addons/goal/server.mjs) comes with Pilot and is off at first. Turn it on under **Included with Pilot**, type `/goal` in a chat and say what should be true at the end, for example `Goal: all tests pass`. Pilot then keeps working after an answer that leaves the goal open, up to ten times in one reply. Press **Stop** to end it sooner.
+
+## Turn off Palettes
+
+Palettes also comes with Pilot and is on at first. It adds nine themes to **Appearance**, such as Nord, Gruvbox and Rose Pine. If you turn it off while you use one of them, Pilot shows its usual theme and remembers your choice.
 
 ## Add one
 
@@ -37,6 +41,7 @@ standup/
   server.mjs              Tools, instructions, hooks and HTTP requests
   web.js                  Commands, a side panel and controls for the page
   skills/<name>/SKILL.md  Instructions for one kind of work
+  themes/<name>.json      Colors under Appearance
 ```
 
 ```json
@@ -50,6 +55,26 @@ To share an add-on, such as one that was made in a chat, choose **Download** nex
 ### Skills only
 
 An add-on with only `skills/` contains no code. It is the simplest way to share how your team works. Each skill has [the usual format](using-pilot.md#skills). If you have a skill of the same name in **Settings → Skills**, Pilot uses yours.
+
+### Themes
+
+An add-on with only `themes/` contains no code either. Each file is one theme. Its name has lowercase letters, digits and single hyphens.
+
+```json
+{
+  "name": "Ocean",
+  "scheme": "light",
+  "colors": {
+    "background": "#f8fbfc", "text": "#182c38", "accent": "#155879",
+    "red": "#a8323a", "orange": "#a04f10", "yellow": "#7c5b00", "green": "#3c6b2f",
+    "cyan": "#12686b", "blue": "#245f9e", "magenta": "#8a3f78"
+  }
+}
+```
+
+The theme appears in **Appearance** under **Light theme** or **Dark theme**, whichever `scheme` says. Write every color as `#rrggbb`. Links have the color `accent`, so choose one that is easy to read on `background`. You can add `selection` for selected rows, `surface` for boxes and `sidebar`. Otherwise Pilot mixes them from the others. It also picks readable text for colored buttons.
+
+You can ask for one in a chat, such as “Make me a dark theme like a forest at night”. To change fonts or the layout, [write a theme in CSS](customization.md#add-a-theme), which has to be built into Pilot.
 
 ### Tools and instructions
 

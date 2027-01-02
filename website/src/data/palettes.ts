@@ -1,5 +1,5 @@
 /**
- * The 11 palettes of Eclipse, Pilot's bundled theme. The values are the ones in
+ * The 11 palettes that come with Pilot. The values are the ones in addons/palettes/themes and
  * packages/web/src/extensions/eclipse/themes in Pilot's repository.
  */
 const list = [

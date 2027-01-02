@@ -1,0 +1,19 @@
+{
+  "name": "Gruvbox",
+  "scheme": "dark",
+  "colors": {
+    "background": "#282828",
+    "text": "#d4be98",
+    "accent": "#7daea3",
+    "selection": "#504945",
+    "surface": "#3c3836",
+    "sidebar": "#1e1e1e",
+    "red": "#ea6962",
+    "orange": "#e1875c",
+    "yellow": "#d8a657",
+    "green": "#a9b665",
+    "cyan": "#89b482",
+    "blue": "#7daea3",
+    "magenta": "#d3869b"
+  }
+}

@@ -10,7 +10,7 @@
 
   /** What an add-on contains, before it is added. */
   type Found = Pick<Addon, 'id' | 'name' | 'description' | 'source'> & {
-    version: string; commit?: string; files: number; parts: { server: boolean; web: boolean; skills: string[] }; replaces?: string; same?: true;
+    version: string; commit?: string; files: number; parts: { server: boolean; web: boolean; skills: string[]; themes: string[] }; replaces?: string; same?: true;
   };
   let { extensions, passkeyMode, busy: replying, unsavedDrafts, reattachFiles, reload }: {
     extensions: ReturnType<typeof createExtensions>; passkeyMode: boolean; busy: boolean; unsavedDrafts: boolean; reattachFiles: boolean; reload: () => void;
@@ -98,7 +98,7 @@
   {:else}{source === 'Chat' ? 'Made in a chat' : source === 'File' ? 'From a file' : source}{/if}
 {/snippet}
 {#snippet question(addon: Found)}
-  {const { server, web, skills } = $derived(addon.parts)}
+  {const { server, web, skills, themes } = $derived(addon.parts)}
   <div class="found">
     <h4 id="addon-found" tabindex="-1">{addon.replaces ? 'Update' : 'Add'} {addon.name}?</h4>
     <p>{addon.description}</p>
@@ -108,9 +108,10 @@
       {#if server}<li><code>server.mjs</code> runs inside Pilot and can use everything that Pilot can.</li>{/if}
       {#if web}<li><code>web.js</code> runs in this page and can act as you.</li>{/if}
       {#if skills.length}<li>{skills.length === 1 ? 'Skill' : 'Skills'}: {skills.join(', ')}</li>{/if}
+      {#if themes.length}<li>{themes.length === 1 ? 'Theme' : 'Themes'}: {themes.join(', ')}</li>{/if}
     </ul>
     <p>{server || web ? 'Nothing limits what an add-on can do. Only add code that you have read or whose author you trust.'
-      : 'It contains instructions for the model and no code of its own.'}</p>
+      : skills.length ? 'It contains instructions for the model and no code of its own.' : 'It contains colors and no code.'}</p>
     <div class="actions">
       <button type="button" class="primary" onclick={() => add(addon)}>{addon.replaces ? 'Update' : 'Add'}</button>
       <button type="button" onclick={() => { found = undefined; }}>Cancel</button>
@@ -120,7 +121,7 @@
 
 <section aria-labelledby="addons-title" aria-busy={busy} bind:this={section}>
   <h3 id="addons-title" tabindex="-1">Added by you</h3>
-  <p>An add-on can bring tools for the model, commands, buttons and a side panel.{#if canChange}{' '}To have Pilot make one, enter <code>/add-on</code> in a chat and say what it should do.{/if}</p>
+  <p>An add-on can bring tools for the model, commands, buttons, a side panel and themes.{#if canChange}{' '}To have Pilot make one, enter <code>/add-on</code> in a chat and say what it should do.{/if}</p>
   <fieldset disabled={busy}>
     {#if added?.length}
       <ul>

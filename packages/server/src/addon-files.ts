@@ -8,7 +8,7 @@ import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { bool, compile, map, obj, opt, str } from '@earendil-works/pi-schema';
+import { bool, compile, map, obj, oneOf, opt, str, type Static } from '@earendil-works/pi-schema';
 import { replacePrivateFile } from './private-file.ts';
 
 const limits = { files: 1000, bytes: 20 * 1024 * 1024 };
@@ -27,9 +27,21 @@ const saved = compile(map(obj({
   version: str({ pattern: versionPattern }), source: str(), commit: opt(str()), off: opt(bool())
 })));
 
+const color = str({ pattern: '^#[0-9A-Fa-f]{6}$' });
+const themeSchema = obj({
+  name: str({ minLength: 1, maxLength: 40 }), scheme: oneOf(['light', 'dark']),
+  colors: obj({
+    background: color, text: color, accent: color, red: color, orange: color, yellow: color, green: color, cyan: color, blue: color, magenta: color,
+    selection: opt(color), surface: opt(color), sidebar: opt(color)
+  })
+});
+const theme = compile(themeSchema);
+
+/** Colors for the page. It builds the styles itself, so a theme contains no code. */
+export type AddonTheme = Static<typeof themeSchema> & { id: string };
 export type SavedAddon = { version: string; source: string; commit?: string; off?: boolean };
-export type AddonParts = { server: boolean; web: boolean; skills: string[] };
-export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; files: Map<string, Buffer>;
+export type AddonParts = { server: boolean; web: boolean; skills: string[]; themes: string[] };
+export type AddonFiles = { id: string; name: string; description: string; version: string; parts: AddonParts; themes: AddonTheme[]; files: Map<string, Buffer>;
   /** Only for one of Pilot’s own: it is on until the owner turns it off. */
   on?: boolean };
 export type FoundAddon = AddonFiles & { source: string; commit?: string };
@@ -73,23 +85,37 @@ async function readFiles(root: string) {
   return files;
 }
 
+function readJson(path: string, data: Buffer): unknown {
+  try { return JSON.parse(data.toString()); } catch { throw new Error(path + ' is not valid JSON.'); }
+}
+const explain = (path: string, problems: readonly { path: string; message: string }[]) =>
+  new Error(path + ': ' + problems.map(({ path, message }) => `${path} ${message}`.trim()).join(', '));
+
 /** Check the files of an add-on without running anything in them. */
 export function checkAddon(unsorted: ReadonlyMap<string, Buffer>): AddonFiles {
   const files = new Map([...unsorted].sort(([a], [b]) => a < b ? -1 : 1));
   const source = files.get('addon.json');
   if (!source) throw new Error('This folder has no addon.json.');
-  let info: unknown;
-  try { info = JSON.parse(source.toString()); } catch { throw new Error('addon.json is not valid JSON.'); }
-  if (!manifest.check(info)) throw new Error('addon.json: ' + manifest.errors(info).map(({ path, message }) => `${path} ${message}`.trim()).join(', '));
+  const info = readJson('addon.json', source);
+  if (!manifest.check(info)) throw explain('addon.json', manifest.errors(info));
   if (reserved.includes(info.id)) throw new Error(`The ID ${info.id} is reserved. Choose another in addon.json.`);
+  const themes = [...files].flatMap(([path, data]) => {
+    const name = /^themes\/(.+)\.json$/.exec(path)?.[1];
+    if (!name) return [];
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error(`Rename ${path}. Use lowercase letters, digits and single hyphens.`);
+    const found = readJson(path, data);
+    if (!theme.check(found)) throw explain(path, theme.errors(found));
+    return [{ ...found, id: `${info.id}.${name}` }];
+  });
   const parts = {
     server: files.has('server.mjs'), web: files.has('web.js'),
-    skills: [...files.keys()].flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1] ?? [])
+    skills: [...files.keys()].flatMap(path => /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1] ?? []),
+    themes: themes.map(theme => theme.name)
   };
-  if (!parts.server && !parts.web && !parts.skills.length) throw new Error('An add-on needs a server.mjs, a web.js or a skills/<name>/SKILL.md.');
+  if (!parts.server && !parts.web && !parts.skills.length && !themes.length) throw new Error('An add-on needs a server.mjs, a web.js, a skills/<name>/SKILL.md or a themes/<name>.json.');
   const hash = createHash('sha256');
   for (const [path, data] of files) hash.update(JSON.stringify([path, data.length]) + '\n').update(data);
-  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, files, on: info.on };
+  return { id: info.id, name: info.name, description: info.description, version: hash.digest('hex').slice(0, 16), parts, themes, files, on: info.on };
 }
 
 export const readAddonFolder = async (root: string) => checkAddon(await readFiles(root));

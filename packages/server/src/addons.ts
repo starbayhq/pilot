@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { CompactionTask, GenerationTask, LiveDoc, ToolTask, defineDoc, hook } from '@earendil-works/pi-durable';
 import type { HostExtension } from '@starbayhq/pilot-core';
-import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type CurrentAddon } from './addon-files.ts';
+import { addonName, addonRoot, currentAddons, readAddonFolder, type AddonFiles, type AddonTheme, type CurrentAddon } from './addon-files.ts';
 import { chatExtensions, checkModule, type ExtensionFetch } from './extensions.ts';
 
 /** What Settings shows. An add-on with an error may still run its previous version. */
@@ -14,9 +14,10 @@ export type AddonStatus = {
   /** The version in use. */
   version?: string;
   web?: true;
+  themes?: AddonTheme[];
   error?: string;
 };
-type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch };
+type Loaded = Pick<AddonFiles, 'id' | 'name' | 'description' | 'version' | 'files' | 'parts' | 'themes'> & { dir: string; extension?: HostExtension; fetch?: ExtensionFetch };
 
 const webTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -122,7 +123,8 @@ export async function openAddons(dataDir: string, routes: Map<string, ExtensionF
       // Show an add-on that is off, or that never loaded, by the name it gives itself.
       const info = running ?? await readAddonFolder(addon.dir).catch(() => undefined);
       next.push({ id, name: info?.name ?? id, description: info?.description ?? '', source: addon.source, on: !addon.off,
-        ...running && { version: running.version }, ...running?.parts.web && { web: true as const }, ...error && { error } });
+        ...running && { version: running.version }, ...running?.parts.web && { web: true as const },
+        ...running?.themes.length && { themes: running.themes }, ...error && { error } });
     }
     statuses = next;
   }

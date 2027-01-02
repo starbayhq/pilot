@@ -52,7 +52,7 @@ Start with [Prompt Starters](../prompt-starters/index.ts) for a short example of
 | --- | --- |
 | Register components, commands and search | [index.ts](index.ts) and [UiExtension](../../lib/ui-extensions.ts) |
 | Display workspace state and refresh the available host extensions | [Home.svelte](Home.svelte) |
-| Contribute palettes and settings | [themes](themes), [Appearance.svelte](Appearance.svelte) and [preferences.ts](appearance/preferences.ts) |
+| Contribute themes and settings | [themes](themes), [Appearance.svelte](Appearance.svelte) and [preferences.ts](appearance/preferences.ts) |
 | Offer a panel, commands and search only when Notes is available | [index.ts](index.ts), [Notes.svelte](Notes.svelte) and [commands.ts](notes/commands.ts) |
 | Quote or save a selection | [Selection.svelte](Selection.svelte) |
 | Open Logbook and save to it | [commands.ts](notes/commands.ts) and [server route](../../../../server/src/logbook.ts) |
@@ -62,6 +62,6 @@ The [extension guide](../../../../../docs/customization.md) explains how to publ
 
 Run `pnpm check` and `pnpm exec vitest run eclipse` from the Pilot root. After `pnpm build`, run `pnpm exec playwright test tests/browser/eclipse*.spec.ts` to exercise the extension on desktop and mobile.
 
-Starship Dawn and Starship Day are Starbay’s own palettes. The others draw on [Omarchy](https://github.com/basecamp/omarchy). Eclipse’s welcome screen and notebook grew out of [term-llm-hacker](https://github.com/arpitjalan/term-llm-hacker). See the [Eclipse and palette license](LICENSE) and the font licenses for [Instrument Sans](../../lib/fonts/instrument-sans/LICENSE), [JetBrains Mono](../../lib/fonts/jetbrains/LICENSE), [Literata](appearance/fonts/literata/LICENSE), [DM Sans](appearance/fonts/dm-sans/LICENSE) and [Fira Code](appearance/fonts/fira/LICENSE).
+Starship Dawn and Starship Day are Starbay’s own themes. Nine more, such as Nord and Gruvbox, are in the add-on [Palettes](../../../../../addons/palettes). Eclipse’s welcome screen and notebook grew out of [term-llm-hacker](https://github.com/arpitjalan/term-llm-hacker). See the [Eclipse license](LICENSE) and the font licenses for [Instrument Sans](../../lib/fonts/instrument-sans/LICENSE), [JetBrains Mono](../../lib/fonts/jetbrains/LICENSE), [Literata](appearance/fonts/literata/LICENSE), [DM Sans](appearance/fonts/dm-sans/LICENSE) and [Fira Code](appearance/fonts/fira/LICENSE).
 
 The Latin variable WOFF2 files for [Instrument Sans](https://fontsource.org/fonts/instrument-sans), [Literata](https://fontsource.org/fonts/literata) and [DM Sans](https://fontsource.org/fonts/dm-sans) come from the corresponding `@fontsource-variable` packages at version 5.3.1. Pilot bundles the upright and italic `wght` files and serves them locally.

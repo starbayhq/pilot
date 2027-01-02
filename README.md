@@ -153,8 +153,9 @@ calls the model, and the reply streams to your browser as server-sent events.
 ## Make it yours
 
 [**Eclipse**](packages/web/src/extensions/eclipse/README.md) is the theme
-Pilot comes with. It has 11 palettes, a welcome screen that looks like a
-terminal and a Markdown notebook beside the chat.
+Pilot comes with. It has a light and a dark palette, a welcome screen that
+looks like a terminal and a Markdown notebook beside the chat. Nine more
+palettes, such as Nord and Gruvbox, come as [an add-on](docs/add-ons.md).
 
 | Starship Dawn, with the welcome screen | Starship Day, with a note open |
 | --- | --- |
@@ -172,11 +173,11 @@ light mode.
 
 The core stays small, and extensions do the rest:
 
-- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands and a panel. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or turn on **Goal** in **Settings → Add-ons**, which keeps Pilot working until a goal is met.
+- **Add a piece while it runs** with [an add-on](docs/add-ons.md): one folder that can bring tools, skills, commands, a panel and themes. Ask in a chat, “Make me an add-on that…”, and approve the code Pilot shows you. Or turn on **Goal** in **Settings → Add-ons**, which keeps Pilot working until a goal is met.
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
 - **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
-- **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
+- **Change how it looks** with [a theme](docs/add-ons.md#themes): a name and ten colors in one file. Or ask for one in a chat.
 - **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.
 - **Replace the whole interface** with [one you wrote](docs/customization.md#choose-what-to-extend). Pilot’s HTTP and streaming APIs work with any framework.
 

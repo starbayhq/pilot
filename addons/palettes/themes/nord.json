@@ -1,0 +1,19 @@
+{
+  "name": "Nord",
+  "scheme": "dark",
+  "colors": {
+    "background": "#2e3440",
+    "text": "#d8dee9",
+    "accent": "#81a1c1",
+    "selection": "#434c5e",
+    "surface": "#3b4252",
+    "sidebar": "#222730",
+    "red": "#bf616a",
+    "orange": "#d5967a",
+    "yellow": "#ebcb8b",
+    "green": "#a3be8c",
+    "cyan": "#88c0d0",
+    "blue": "#81a1c1",
+    "magenta": "#b48ead"
+  }
+}

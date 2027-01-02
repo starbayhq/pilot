@@ -1,0 +1,19 @@
+{
+  "name": "Catppuccin",
+  "scheme": "dark",
+  "colors": {
+    "background": "#1e1e2e",
+    "text": "#cdd6f4",
+    "accent": "#89b4fa",
+    "selection": "#45475a",
+    "surface": "#313244",
+    "sidebar": "#161622",
+    "red": "#f38ba8",
+    "orange": "#f6b6ab",
+    "yellow": "#f9e2af",
+    "green": "#a6e3a1",
+    "cyan": "#94e2d5",
+    "blue": "#89b4fa",
+    "magenta": "#f5c2e7"
+  }
+}

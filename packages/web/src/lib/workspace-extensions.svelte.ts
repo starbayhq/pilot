@@ -5,6 +5,7 @@ import { bundledMcpForms } from './bundled-ui-extensions';
 import type { SwitcherItem } from './CommandSwitcher.svelte';
 import { readDisabledExtensions, setExtensionEnabled } from './extension-preferences';
 import { installedModules, loadUiExtensions, UiRegistry } from './load-ui-extensions';
+import { setThemes } from './themes';
 import type { UiContext } from './ui-extensions';
 
 // Browser modules load once, but server capabilities belong to a signed-in session.
@@ -45,7 +46,9 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   async function loadAddons() {
     const change = ++changes;
     try {
-      const addons = (await api<Addon[]>('addons')).filter(addon => addon.web);
+      const all = await api<Addon[]>('addons');
+      if (change === changes) setThemes(all.flatMap(addon => addon.themes ?? []));
+      const addons = all.filter(addon => addon.web);
       if (!addons.length && !hasAddons) return;
       const { pageModules } = await import('./addon-page');
       const added = await loadUiExtensions(reserved, { ...modules, ...pageModules(addons) }, disabled);

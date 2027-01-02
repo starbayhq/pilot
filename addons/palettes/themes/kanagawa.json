@@ -1,0 +1,19 @@
+{
+  "name": "Kanagawa",
+  "scheme": "dark",
+  "colors": {
+    "background": "#1f1f28",
+    "text": "#dcd7ba",
+    "accent": "#dcd7ba",
+    "selection": "#363646",
+    "surface": "#223249",
+    "sidebar": "#17171e",
+    "red": "#c34043",
+    "orange": "#c17158",
+    "yellow": "#c0a36e",
+    "green": "#76946a",
+    "cyan": "#6a9589",
+    "blue": "#7e9cd8",
+    "magenta": "#957fb8"
+  }
+}

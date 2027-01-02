@@ -1,6 +1,6 @@
 # Build and install a Pilot extension
 
-**Start with [an add-on](add-ons.md).** It is one folder that you add to a running Pilot, without a build or a change to the configuration. This guide covers what add-ons can’t do yet: Svelte components that are compiled into Pilot, themes and models.
+**Start with [an add-on](add-ons.md).** It is one folder that you add to a running Pilot, without a build or a change to the configuration. This guide covers what add-ons can’t do yet: Svelte components that are compiled into Pilot, themes that change fonts or the layout, and models.
 
 Publish your extension as a Git repository. The operator clones it on the machine that runs Pilot. A single checkout can supply UI commands, [Svelte](https://svelte.dev/docs/svelte/overview) components and model-callable tools. Installed UI extensions are available to everyone who opens that Pilot instance.
 
@@ -91,7 +91,8 @@ Restart Pilot. Existing chats pick up the tools on their next message. A tools-o
 | Add tools, skills, commands or a panel without a rebuild | [Make an add-on](add-ons.md#make-one) |
 | Add a slash command or quick-switcher action | [Write a UI command](#write-your-first-ui-command) in JavaScript or TypeScript |
 | Put a control in the composer or content on the new-chat screen | [Add a Svelte component](#add-a-component) to the extension |
-| Change the workspace colors, typography or layout | [Add a CSS theme](#add-a-theme) |
+| Change the colors | [Make an add-on with a theme](add-ons.md#themes) |
+| Change fonts or the layout too | [Add a CSS theme](#add-a-theme) |
 | Change Pilot’s instructions or give the model a new tool | [Configure instructions and host tools](#extend-what-the-model-can-do) |
 | Keep data from a host tool, such as saved notes | [Give the tool its own database](#give-a-host-tool-its-own-database) |
 | Replace the sidebar, transcript, composer or entire workspace | [Build a custom client](#build-a-custom-client) against Pilot’s HTTP API |
@@ -172,6 +173,8 @@ Use a unique extension ID starting with a lowercase letter, followed by lowercas
 For compile errors, check the build output. For import or registration failures, open **Settings → Add-ons → Errors in this page**. If `available` or `search` throws, Pilot omits that command or those results and logs the error in the browser console.
 
 ## Add a theme
+
+For colors alone, [make an add-on](add-ons.md#themes). It needs no build. This section is for a theme in CSS, which can also change fonts and the layout.
 
 An enabled UI extension can supply `themes/light/*.css` and `themes/dark/*.css` in its repository. Give each palette a unique ID within its scheme. On a separate line, `/* Preferred theme */` selects the initial palette for that scheme. Use `/* Default theme */` to also start in that scheme on a first visit. Pilot checks installed Git extensions before bundled ones and respects saved choices. Eclipse starts in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/) and offers Starship Day as its preferred light palette. When no enabled extension supplies a preferred palette, the workspace uses its base colors, which are the same two palettes, and follows the device’s light or dark mode by default.
 

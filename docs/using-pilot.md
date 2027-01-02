@@ -153,11 +153,11 @@ If a message or a text file in it seems to contain an API key, a token or a priv
 
 ## Appearance and notes
 
-[Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to switch between 11 palettes, select **Light** for Starship Day, or use **System** to follow your device. With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
+[Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to pick another theme, select **Light** for Starship Day, or use **System** to follow your device. Nine of the themes come from the add-on [Palettes](add-ons.md#turn-off-palettes). With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
 
 To give your assistant a name, select **Pilot** beside **name** on Eclipse’s new chat screen. You can also choose **Rename your assistant** in **Settings → Account** or the quick switcher. Save a name of up to 40 characters, or clear it to go back to Pilot. The name appears above replies on every device. From your next message, even in an existing chat, the assistant knows what you call it. The same name works in Telegram, routines and side questions. The app, its settings and its alerts still say Pilot.
 
-Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains Mono for code. Expand **Eclipse preferences** to choose **UI font** and **Chat font** independently or change the text size. Pilot saves these preferences in this browser. [Add a theme](customization.md#add-a-theme)
+Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains Mono for code. Expand **Eclipse preferences** to choose **UI font** and **Chat font** independently or change the text size. Pilot saves these preferences in this browser. [Make your own theme](add-ons.md#themes)
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 

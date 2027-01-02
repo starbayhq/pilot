@@ -80,10 +80,11 @@ export function createAddonTools(dataDir: string, addons: Pick<Addons, 'list'>):
         if (status?.error) {
           throw new Error(`Saved as version ${addon.version}, but it could not load: ${status.error}\n${status.version ? 'The previous version still runs. ' : ''}Correct it and save it with base ${addon.version}.`);
         }
-        const { server, web, skills } = addon.parts;
+        const { server, web, skills, themes } = addon.parts;
         return text([`Saved ${addon.name} as version ${addon.version}.`,
           ...server || skills.length ? ['Chats get its tools and instructions with the next message, this one too. You can’t call them before.'] : [],
-          ...web ? ['Its part of the page appears now. You can’t see that or its errors, so ask the user what they see.'] : []].join(' '));
+          ...web ? ['Its part of the page appears now. You can’t see that or its errors, so ask the user what they see.'] : [],
+          ...themes.length ? ['The user can choose its themes under Appearance now.'] : []].join(' '));
       }
     }),
     approval: { scope: addonsExtensionName, addon: true, async review(args: Static<typeof change>, _api, ctx) {
@@ -98,7 +99,7 @@ export function createAddonTools(dataDir: string, addons: Pick<Addons, 'list'>):
     name: addonsExtensionName,
     tools: [defineTool({
       name: reader, replay: 'safe', callers: ['model'], outputLimits: { maxBytes: maxText, maxLines: Infinity },
-      description: 'An add-on changes Pilot itself: new tools and instructions for you, or commands, buttons and a side panel for the user, in every chat. '
+      description: 'An add-on changes Pilot itself: new tools and instructions for you, or commands, buttons, a side panel and color themes for the user, in every chat. '
         + 'When the user wants one, call this first. It returns the guide and the add-ons there are, and lets you save one. Set id to read the files of an add-on.',
       parameters: obj({ id: opt(str()) }),
       async execute({ id }) {

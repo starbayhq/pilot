@@ -24,9 +24,10 @@ goal/
   server.mjs              Tools, instructions, hooks and HTTP requests
   web.js                  Commands, a side panel and controls for the page
   skills/<name>/SKILL.md  Instructions for one kind of work
+  themes/<name>.json      Colors under Appearance
 ```
 
-`addon.json` and one of the other parts are required. Each part is plain JavaScript or Markdown that runs as it is. An author who prefers Svelte, React or TypeScript compiles first and publishes the result.
+`addon.json` and one of the other parts are required. Each part is plain JavaScript, Markdown or JSON that is used as it is. An author who prefers Svelte, React or TypeScript compiles first and publishes the result.
 
 ```json
 { "id": "goal", "name": "Goal", "description": "Keeps working until a goal you set is met." }
@@ -65,6 +66,10 @@ export default {
 ```
 
 Plain DOM is the one interface that every framework can target and that doesn’t tie an add-on to a Svelte version. `context.request(path, init)` reaches the add-on’s own `fetch` handler on the server.
+
+### Themes
+
+A theme is JSON and not CSS. CSS can load files from another server, cover the page or hide what Pilot asks before it runs something. Thirteen named colors can’t, so the owner can add a theme without reading it as code. Pilot also works out the text color for buttons and the muted shades, which authors of the CSS themes had to get right by hand.
 
 ## Adding one
 

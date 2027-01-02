@@ -23,9 +23,9 @@ export function describeAddon({ id, name, description, parts, files, source, com
     `${name} (${id})`, description, '', `From ${source}${commit ? ', commit ' + commit : ''}`, `${files.size} ${files.size === 1 ? 'file' : 'files'}:`,
     ...parts.server ? [part('server.mjs', 'runs inside Pilot and can use everything that Pilot can')] : [],
     ...parts.web ? [part('web.js', 'runs in the page and can act as you')] : [],
-    ...parts.skills.map(skill => `  skill       ${skill}`),
+    ...parts.skills.map(skill => `  skill       ${skill}`), ...parts.themes.map(theme => `  theme       ${theme}`),
     '', parts.server || parts.web ? 'Nothing limits what an add-on can do. Only add code that you have read or whose author you trust.'
-      : 'It contains instructions for the model and no code of its own.'
+      : parts.skills.length ? 'It contains instructions for the model and no code of its own.' : 'It contains colors and no code.'
   ].join('\n');
 }
 

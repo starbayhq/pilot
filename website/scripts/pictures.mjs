@@ -7,7 +7,7 @@
 //
 // Set PILOT_REPO to use another checkout's build. For the dots on the welcome screen,
 // Chromium needs a font with Braille characters, such as DejaVu Sans.
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -15,7 +15,7 @@ import { palettes } from '../src/data/palettes.ts';
 
 const sharp = createRequire(createRequire(import.meta.url).resolve('astro/package.json'))('sharp');
 const out = resolve('src/assets/screenshots');
-const client = resolve(process.env.PILOT_REPO || '..', 'packages/web/build');
+const repo = resolve(process.env.PILOT_REPO || '..'), client = join(repo, 'packages/web/build');
 const base = (await readFile(join(client, 'pilot-base-path.txt'), 'utf8')).trim();
 const url = 'https://pilot.test' + base;
 
@@ -68,7 +68,12 @@ const agent = {
   model: model.id, thinkingLevel: 'medium', workspace: true, defaultLocation: 'local', projects, canCreateProjects: true,
   locations: [{ id: 'local', projects, canCreateProjects: true }], routineServiceChecks: true
 };
+// Most palettes come with an add-on.
+const themeFiles = join(repo, 'addons/palettes/themes');
+const themes = await Promise.all((await readdir(themeFiles)).map(async file => (
+  { id: 'palettes.' + file.replace('.json', ''), ...JSON.parse(await readFile(join(themeFiles, file), 'utf8')) })));
 const common = {
+  addons: [{ id: 'palettes', name: 'Palettes', description: 'More themes.', source: 'Pilot', on: true, themes }],
   access: { mode: 'token' }, 'providers/openai/status': { enabled: false, connected: false },
   extensions: ['eclipse', 'pilot.clock', 'pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.system-diagnostics',
     'pilot.web-artifacts', 'pilot.web-search', 'pilot.public-web', 'pilot.coding']
@@ -77,7 +82,7 @@ const answers = {
   ...common,
   models: [model], agent, conversations: rows, [`conversations/${chat.id}`]: chat,
   'conversations/activity': { waiting: [rows[0]], running: [], asking: [], unread: [] },
-  [`conversations/${chat.id}/changes?workspaceRevision=0`]: {
+  [`conversations/${chat.id}/changes?workspaceRevision=0&view=chat`]: {
     omitted: false,
     files: [{
       path: file, binary: false, plus: 1, minus: 1,
@@ -203,9 +208,10 @@ async function take(browser, { file, palette, options, view, start, forum }) {
     }
     return route.fulfill({ path: join(client, request.isNavigationRequest() ? 'index.html' : path) });
   });
-  await page.addInitScript(({ base, palette, view, sidebar, last, snapshot }) => {
-    const { scheme, id } = palette;
-    localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: 'eclipse-' + id }));
+  const theme = (palette.id.startsWith('starship-') ? 'eclipse-' : 'palettes.') + palette.id;
+  await page.addInitScript(({ base, palette, theme, view, sidebar, last, snapshot }) => {
+    const { scheme } = palette;
+    localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: theme }));
     localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: sidebar ? 520 : 360 }));
     if (view === 'eclipse') {
       localStorage.setItem(`pilot.eclipse.${base}.notes.last`, last);
@@ -220,13 +226,13 @@ async function take(browser, { file, palette, options, view, start, forum }) {
       }
       close() {}
     };
-  }, { base, palette, view, sidebar, last: note.id, snapshot });
+  }, { base, palette, theme, view, sidebar, last: note.id, snapshot });
 
   await page.goto(url + 'chats/' + (options === gallery ? 'new' : snapshot.id));
-  await expect(page.locator('html')).toHaveAttribute('data-palette', `eclipse-${palette.id}`);
+  await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
   if (forum) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Extensions' }).click();
+    await page.getByRole('tab', { name: 'Add-ons' }).click();
     await page.getByRole('checkbox', { name: 'Discourse' }).check();
     await page.getByRole('tab', { name: 'MCP servers' }).click();
     await page.getByRole('button', { name: 'Discourse' }).click();

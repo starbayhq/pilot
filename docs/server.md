@@ -164,7 +164,7 @@ Copy `config.example.toml` to `config.toml` to override the defaults. Set `PILOT
 
 Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add tools, custom modules, or MCP servers without copying that list. Use `extensions.disabled` to opt out of named defaults. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each custom module and each MCP server from a file in `add`. Servers added in Settings are enabled by default.
 
-Eclipse Notes (`eclipse`) is also enabled by default. Its HTTP API serves one notebook to all signed-in clients on the instance. It adds no model tools. Put `"eclipse"` in `extensions.disabled` and restart to disable the API. Reload the browser to hide Notes while keeping Eclipse’s welcome screen and palettes. Disabling Eclipse in **Settings → Add-ons** affects only that browser. Both settings preserve `<storage.data_dir>/extensions/eclipse/notes.sqlite`.
+Eclipse Notes (`eclipse`) is also enabled by default. Its HTTP API serves one notebook to all signed-in clients on the instance. It adds no model tools. Put `"eclipse"` in `extensions.disabled` and restart to disable the API. Reload the browser to hide Notes while keeping Eclipse’s welcome screen and themes. Disabling Eclipse in **Settings → Add-ons** affects only that browser. Both settings preserve `<storage.data_dir>/extensions/eclipse/notes.sqlite`.
 
 A strict `extensions.enabled` allowlist replaces the defaults and grants only the capabilities it names. Set `enabled = []` to disable all host extensions. Include `pilot.mcp` only if signed-in users may add [MCP servers](#mcp-tools), and with them programs, in Settings. Include `pilot.add-ons` only if they may add code to Pilot itself. You cannot combine `enabled` with `add` or `disabled`, even if a list is empty. At startup, Pilot warns that a strict allowlist does not inherit future defaults.
 
@@ -814,7 +814,7 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | GET | `/login-start` | Whether Pilot starts when its user logs in, as `{on,background}`. `background` is true if it runs in the background now. Returns `{}` where this can’t be changed here. |
 | PUT | `/login-start` | Turn that on or off with `{on}`. The running Pilot goes on. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
-| GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,error?}`. The `source` of one that comes with Pilot is `Pilot`. The next six need `pilot.add-ons`. |
+| GET | `/addons` | List add-ons as `{id,name,description,source,on,version?,web?,themes?,error?}`. The `source` of one that comes with Pilot is `Pilot`. The next six need `pilot.add-ons`. |
 | POST | `/addons/find` | Read an add-on without running it. Send `{source}` with an `https://` Git address, or `{update}` with the ID of one you have. Returns `{id,name,description,version,source,commit?,parts,files,replaces?,same?}`. |
 | POST | `/addons/file` | Read an add-on from a `.tar.gz` file without running it. The body is the file, up to 10 MiB. Returns the same as `/addons/find`. |
 | GET | `/addons/:id/file` | Download an add-on as such a file. |
