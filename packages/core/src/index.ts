@@ -126,7 +126,12 @@ export interface WorkspaceLocations {
   folders?: {
     browse(path?: string): Promise<FolderListing>;
     open(path: string): Promise<ProjectFolder>;
+    /** Removes a folder from Pilot, and deletes it if it is a copy. */
     remove(name: string): Promise<void>;
+    /** Adds a copy of a folder on a branch of its own, named after `title`. */
+    copy(name: string, title: string): Promise<ProjectFolder>;
+    /** Puts the changes of a copy into the original. Returns the number of files. */
+    move(name: string): Promise<{ files: number }>;
   };
   /** Report binding changes discovered outside a settings save, such as a lost connection. */
   subscribe?(notify: () => void): () => void;
@@ -269,6 +274,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const backend = boundWorkspace(meta), scope = projectScope(meta, backend);
     return backend?.projects?.find(project => project.scope === scope)?.directory;
   }
+  /** The original and the branch of a project that is a separate copy. */
+  function projectCopy({ location, project }: WorkspacePin) {
+    return location === 'local' ? locations?.settings().folders?.find(folder => folder.name === project)?.copy : undefined;
+  }
+  /** What the model learns about its project folder. */
+  function describeProject(meta: WorkspacePin) {
+    const directory = projectDirectory(meta);
+    if (directory === undefined) return '';
+    const copy = projectCopy(meta);
+    return ` The project folder is ${JSON.stringify(directory)}.` + (copy
+      ? ` It is a separate Git worktree of “${copy.source}” on the branch ${copy.branch}, made for this work. Change files only here, not in the original. Files that Git ignores are missing, so install the packages you need first.`
+      : '');
+  }
   function executionWorkspace(meta: Metadata): WorkspacePin & { yoloScope?: string } {
     return meta.routineWorkspace ?? meta;
   }
@@ -291,7 +309,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   });
   const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, projectDirectory);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, describeProject);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   const chatHistory = createChatHistory(() => harness);
   function nameInstruction() {
@@ -1044,8 +1062,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       checkWorkspaceRevision(meta, revision);
       const previous = meta.location ?? 'none';
       if (previous === location) {
-        if (patch.project !== undefined && patch.project !== meta.project) throw new RuntimeError(409, 'Start a new chat to select another project in this workspace.');
-        return chatSummary(tx, conv.id, meta);
+        if (patch.project === undefined || patch.project === meta.project) return chatSummary(tx, conv.id, meta);
+        // A chat can go on in the original once its separate copy has served its purpose.
+        if (patch.project !== projectCopy(meta)?.source) throw new RuntimeError(409, 'Start a new chat to select another project in this workspace.');
       }
       if (meta.archived) throw new RuntimeError(409, 'Restore this chat before switching workspaces.');
       const live = await tx.doc(LiveDoc, conv.id);
@@ -1976,6 +1995,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     setWorkspaceSettings,
     browseFolders: (path?: string) => projectFolders(locations).browse(path),
     openFolder: (path: string) => changeLocations(locations => projectFolders(locations).open(path)),
+    copyFolder: (name: string, title: string) => changeLocations(locations => projectFolders(locations).copy(name, title)),
+    moveFolder: (name: string) => changeLocations(locations => projectFolders(locations).move(name)),
     removeFolder: (name: string) => changeLocations(async locations => {
       await projectFolders(locations).remove(name);
       return locations.settings();

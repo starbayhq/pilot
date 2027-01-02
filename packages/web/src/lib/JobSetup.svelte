@@ -4,12 +4,16 @@
   import Icon from './Icon.svelte';
   import { jobLimits } from './jobs';
 
-  let { job, trusts, disabled, hint, update, cancel }: {
+  let { job, trusts, disabled, hint, copyOf, copy, update, separate, cancel }: {
     job: JobInput;
     /** The chat’s tools run without asking in any case. */
     trusts: boolean;
     disabled: boolean;
     hint?: string;
+    /** The project, if this new chat can work in a copy of it. */
+    copyOf?: string;
+    copy?: true;
+    separate: (copy?: true) => void;
     update: (job: JobInput) => void;
     cancel: () => void;
   } = $props();
@@ -34,6 +38,10 @@
     <label class="trust"><input type="checkbox" checked={!!job.trusted} onchange={event => update({ ...job, trusted: event.currentTarget.checked || undefined })}/>
       Edit files and run commands without asking, until the job ends</label>
   {/if}
+  {#if copyOf !== undefined}
+    <label class="trust"><input type="checkbox" checked={!!copy} onchange={event => separate(event.currentTarget.checked || undefined)}/>
+      <span>Work in a separate copy of {copyOf}<small>It starts from the last commit. Your files stay as they are until you move the changes over.</small></span></label>
+  {/if}
   <p {id} role={hint ? 'status' : undefined}>{hint ?? 'Pilot keeps working until this command succeeds, and runs it without asking.'}</p>
 </fieldset>
 
@@ -49,6 +57,7 @@
   input::placeholder { color:var(--muted); opacity:.8; }
   :is(input,select):focus-visible { outline:2px solid var(--pilot-accent); outline-offset:1px; }
   .trust { display:flex; flex-basis:100%; align-items:center; gap:.5rem; color:var(--pilot-foreground); font-size:.8125rem; }
+  small { display:block; color:var(--muted); font-size:.76rem; }
   .trust input { flex:none; margin:0; accent-color:var(--pilot-accent); }
   p { flex-basis:100%; margin:0; color:var(--muted); font-size:.76rem; }
   @media(pointer:coarse) { input:not([type=checkbox]),select { min-height:44px; font-size:1rem; } .trust { min-height:44px; } }

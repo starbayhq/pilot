@@ -357,7 +357,7 @@
         {#if preview}
           <article class="user">
             <SentMessage speaker="You" text={preview.text} pendingFiles={preview.files}
-              delivery={preview.messageId ? 'Sent' : workspace.pending?.retrying ? 'No answer yet. Sending again…' : 'Sending…'}/>
+              delivery={preview.messageId ? 'Sent' : workspace.pending?.copying ? 'Making a separate copy of the project…' : workspace.pending?.retrying ? 'No answer yet. Sending again…' : 'Sending…'}/>
           </article>
         {/if}
       </div>

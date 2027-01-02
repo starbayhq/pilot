@@ -6,7 +6,7 @@ import { RuntimeError } from '@starbayhq/pilot-core';
 import { defaultDevelopmentProject, type FolderListing } from '@starbayhq/pilot-core/contracts';
 
 /** A folder the owner opened in place. A removed one keeps its name, or the next chat there would start in a new, empty project. */
-export type SavedFolder = { name: string; directory: string; removed?: true };
+export type SavedFolder = { name: string; directory: string; removed?: true; copy?: { source: string; branch: string } };
 
 // Looking inside these can make macOS ask the owner for access, just to show a badge.
 const guarded = new Set(process.platform === 'darwin' ? ['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'] : []);

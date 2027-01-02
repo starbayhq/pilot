@@ -5,15 +5,17 @@
   import FolderBrowser from './FolderBrowser.svelte';
   import Icon from './Icon.svelte';
 
-  let { agent, location, project, existing, disabled, tasksRunning, passkeyMode, apply, manage, refresh }: {
+  let { agent, location, project, copy, existing, disabled, tasksRunning, passkeyMode, apply, manage, refresh }: {
     agent: AgentInfo;
     location: WorkspaceChoice;
     project?: string;
+    /** The new chat works in a separate copy of the project. */
+    copy?: true;
     existing: boolean;
     disabled: boolean;
     tasksRunning: boolean;
     passkeyMode: boolean;
-    apply: (location: WorkspaceChoice, project?: string) => void;
+    apply: (location: WorkspaceChoice, project?: string, copy?: true) => void;
     manage: () => void;
     refresh: () => void;
   } = $props();
@@ -29,19 +31,21 @@
   let visible = $state(false);
   let destination = $state<WorkspaceChoice>('none');
   let name = $state<string>();
+  let separate = $state(false);
   let browsing = $state(false);
   let added = $state.raw<ProjectFolder>();
   let use = $state<HTMLButtonElement>();
   let browseButton = $state<HTMLButtonElement>();
-  let current = $derived(workspaceName(location, project));
+  let current = $derived(workspaceName(location, project) + (copy ? ' · separate copy' : ''));
   let access = $derived(agent.locations?.find(item => item.id === destination));
   let choices = $derived([...(agent.locations ?? []), { id: 'none' as const, unavailable: false }]);
   // The project list can still be on its way after a folder opens.
   let folder = $derived(destination !== 'local' ? undefined : access?.folders?.find(item => item.name === name) ?? (added?.name === name ? added : undefined));
+  let canCopy = $derived(!existing && !!folder && !folder.copy);
   let changed = $derived(location !== destination);
   let invalid = $derived(destination !== 'none' && (!access || access.unavailable ||
     (access.canCreateProjects ? !developmentProjectName.test(name ?? '') : access.projects && !access.projects.includes(name ?? ''))));
-  let blocked = $derived(disabled || tasksRunning || !!invalid || (!changed && (existing || name === project)));
+  let blocked = $derived(disabled || tasksRunning || !!invalid || (!changed && (existing || (name === project && (canCopy && separate) === !!copy))));
 
   function choose(next: WorkspaceChoice) {
     destination = next;
@@ -49,6 +53,7 @@
   }
   async function open() {
     choose(location);
+    separate = !!copy;
     browsing = false;
     added = undefined;
     visible = true;
@@ -70,7 +75,7 @@
   function confirm() {
     if (blocked) return;
     dialog.close();
-    apply(destination, name);
+    apply(destination, name, canCopy && separate || undefined);
   }
 </script>
 
@@ -123,8 +128,10 @@
         </label>
         {#if access.canCreateProjects}
           <p>{invalid ? 'Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.' :
-            folder ? 'Pilot works on the original files in this folder.' : 'Select an existing project or enter a new name to create one.'}</p>
+            folder?.copy ? `Pilot works in this separate copy of ${folder.copy.source}.` :
+            folder ? separate ? 'The copy starts from the last commit. Your files stay as they are until you move the changes over.' : 'Pilot works on the original files in this folder.' : 'Select an existing project or enter a new name to create one.'}</p>
           {#if folder}<p><code>{folder.directory}</code></p>{/if}
+          {#if canCopy}<label class="separate"><input type="checkbox" bind:checked={separate}/>Work in a separate copy</label>{/if}
         {/if}
         {#if access.folders}
           <button type="button" class="browse" bind:this={browseButton} disabled={tasksRunning} onclick={() => browsing = true}><Icon name="folder"/>Open folder…</button>
@@ -187,6 +194,8 @@
   .choices .chosen { border-color:var(--pilot-accent); background:var(--tint); }
   .project-field { display:grid; gap:.25rem; font-weight:600; }
   .project-field input, select { width:100%; min-height:var(--composer-control); padding:.5rem; color:inherit; background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); font-size:1rem; }
+  .separate { display:flex; align-items:center; gap:.5rem; min-height:var(--composer-control); cursor:pointer; }
+  .separate input { margin:0; accent-color:var(--pilot-accent); }
   .browse { display:inline-flex; align-items:center; gap:.4rem; margin-top:.6rem; font-size:.8rem; }
   .notice { margin-top:.8rem; color:var(--pilot-foreground); }
   footer { margin-top:1rem; }

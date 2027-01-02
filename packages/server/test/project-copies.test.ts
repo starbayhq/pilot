@@ -1,0 +1,166 @@
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { PilotRuntime } from '@starbayhq/pilot-core';
+import type { ProjectFolder, WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { workspaceTools } from './fixtures/workspace.ts';
+
+const origin = 'http://localhost', token = 'project-copies-test';
+const localTest = it.skipIf(!['linux', 'darwin'].includes(process.platform) || process.getuid?.() === 0);
+const { open: openWorkspace, run } = workspaceTools();
+let root: string, dataDir: string, site: string, runtime: PilotRuntime, app: ReturnType<typeof createApp>, cookie: string;
+
+const git = async (directory: string, ...args: string[]) => (await promisify(execFile)('git', ['-c', 'user.name=Pilot', '-c', 'user.email=test@example.org', ...args], {
+  cwd: directory, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } })).stdout.trim();
+const read = (directory: string, name: string) => readFile(join(directory, name), 'utf8').catch(() => undefined);
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'pilot-copies-')));
+  dataDir = join(root, 'data');
+  site = join(root, 'site');
+  await Promise.all([dataDir, site].map(path => mkdir(path, { mode: 0o700 })));
+  // Your own Git configuration must not decide how these tests end.
+  vi.stubEnv('HOME', root);
+  await git(site, 'init', '-q', '-b', 'main');
+  await writeFile(join(site, 'one.txt'), 'one\n');
+  await writeFile(join(site, 'two.txt'), 'two\n');
+  await writeFile(join(site, '.gitignore'), 'ignored\n');
+  await git(site, 'add', '.');
+  await git(site, 'commit', '-qm', 'initial');
+  await open();
+  await runtime.setWorkspaceSettings({ revision: runtime.workspaceSettings!.revision, enabled: ['local'], defaultLocation: 'local' });
+  await runtime.openFolder(site);
+});
+afterEach(async () => {
+  try { await runtime?.close(); }
+  finally { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); }
+});
+async function open() {
+  runtime = await openWorkspace(dataDir);
+  app = createApp({ runtime, dataDir, token, origin });
+  cookie = '';
+  cookie = (await request('POST', '/session', { token })).headers.get('set-cookie')!.split(';')[0];
+}
+function request(method: string, path: string, data: unknown = {}) {
+  return app.request(origin + '/api/v1' + path, { method, headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+const folder = (name: string) => '/settings/workspace/folders/' + name;
+async function copy(title: string) {
+  const response = await request('POST', folder('site') + '/copies', { title });
+  expect(response.status).toBe(201);
+  return await response.json() as ProjectFolder;
+}
+const move = async (name: string) => {
+  const response = await request('POST', folder(name) + '/move');
+  return [response.status, await response.json()];
+};
+const script = async (project: string, command: string) => run((await runtime.create({ project, yolo: true })).id, 'bash', { command });
+
+localTest('works on a copy, moves its changes into the original and deletes it', async () => {
+  await writeFile(join(site, 'two.txt'), 'my own unfinished work\n');
+  await writeFile(join(site, '.git/hooks/post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const made = await copy('Fix the “parser”, please!');
+  expect(made).toEqual({ name: 'site-fix-the-parser-please', directory: join(root, 'site.worktrees/fix-the-parser-please'),
+    copy: { source: 'site', branch: 'pilot/fix-the-parser-please' } });
+  expect((await copy('Fix the parser please')).copy!.branch).toBe('pilot/fix-the-parser-please-2');
+  // It starts at the last commit, and the original stays as it is.
+  expect(await read(made.directory, 'two.txt')).toBe('two\n');
+  await runtime.close();
+  await open();
+  expect(runtime.workspaceSettings!.folders).toContainEqual(made);
+
+  await script(made.name, 'echo fixed > one.txt; git -c user.name=a -c user.email=a@example.org commit -qam fixed; echo new > "new file.txt"; echo x > ignored');
+  expect(await read(site, 'one.txt')).toBe('one\n');
+  expect(await move(made.name)).toEqual([200, { files: 2 }]);
+  expect(await Promise.all(['one.txt', 'two.txt', 'new file.txt', 'ignored'].map(name => read(site, name)))).toEqual(['fixed\n', 'my own unfinished work\n', 'new\n', undefined]);
+  expect(await git(site, 'log', '--format=%s')).toBe('initial');
+  // The copy’s own index is as the last commit left it.
+  expect(await git(made.directory, 'status', '--porcelain')).toBe('?? "new file.txt"');
+
+  const settings = await (await request('DELETE', folder(made.name))).json() as WorkspaceSettings;
+  expect(settings.folders!.map(item => item.name)).toEqual(['site', 'site-fix-the-parser-please-2']);
+  expect(await read(made.directory, 'one.txt')).toBeUndefined();
+  // Its commit is nowhere else, so the branch stays.
+  expect(await git(site, 'branch', '--format=%(refname:short)')).toBe('main\npilot/fix-the-parser-please\npilot/fix-the-parser-please-2');
+  await request('DELETE', folder('site-fix-the-parser-please-2'));
+  expect(await git(site, 'branch', '--format=%(refname:short)')).toBe('main\npilot/fix-the-parser-please');
+  expect(await git(site, 'worktree', 'list', '--porcelain')).not.toContain('site.worktrees');
+});
+
+localTest('moves nothing when the original has changed in the same place, and everything once the copy has caught up', async () => {
+  const made = await copy('Rename');
+  expect(await move(made.name)).toEqual([200, { files: 0 }]);
+  await script(made.name, 'echo mine > one.txt; echo new > new.txt');
+  await writeFile(join(site, 'one.txt'), 'theirs\n');
+  const [status, { error }] = await move(made.name);
+  expect(status).toBe(409);
+  expect(error).toContain('“site” has other changes in the same places: one.txt. Nothing was moved.');
+  expect([await read(site, 'one.txt'), await read(site, 'new.txt')]).toEqual(['theirs\n', undefined]);
+
+  await git(site, 'commit', '-qam', 'theirs');
+  const as = 'git -c user.name=a -c user.email=a@example.org';
+  await script(made.name, `git add -A; ${as} commit -qm mine; ${as} merge -q -X ours main`);
+  expect(await move(made.name)).toEqual([200, { files: 2 }]);
+  expect([await read(site, 'one.txt'), await read(site, 'new.txt')]).toEqual(['mine\n', 'new\n']);
+});
+
+localTest('moves only what is new after an earlier move, whatever became of that one', async () => {
+  const made = await copy('Steps');
+  const files = async () => [await read(site, 'one.txt'), await read(site, 'two.txt'), await read(site, 'new.txt')];
+  await script(made.name, 'echo first > one.txt; echo new > new.txt');
+  expect(await move(made.name)).toEqual([200, { files: 2 }]);
+  expect(await move(made.name)).toEqual([200, { files: 0 }]);
+  // The same lines again, whether the first move is committed by now or not.
+  await script(made.name, 'echo second > one.txt');
+  expect(await move(made.name)).toEqual([200, { files: 1 }]);
+  await git(site, 'add', '.');
+  await git(site, 'commit', '-qm', 'moved');
+  await script(made.name, 'echo third > one.txt');
+  expect(await move(made.name)).toEqual([200, { files: 1 }]);
+  expect(await files()).toEqual(['third\n', 'two\n', 'new\n']);
+
+  // You went on with one of the files yourself. What is new elsewhere still arrives.
+  await writeFile(join(site, 'one.txt'), 'yours\n');
+  await script(made.name, 'echo fourth > two.txt');
+  expect(await move(made.name)).toEqual([200, { files: 1 }]);
+  expect(await files()).toEqual(['yours\n', 'fourth\n', 'new\n']);
+  // After you threw everything away, it all comes back.
+  await git(site, 'reset', '-q', '--hard', 'HEAD~1');
+  expect(await move(made.name)).toEqual([200, { files: 3 }]);
+  expect(await files()).toEqual(['third\n', 'fourth\n', 'new\n']);
+});
+
+localTest('goes on in the original, and nowhere else, once the copy is deleted', async () => {
+  const made = await copy('Done');
+  const { id } = await runtime.create({ project: made.name, yolo: true });
+  const go = (project: string) => request('PATCH', '/conversations/' + id, { location: 'local', project, workspaceRevision: 0 });
+  expect((await go('default')).status).toBe(409);
+  const moved = await (await go('site')).json();
+  expect([moved.project, moved.workspaceRevision, !!moved.yolo]).toEqual(['site', 1, false]);
+  await request('DELETE', folder(made.name));
+  expect((await runtime.get(id)).workspaceUnavailable).toBeUndefined();
+  expect((await request('PATCH', '/conversations/' + id, { location: 'local', project: made.name, workspaceRevision: 1 })).status).toBe(409);
+});
+
+localTest('keeps a copy off the web like its original, and refuses what it can’t copy', async () => {
+  await runtime.setOfflineDefault('local', 'site', true);
+  const made = await copy('日本語');
+  expect(made.copy!.branch).toBe('pilot/copy');
+  expect((await runtime.create({ project: made.name })).offline).toBe(true);
+
+  const plain = join(root, 'plain');
+  await mkdir(plain);
+  await runtime.openFolder(plain);
+  const refused = await request('POST', folder('plain') + '/copies', { title: 'Try' });
+  expect([refused.status, await refused.json()]).toEqual([409, { error: '“plain” needs its own Git repository with at least one commit before Pilot can work on a copy.' }]);
+  expect((await request('POST', folder('missing') + '/copies', { title: 'Try' })).status).toBe(404);
+  expect((await move('site'))[0]).toBe(400);
+  // A folder that isn’t a copy keeps its files.
+  await request('DELETE', folder('site'));
+  expect(await read(site, 'one.txt')).toBe('one\n');
+  expect((await move(made.name))[0]).toBe(404);
+});

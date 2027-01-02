@@ -230,6 +230,14 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     bindings.splice(index, 1);
     lifecycle.projectsChanged?.();
   }
+  const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
+  /** Runs a Bash script of Pilot's own in a project, with `args` as its positional parameters. */
+  function script(name: string, text: string, ...args: string[]) {
+    const project = bindings.find(item => item.id === name);
+    if (!project) throw new RuntimeError(409, `“${name}” is unavailable. Check its folder, then open it again.`);
+    const { directory, identity } = project;
+    return invoke({ operation: 'bash', directory, identity, timeout: 300, command: `set -- ${args.map(quote).join(' ')}\n${text}` });
+  }
   function binding(ctx: Context) {
     const scope = ctx.value(developmentProject);
     const bound = bindings.find(item => item.scope === scope);
@@ -296,5 +304,5 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     read: (file, ctx) => changes(ctx, !file, file),
     undo: (file, ctx) => invoke(changesRequest(ctx, file, 40), ctx.abortSignal)
   });
-  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes, replies };
+  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, script, changes, replies };
 }

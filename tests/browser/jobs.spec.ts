@@ -20,9 +20,9 @@ function project(replies: (ReturnType<typeof run> | Promise<ReturnType<typeof ru
       return { isError: command !== 'fix' && !calls.includes('fix'), output: [{ type: 'text', text: 'Output.' }] };
     }
   })] });
-  const changes: ProjectChanges = { files: [{ path: 'fixed.ts', plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export const fixed = true;']] }], omitted: false };
-  const local = { scope: 'local', projects: [{ id: 'app', directory: '/projects/app', scope: 'local-app' }], changes: async () => changes,
-    replies: { begin: async () => {}, end: async () => {}, changes: async () => changes, undo: async () => undefined } };
+  const changed = (path: string): ProjectChanges => ({ files: [{ path, plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export const fixed = true;']] }], omitted: false });
+  const local = { scope: 'local', projects: [{ id: 'app', directory: '/projects/app', scope: 'local-app' }], changes: async () => changed('uncommitted.ts'),
+    replies: { begin: async () => {}, end: async () => {}, changes: async ({ id }: { id?: string }) => changed(id ? 'fixed.ts' : 'earlier.ts'), undo: async () => undefined } };
   let requests = 0;
   const options: Omit<RuntimeOptions, 'dataDir'> = {
     extensions: [extension], agent: { model: 'faux/faux-1', instructions: '' },
@@ -63,6 +63,12 @@ test('hands over a job, keeps at it until the check passes, and offers the chang
     expect(calls).toEqual(['npm test', 'fix', 'npm test']);
     await line.getByRole('button', { name: 'Review changes' }).click();
     const panel = page.getByRole('tabpanel', { name: 'Changes' });
+    await expect(panel.getByRole('combobox')).toHaveValue('reply');
+    await expect(panel.locator('summary.activity-heading')).toHaveText([/fixed\.ts/]);
+    await panel.getByRole('combobox').selectOption('chat');
+    await expect(panel.locator('summary.activity-heading')).toHaveText([/earlier\.ts/]);
+    if (isMobile) await page.keyboard.press('Escape');
+    await line.getByRole('button', { name: 'Review changes' }).click();
     await expect(panel.getByRole('combobox')).toHaveValue('reply');
     await expect(panel.locator('summary.activity-heading')).toHaveText([/fixed\.ts/]);
     if (isMobile) await page.keyboard.press('Escape');

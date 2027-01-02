@@ -1,13 +1,16 @@
 <script lang="ts">
   import { getAbortSignal } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { visibleArguments, type ConversationSnapshot, type ProjectChanges } from '@starbayhq/pilot-core/contracts';
+  import { visibleArguments, type ConversationSnapshot, type ProjectChanges, type ProjectFolder } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
 
-  let { url, chat, visible, review, onRead, view = $bindable() }: {
+  let { url, chat, visible, review, copy, deleteCopy, onRead, view = $bindable() }: {
     url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat'; review?: (text: string) => void;
+    /** Set if the project is a separate copy of another one. */
+    copy?: ProjectFolder['copy'];
+    deleteCopy: () => Promise<void>;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
   const skipped = 'Pilot skips hidden files and links, and limits the number and size of files.';
@@ -26,7 +29,7 @@
     commit: { review: 'since the last commit', none: 'The files match the last commit.', missing: '' }
   };
   const request = $derived(visible ? url + (from === 'commit' ? '' : '&view=' + from) : undefined);
-  // Changing the view abandons a read of the other one.
+  // Changing the view, here or from outside, abandons a read of the other one.
   const signal = $derived(request ? getAbortSignal() : undefined);
   const { messages, status } = $derived(chat);
   const step = $derived(messages.findLast(m => m.role === 'tool' && /^(edit|write|bash|bash_background|powershell|git_clone)$/.test(m.name ?? ''))?.id);
@@ -42,10 +45,17 @@
     }
     return result.omitted ? ['Some changes are missing', skipped] : ['No file changes', texts[from].none];
   });
-  let undoing = $state(false), outcome = $state('');
+  let undoing = $state(false), moving = $state(false), deleting = $state(false), outcome = $state('');
   let menu = $state<HTMLSelectElement>();
   let reload: HTMLButtonElement;
   const ended = $derived(status !== 'running' && messages.at(-1)?.id);
+  $effect(() => {
+    void from;
+    outcome = error = '';
+    result = undefined;
+    nextRead = 0;
+    pending = true;
+  });
   $effect(() => { void step; if (visible) pending = true; });
   $effect(() => { if (ended) pending = true; });
   // The next message starts a reply of its own.
@@ -92,13 +102,24 @@
     }
   }
 
-  function show(next: typeof view) {
-    view = next;
+  async function move() {
+    moving = true;
     outcome = '';
-    result = undefined;
-    error = '';
-    nextRead = 0;
-    pending = true;
+    try {
+      const { files } = await api<{ files: number }>(`settings/workspace/folders/${encodeURIComponent(chat.project!)}/move`, 'POST', undefined, AbortSignal.timeout(300_000));
+      outcome = files ? `Moved ${files === 1 ? '1 file' : files + ' files'} to ${copy!.source}. Nothing is committed there yet.` : `${copy!.source} already has all changes.`;
+    } catch (cause) {
+      if (!unauthorized(cause)) outcome = (cause as Error).message;
+    } finally { moving = false; }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete this separate copy?\n\nThis chat goes on in “${copy!.source}”. Changes that you didn’t move or commit are lost. ` +
+      `Commits stay on the branch ${copy!.branch}.`)) return;
+    deleting = true;
+    outcome = '';
+    try { await deleteCopy(); }
+    finally { deleting = false; }
   }
 
   function highlight(lines: ProjectChanges['files'][number]['lines']) {
@@ -131,7 +152,7 @@
 
 <header>
   {#if chat.location === 'local' && !result?.noGit}
-    <span class="select-wrap"><select bind:this={menu} aria-label="Changes to show" value={from} onchange={event => show(event.currentTarget.value as typeof view)}>
+    <span class="select-wrap"><select bind:this={menu} aria-label="Changes to show" value={from} onchange={event => view = event.currentTarget.value as typeof view}>
       <option value="chat">In this chat</option>
       <option value="reply">Last reply</option>
       <option value="commit">Since last commit</option>
@@ -150,8 +171,16 @@
   <button class="dialog-close" bind:this={reload} aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
+{#if copy}
+  {const off = $derived(moving || deleting || undoing || status === 'running')}
+  <div class="copy">
+    <p>Separate copy of <strong>{copy.source}</strong> on the branch <code>{copy.branch}</code></p>
+    <button disabled={off} onclick={move}>Move changes to {copy.source}</button>
+    <button disabled={off} onclick={remove}>Delete copy</button>
+  </div>
+{/if}
 <div class="files">
-  <p class="outcome" role="status">{undoing ? 'Undoing the changes…' : outcome}</p>
+  <p class="outcome" role="status">{undoing ? 'Undoing the changes…' : moving ? 'Moving the changes…' : deleting ? 'Deleting the copy…' : outcome}</p>
   {#if files.length > 1}
     <div class="total"><span>{files.length} files {result?.omitted ? 'shown' : 'changed'}</span>{@render counts(total('plus'), total('minus'))}</div>
   {/if}
@@ -210,7 +239,7 @@
       {#if error}
         <button disabled={pending || busy} onclick={() => { reload.focus(); pending = true; }}>Try again</button>
       {:else if result?.unavailable && menu && !newChat}
-        <button onclick={() => { menu?.focus(); show('commit'); }}>Show since last commit</button>
+        <button onclick={() => { menu?.focus(); view = 'commit'; }}>Show since last commit</button>
       {/if}
     </div>
   {/each}
@@ -228,6 +257,11 @@
   option { background:var(--pilot-background); color:var(--pilot-foreground); }
   header button:not(.dialog-close) { display:flex; align-items:center; gap:.4rem; }
   .review { color:var(--accent-text); font-weight:600; }
+  .copy { display:flex; flex:none; flex-wrap:wrap; gap:.4rem; padding:.6rem 1rem .7rem; border-bottom:1px solid var(--line); background:var(--sidebar); font-size:.8125rem; }
+  .copy p { flex-basis:100%; margin:0; }
+  .copy strong { color:var(--pilot-foreground); font-weight:600; }
+  .copy code { display:inline; font-size:.78rem; font-weight:400; }
+  .copy button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
   .outcome:empty { margin:0; }
   .dialog-close { min-width:34px; color:var(--muted); }
   header > :only-child { margin-left:auto; }

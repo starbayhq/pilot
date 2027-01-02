@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { sameWorkspaceSelection, workspaceLocationLabels, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+  import { sameWorkspaceSelection, workspaceLocationLabels, type ProjectFolder, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
   import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
@@ -77,13 +77,14 @@
       }
     }
   }
-  async function removeFolder(name: string) {
-    if (busy) return;
+  async function removeFolder({ name, copy }: ProjectFolder) {
+    if (busy || (copy && !window.confirm(`Delete ${name}?\n\nIt is a separate copy of “${copy.source}”. Changes that you didn’t move or commit are lost. ` +
+      `Commits stay on the branch ${copy.branch}. Chats in it lose project access.`))) return;
     busy = true;
     feedback = undefined;
     try {
       folders = (await api<WorkspaceSettings>('settings/workspace/folders/' + encodeURIComponent(name), 'DELETE')).folders ?? [];
-      feedback = { role: 'status', text: `Removed ${name} from Pilot. Its files are still on your disk.` };
+      feedback = { role: 'status', text: copy ? `Deleted ${name}.` : `Removed ${name} from Pilot. Its files are still on your disk.` };
       await changed();
     } catch (problem) { report(problem); }
     finally {
@@ -119,8 +120,9 @@
               <ul aria-label="Opened folders">
                 {#each folders as folder (folder.name)}
                   <li>
-                    <span>{folder.name} · <code>{folder.directory}</code>{#if folder.unavailable}<span class="error"> · Unavailable</span>{/if}</span>
-                    <button type="button" aria-label={'Remove ' + folder.name} onclick={() => removeFolder(folder.name)}>Remove</button>
+                    <span>{folder.name} · <code>{folder.directory}</code>{#if folder.copy} · Separate copy of {folder.copy.source}{/if}{#if folder.unavailable}<span class="error"> · Unavailable</span>{/if}</span>
+                    {const action = $derived(folder.copy ? 'Delete' : 'Remove')}
+                    <button type="button" aria-label={action + ' ' + folder.name} onclick={() => removeFolder(folder)}>{action}</button>
                   </li>
                 {/each}
               </ul>

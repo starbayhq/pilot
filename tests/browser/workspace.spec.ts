@@ -801,7 +801,9 @@ test('opens an existing folder from the workspace picker and removes it in Setti
       await locations.binding('local')!.openProject!(folder.name);
       return folder;
     },
-    async remove(name) { settings.folders = settings.folders!.filter(folder => folder.name !== name); }
+    async remove(name) { settings.folders = settings.folders!.filter(folder => folder.name !== name); },
+    async copy() { throw new Error('Unexpected copy.'); },
+    async move() { throw new Error('Unexpected move.'); }
   };
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);

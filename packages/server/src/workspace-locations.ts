@@ -1,14 +1,15 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { isAbsolute, join, posix } from 'node:path';
+import { basename, isAbsolute, join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withAbortSignal } from '@earendil-works/chord/context';
 import type { Extension, ToolRegistration } from '@earendil-works/pi-durable';
 import { developmentProject, executionLocation, RuntimeError, type WorkspaceBinding, type WorkspaceLocations } from '@starbayhq/pilot-core';
-import { developmentProjectName, sameWorkspaceSelection, workspaceLocations, type WorkspaceLocation, type WorkspacePreferences, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+import { developmentProjectName, sameWorkspaceSelection, workspaceKey, workspaceLocations, type WorkspaceLocation, type WorkspacePreferences, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
 import { createDevelopmentTools, createLocalTools, localWorkspaceAccount, type DevelopmentConfig } from './development-workspace.ts';
 import { projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
 import { replacePrivateFile } from './private-file.ts';
+import { addProjectCopy, moveProjectCopy, removeProjectCopy } from './project-copies.ts';
 import { browseFolders, folderName, overlaps, resolveFolder, type SavedFolder } from './project-folders.ts';
 import { projectFileTools } from './project-coding.ts';
 import type { ProjectShellConfig } from './project-shell.ts';
@@ -31,7 +32,8 @@ function valid(input: Preferences) {
     && (input.assistantName === undefined || validName(input.assistantName))
     && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')))
     && (input.folders === undefined || (Array.isArray(input.folders) && input.folders.every(folder =>
-      typeof folder?.directory === 'string' && isAbsolute(folder.directory) && developmentProjectName.test(folder.name))));
+      typeof folder?.directory === 'string' && isAbsolute(folder.directory) && developmentProjectName.test(folder.name)
+      && (!folder.copy || (typeof folder.copy.source === 'string' && typeof folder.copy.branch === 'string')))));
 }
 
 export async function loadWorkspaceLocations(config: Config) {
@@ -136,7 +138,7 @@ export async function loadWorkspaceLocations(config: Config) {
     if (!prefs.folders?.length) return [];
     const local = open.get('local')?.local;
     const available = local && new Set(local.projects.map(project => project.id));
-    return prefs.folders.filter(folder => !folder.removed).map(({ name, directory }) => ({ name, directory,
+    return prefs.folders.filter(folder => !folder.removed).map(({ name, directory, copy }) => ({ name, directory, ...(copy && { copy }),
       ...(available && !available.has(name) && { unavailable: true as const }) }));
   }
   function settings(): WorkspaceSettings {
@@ -174,6 +176,33 @@ export async function loadWorkspaceLocations(config: Config) {
     for (const [id, location] of pending) { failures.delete(id); open.set(id, location); }
     return settings();
   }
+  function openLocal() {
+    const local = open.get('local')?.local;
+    if (!local) throw new RuntimeError(409, 'Enable This machine in Settings → Workspace first.');
+    return local;
+  }
+  /** A folder that is open now. A copy also needs its original. */
+  function openedFolder(name: string) {
+    const folder = prefs.folders?.find(item => item.name === name && !item.removed);
+    if (!folder) throw new RuntimeError(404, `“${name}” isn’t a folder that you opened in Pilot.`);
+    return folder;
+  }
+  function openedCopy(name: string) {
+    const { copy, ...folder } = openedFolder(name);
+    if (!copy) throw new RuntimeError(400, `“${name}” isn’t a copy of another project.`);
+    return { ...folder, ...copy, source: openedFolder(copy.source).name };
+  }
+  async function addFolder(local: LocalBackend, folder: SavedFolder, change: Partial<Preferences> = {}) {
+    await local.addProject(folder.name, folder.directory);
+    try {
+      const next = { ...prefs, ...change, folders: [...(prefs.folders ?? []).filter(item => item.name !== folder.name), folder] };
+      await persist(next);
+      prefs = next;
+    } catch (error) {
+      local.removeProject(folder.name);
+      throw error;
+    }
+  }
   const locations: WorkspaceLocations = {
     get assistantName() { return prefs.assistantName; },
     async setAssistantName(name) {
@@ -185,26 +214,34 @@ export async function loadWorkspaceLocations(config: Config) {
     folders: {
       browse: path => browseFolders(path, prefs.folders ?? []),
       async open(path) {
-        const local = open.get('local')?.local;
-        if (!local) throw new RuntimeError(409, 'Enable This machine in Settings → Workspace first.');
+        const local = openLocal();
         const folder = await resolveFolder(path, data);
         const saved = prefs.folders?.find(item => item.directory === folder);
         // The same name brings back earlier chats in this folder.
         const name = saved?.name ?? folderName(folder, prefs.folders ?? [], directory);
-        await local.addProject(name, folder);
-        if (!saved || saved.removed) try {
-          const next = { ...prefs, folders: [...(prefs.folders ?? []).filter(item => item !== saved), { name, directory: folder }] };
-          await persist(next);
-          prefs = next;
-        } catch (error) {
-          local.removeProject(name);
-          throw error;
-        }
+        if (!saved || saved.removed) await addFolder(local, { name, directory: folder });
+        else await local.addProject(name, folder);
         return { name, directory: folder };
       },
+      async copy(name, title) {
+        const local = openLocal(), source = openedFolder(name), known = prefs.folders ?? [];
+        const copy = await addProjectCopy(local.script, source, title, path => known.some(item => item.directory === path));
+        const folder = { name: folderName(source.name + '-' + basename(copy.directory), known, directory), directory: copy.directory,
+          copy: { source: source.name, branch: copy.branch } };
+        const offline = prefs.offline ?? [];
+        // What starts without web access in the original does so here too.
+        await addFolder(local, folder, offline.includes(workspaceKey('local', source.name)) ? { offline: [...offline, workspaceKey('local', folder.name)] } : {});
+        return folder;
+      },
+      move(name) {
+        const { source } = openedCopy(name);
+        return moveProjectCopy(openLocal().script, name, source);
+      },
       async remove(name) {
-        if (!prefs.folders?.some(folder => folder.name === name && !folder.removed)) return;
-        const next = { ...prefs, folders: prefs.folders.map(folder => folder.name === name ? { ...folder, removed: true as const } : folder) };
+        const removed = prefs.folders?.find(folder => folder.name === name && !folder.removed);
+        if (!removed) return;
+        if (removed.copy) await removeProjectCopy(openLocal().script, openedCopy(name).source, { directory: removed.directory, branch: removed.copy.branch });
+        const next = { ...prefs, folders: prefs.folders!.map(folder => folder.name === name ? { ...folder, removed: true as const } : folder) };
         await persist(next);
         prefs = next;
         open.get('local')?.local?.removeProject(name);

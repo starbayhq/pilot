@@ -90,6 +90,7 @@ const conversationFields = {
   title: opt(name), project: opt(name), location: opt(oneOf([...workspaceLocations, 'none'] as const)),
   model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline
 };
+const projectCopy = compileRequest(obj({ title: boundedText(1, 200, true) }));
 const projectFolder = compileRequest(obj({ path: boundedText(1, 4096) }));
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const assistantName = compileRequest(obj({ assistantName: str() }));
@@ -376,6 +377,11 @@ export function createApp(options: {
     confirm?.(c, 'workspace');
     return c.json(await runtime.openFolder(path), 201);
   });
+  api.post('/settings/workspace/folders/:name/copies', async c => {
+    const { title } = await body(c, projectCopy);
+    return c.json(await runtime.copyFolder(c.req.param('name'), title), 201);
+  });
+  api.post('/settings/workspace/folders/:name/move', async c => c.json(await runtime.moveFolder(c.req.param('name'))));
   api.delete('/settings/workspace/folders/:name', async c => c.json(await runtime.removeFolder(c.req.param('name'))));
   api.put('/settings/assistant-name', async c => {
     await runtime.setAssistantName((await body(c, assistantName)).assistantName);

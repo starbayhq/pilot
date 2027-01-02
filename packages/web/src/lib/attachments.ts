@@ -18,6 +18,8 @@ export type Draft = {
   settings?: DraftSettings;
   /** The message hands over a job. */
   job?: JobInput;
+  /** This new chat works in a separate copy of its project, which Pilot makes first. */
+  copy?: true;
   /** Only an explicit false lets an empty new chat follow a changed default. Older drafts saved neither flag. */
   workspaceChosen?: boolean;
   modelChosen?: boolean;

@@ -71,6 +71,8 @@ export interface ProjectFolder {
   name: string;
   directory: string;
   unavailable?: true;
+  /** A copy on a branch of its own. `source` is the name of the original folder. */
+  copy?: { source: string; branch: string };
 }
 export interface FolderListing {
   path: string;

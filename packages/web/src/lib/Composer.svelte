@@ -95,7 +95,7 @@
 
   /** Turns the draft into a job, which ends once the owner’s command succeeds. */
   export function handOver() {
-    runtime.updateDraft({ ...draft, job: draft.job ?? newJob(projectKey ?? '') });
+    if (!draft.job) runtime.updateDraft({ ...draft, ...newJob(projectKey ?? '', runtime.canCopy) });
     if (draft.job?.check) focus();
   }
 
@@ -166,7 +166,7 @@
       if (check !== runtime.queueCheck || !canSend) return;
       if (check.matches && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
     }
-    if (draft.job && projectKey !== undefined) rememberJob(projectKey, draft.job);
+    if (draft.job && projectKey !== undefined) rememberJob(projectKey, draft.job, draft.copy);
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
     const owner = await workspace.send(followUp);
@@ -368,7 +368,8 @@
     <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !draft.job && !loadingFiles && !busy }]}
       onsubmit={event => { event.preventDefault(); void send(); }} onpointerdowncapture={startPress} onclickcapture={guardPress}>
       {#if draft.job && !pending?.preview}
-        <JobSetup job={draft.job} trusts={!!yolo} disabled={busy} hint={jobHint}
+        <JobSetup job={draft.job} trusts={!!yolo} disabled={busy} hint={jobHint} copyOf={runtime.canCopy ? project : undefined} copy={draft.copy}
+          separate={copy => runtime.updateDraft({ ...draft, copy })}
           update={job => runtime.updateDraft({ ...draft, job })} cancel={() => { runtime.updateDraft({ ...draft, job: undefined }); focus(); }}/>
       {/if}
       <ComposerInput bind:element={composer} invalid={!!tooLong} draft={pending?.preview ? { text: '', attachments: [] } : draft}

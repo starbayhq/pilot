@@ -1,19 +1,20 @@
 import type { ChatJob, JobInput } from '@starbayhq/pilot-core/contracts';
+import type { Draft } from './attachments';
 
 export const jobLimits = [[60, '1 hour'], [240, '4 hours'], [720, '12 hours'], [1440, '24 hours']] as const;
 const storageKey = (project: string) => 'pilot.job:' + import.meta.env.BASE_URL + ':' + project;
 
-/** A new job starts with the check and the time limit of the last one in its project. Trust is a choice for each job. */
-export function newJob(project: string): JobInput {
+/** A new job starts with what the last one in its project had. Trust is a choice for each job. */
+export function newJob(project: string, canCopy: boolean): Pick<Draft, 'job' | 'copy'> {
   try {
-    const { check, minutes } = JSON.parse(localStorage.getItem(storageKey(project)) ?? '{}');
-    if (typeof check === 'string' && jobLimits.some(([limit]) => limit === minutes)) return { check, minutes };
+    const { check, minutes, copy } = JSON.parse(localStorage.getItem(storageKey(project)) ?? '{}');
+    if (typeof check === 'string' && jobLimits.some(([limit]) => limit === minutes)) return { job: { check, minutes }, ...(canCopy && copy && { copy: true }) };
   } catch { /* Storage is optional. */ }
-  return { check: '', minutes: 240 };
+  return { job: { check: '', minutes: 240 } };
 }
 
-export function rememberJob(project: string, { check, minutes }: JobInput) {
-  try { localStorage.setItem(storageKey(project), JSON.stringify({ check: check.trim(), minutes })); } catch { /* The next job starts empty. */ }
+export function rememberJob(project: string, { check, minutes }: JobInput, copy?: true) {
+  try { localStorage.setItem(storageKey(project), JSON.stringify({ check: check.trim(), minutes, copy })); } catch { /* The next job starts empty. */ }
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });

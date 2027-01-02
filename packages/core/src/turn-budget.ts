@@ -236,7 +236,7 @@ function repeatedRounds(messages: readonly Message[]) {
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
   projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<string | undefined>,
-  projectDirectory?: (pin: WorkspacePin) => string | undefined) {
+  describeProject?: (pin: WorkspacePin) => string) {
   function recordToolError({ conversationId: id, taskId }: HookApi, ctx: Context) {
     return harness().commit(async tx => {
       const { routineZone, request } = await tx.doc(Chat, id);
@@ -267,8 +267,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         }
         const tools = agent.tools.map(tool => tool.name);
         let description = location ? `Workspace: ${workspaceName(location, project)}.` : 'Use the configured project.';
-        const directory = projectDirectory?.(pin);
-        if (directory) description += ` The project folder is ${JSON.stringify(directory)}.`;
+        description += describeProject?.(pin) ?? '';
         if (chat.workspaceRevision) description += ' Earlier messages may describe another workspace. Check the current files.';
         if (tools.includes('bash')) {
           description += location === 'docker' ? ' Bash runs offline in /workspace.'

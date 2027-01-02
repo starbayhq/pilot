@@ -86,7 +86,9 @@ The reason to choose Pilot: hand it a job, close the laptop and get back a resul
 
 - [ ] **Limit what a job may cost.** The time limit is the only one so far.
 
-- [ ] **Give each job its own Git worktree.** The owner’s files stay as they are, and several jobs can work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
+- [x] **Work in a separate copy.** A job, or any new chat in an opened folder, can work in a Git worktree of its own. **Changes** moves the result over and deletes the copy. [How copies work](docs/using-pilot.md#work-in-a-separate-copy)
+
+- [ ] **Get a new copy ready to run.** It lacks ignored files such as `node_modules` and `.env`. The owner could name a command for each project, such as `pnpm install`, that runs in every new copy.
 
 - [ ] **Show the result on one card.** A line above the message box shows whether the check passed and opens the changes, where **Undo** is. Still missing: what the job cost and how long it took.
 

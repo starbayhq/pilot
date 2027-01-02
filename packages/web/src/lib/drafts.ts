@@ -16,6 +16,11 @@ export function draftTitle(text: string) {
   return graphemeSlice(text.trim(), 0, 72).split(/\r?\n/, 1)[0];
 }
 
+/** The title a new chat starts with, until the model finds a better one. */
+export function firstTitle({ text, attachments }: Draft) {
+  return draftTitle(text.trim() || attachments[0].name) || 'New conversation';
+}
+
 // Keep file contents out of tab storage. An acknowledged upload already has an immutable server reference.
 function savedFile(file: DraftAttachment): DraftAttachment {
   if (file.kind === 'upload' && typeof file.uploadId === 'string' && file.uploadId &&
@@ -62,8 +67,8 @@ export class Drafts extends SvelteMap<string, Draft> {
     if (!hasMessage(draft) && !draft.run && !draft.routines?.length) {
       // Undo can bring back a scheduled draft. Its receipt lives under a separate key.
       if (id || !draft.settings || (!keepModel(draft) && !keepWorkspace(draft))) { this.#forget(id); return this; }
-      const { settings, workspaceChosen, modelChosen } = draft;
-      draft = { text: '', attachments: [], settings, workspaceChosen, modelChosen };
+      const { settings, workspaceChosen, modelChosen, copy } = draft;
+      draft = { text: '', attachments: [], settings, workspaceChosen, modelChosen, copy };
     }
     super.set(id, draft);
     const key = draftPrefix + id;

@@ -632,6 +632,21 @@
     newChat();
     if (source.workspaceUnavailable) workspace.error = 'The original workspace is unavailable. This draft has no workspace.';
   }
+  /** The chat goes on in the original project. */
+  async function deleteCopy() {
+    const { id } = active, { folder, row } = runtime;
+    if (!folder?.copy) return;
+    // On a phone, the sidebar covers the error.
+    if (!await workspace.saveConversation(id, { location: 'local', project: folder.copy.source, workspaceRevision: row?.workspaceRevision ?? 0 })) return void uiContext.revealChat();
+    changesView = 'commit'; // What was moved shows there. Pilot saved no earlier state of the original for this chat.
+    try { await api('settings/workspace/folders/' + encodeURIComponent(folder.name), 'DELETE', undefined, AbortSignal.timeout(300_000)); }
+    catch (cause) {
+      workspace.report(cause);
+      void uiContext.revealChat();
+    }
+    await runtime.refreshAgent();
+  }
+
   function checkWorkspace() {
     if (stage === 'ready') void runtime.refreshAgent();
   }
@@ -712,7 +727,7 @@
   {#if changesUrl && current}
     {#key changesUrl}
       {#await loadChanges() then Changes}
-        <Changes bind:view={changesView} url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
+        <Changes bind:view={changesView} url={changesUrl} chat={current} copy={runtime.folder?.copy} {deleteCopy} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
           review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
       {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}
@@ -722,12 +737,12 @@
 {#snippet workspacePicker()}
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
-      <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
+      <WorkspacePicker {agent} location={workspaceChoice} {project} copy={selected ? undefined : draft.copy} existing={!!selected}
         disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(ongoing)} {passkeyMode}
-        apply={(location, project) => {
+        apply={(location, project, copy) => {
           // Switching workspaces replaces the button that opened the dialog.
           heading?.focus({ preventScroll: true });
-          workspace.chooseWorkspace(location, project);
+          workspace.chooseWorkspace(location, project, copy);
         }} manage={() => panel = 'workspace-settings'} refresh={() => void runtime.refreshAgent()}/>
     {/key}
   {/if}

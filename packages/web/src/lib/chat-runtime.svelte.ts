@@ -35,6 +35,10 @@ export class ChatRuntime {
   managed = $derived(!!this.agent?.locations);
   #defaultLocation = $derived<WorkspaceChoice | undefined>(this.managed ? this.agent?.defaultLocation ?? 'none' : undefined);
   #projects = $derived(projectAccess(this.agent, this.location));
+  /** The opened folder that is the project. */
+  folder = $derived(this.location === 'local' ? this.agent?.locations?.find(item => item.id === 'local')?.folders?.find(item => item.name === this.project) : undefined);
+  /** A new chat can work in a separate copy of this folder. */
+  canCopy = $derived(!this.#id && !!this.folder && !this.folder.copy);
   projectChat = $derived(this.row?.project && !this.row.workspaceUnavailable &&
     (this.#projects?.canCreateProjects || this.#projects?.projects?.includes(this.row.project)) ? this.row : undefined);
   locations = $derived(this.#id ? [] : locationOptions(this.agent?.locations, this.location));
@@ -139,7 +143,7 @@ export class ChatRuntime {
     if (patch.model || patch.thinkingLevel !== undefined) {
       this.updateDraft({ ...this.draft, modelChosen: true });
     } else if (patch.location !== undefined || patch.project !== undefined) {
-      this.updateDraft({ ...this.draft, workspaceChosen: true });
+      this.updateDraft({ ...this.draft, workspaceChosen: true, copy: undefined });
     } else this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
   }
 

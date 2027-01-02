@@ -2,7 +2,7 @@ import type { AttachmentInput, ConversationSnapshot, QuestionReply } from '@star
 import { api, ApiError, Unreachable } from './api';
 import { uploadAttachment, type Draft, type DraftSettings } from './attachments';
 import { browserTimezone } from './dates';
-import { draftTitle, messageDigest, type Drafts } from './drafts';
+import { firstTitle, messageDigest, type Drafts } from './drafts';
 import { validSnapshot } from './watch-conversation';
 
 const sendTimeout = 30_000;
@@ -85,7 +85,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
 ): Promise<{ snapshot: ConversationSnapshot; receipt?: Receipt; draft?: Draft; error?: string } | undefined> {
   if (drafts.get('') !== draft) return;
   const text = draft.text.trim(), { job } = draft;
-  const title = draftTitle(text || draft.attachments[0].name) || 'New conversation';
+  const title = firstTitle(draft);
   const attempt = draft.creation;
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
   const creation = sameBinding ? { ...attempt, title: attempt.title || title } : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };

@@ -108,7 +108,8 @@ Hand Pilot a job when you want a result rather than an answer, such as “Make t
 2. Under **Done when this command succeeds**, enter a command such as `pnpm test`. Pilot runs it in the project folder. Choose one that fails now and that would pass only if the work is right.
 3. Choose a **Time limit** of 1 to 24 hours. The usual limits for a reply don’t apply to a job.
 4. Select **Edit files and run commands without asking** if you won’t be there to approve them. This ends with the job. Without it, Pilot waits for your approval each time, and waiting doesn’t use up the time limit.
-5. Choose **Start job**.
+5. In a new chat on a folder that you opened, select **Work in a separate copy** if you want to go on with the project yourself meanwhile. [How copies work](#work-in-a-separate-copy)
+6. Choose **Start job**.
 
 The line above the message box shows how the job stands. Pilot reads the result of the command itself, so a claim in the reply isn’t enough. If the command hasn’t succeeded since the last change, Pilot sends the model back to work and says so in the chat. A job ends with one of these:
 
@@ -123,7 +124,7 @@ Choose **Review changes** to see what the job changed. **Undo** in the same plac
 
 A passing check shows only what it checks, so read the changes too. The model is told not to weaken the command or its tests, but only the changes show whether it did. Pilot runs your command without asking, and that includes any script that the job has changed.
 
-While a job works, you can **Steer** it as usual. It takes no slot from ordinary replies in other chats. Pilot remembers the command and the time limit for each project in this browser.
+While a job works, you can **Steer** it as usual. It takes no slot from ordinary replies in other chats. Pilot remembers the command, the time limit and the choice of a copy for each project in this browser.
 
 ## Files and images
 
@@ -229,14 +230,27 @@ In a new chat, click the workspace name beside the model in the composer. Choose
 
 ### Open an existing folder
 
-Pilot can work on a repository where it is, without a copy. In a new chat, click the workspace name, select **This machine** and choose **Open folder…**. Browse your home folder or type a full path such as `~/Code/my-app`, then choose **Open folder** and **Use workspace**. In passkey mode, confirm each folder with your passkey.
+Pilot can work on a repository where it is. In a new chat, click the workspace name, select **This machine** and choose **Open folder…**. Browse your home folder or type a full path such as `~/Code/my-app`, then choose **Open folder** and **Use workspace**. In passkey mode, confirm each folder with your passkey.
 
 - If the folder is inside a Git checkout, Pilot opens the whole checkout. A linked worktree opens as its own project.
 - Pilot names the project after the folder, so `my.site` becomes `my-site`. A second folder with the same name gets a number.
 - Pilot refuses your whole home folder and any folder that contains its data directory. To work on the checkout that Pilot runs from, first [move `storage.data_dir`](deployment.md#run-projects-on-the-pilot-host) out of it.
-- Your editor and other tools see the same files. Pilot doesn’t coordinate with them, so avoid changing one checkout from two agents at once.
+- Your editor and other tools see the same files. Pilot doesn’t coordinate with them, so avoid changing one checkout from two agents at once. Let one of them [work in a separate copy](#work-in-a-separate-copy) instead.
 
 **Settings → Workspace** lists the folders you opened. **Remove** takes a folder off the list and leaves its files alone. Its chats lose project access until you open the folder again. A folder that you move, rename or delete becomes unavailable without affecting the others.
+
+### Work in a separate copy
+
+On **This machine**, a new chat can work in a copy of an opened folder. Your files stay as they are, and several chats can work on one project without getting in each other’s way. The folder needs its own Git repository with at least one commit.
+
+1. In a new chat, click the workspace name, choose the project, select **Work in a separate copy** and choose **Use workspace**. For a [job](#jobs), the same checkbox is next to the other choices.
+2. Send the message. Pilot makes the copy first. It is a Git worktree on a branch of its own, such as `pilot/fix-the-header`, in a folder next to yours, such as `my-app.worktrees/fix-the-header`.
+3. When you like the result, open **Changes** and choose **Move changes to my-app**. Your files get everything that changed in the copy, committed or not, and nothing is committed for you. If a change doesn’t fit because you edited the same place, Pilot moves nothing and names the files. You can go on in the copy and move again. Only what is new since then comes along.
+4. Choose **Delete copy**. The chat goes on in the original project. Changes that you didn’t move or commit are lost. Commits that are nowhere else stay on the branch.
+
+The copy starts from the last commit, so it lacks your uncommitted changes. It also lacks files that Git ignores, such as `node_modules` and `.env`. The model knows this and can install packages again, but you may have to add secrets yourself. Git hooks don’t run while Pilot makes or moves a copy. An app that loads your project through a link still uses the original folder.
+
+**Settings → Workspace** lists all copies. **Delete** there asks first.
 
 ### Work in a project
 

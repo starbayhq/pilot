@@ -1,11 +1,11 @@
 import { validChatId } from '@starbayhq/pilot-core/contracts';
-import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, ProjectFolder, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
 import { api, ApiError, controlTimeout, request, Unreachable } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
-import { Drafts, draftPrefix } from './drafts';
+import { Drafts, draftPrefix, firstTitle } from './drafts';
 import type { Draft } from './attachments';
 import { browserTimezone } from './dates';
 import { createConversation, MissingReceipt, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
@@ -146,6 +146,8 @@ class PendingSend {
   preview = $state.raw<Preview>();
   /** A try got no answer. The next one is on its way. */
   retrying = $state(false);
+  /** Pilot first makes a separate copy of the project. */
+  copying = $state(false);
 }
 
 // The list, drafts and pending sends survive navigation. Each selection gets
@@ -532,15 +534,16 @@ export class ChatWorkspace {
     } catch (cause) { if (session === this.#session) this.report(cause); }
   };
 
-  chooseWorkspace = (location: WorkspaceChoice, project?: string) => {
+  chooseWorkspace = (location: WorkspaceChoice, project?: string, copy?: true) => {
     if (this.active.id || location !== this.runtime.location) void this.change({ location, project });
     else if (project !== undefined) void this.change({ project });
+    if (copy) this.runtime.updateDraft({ ...this.runtime.draft, copy });
   };
 
   change = async (patch: ConversationPatch, onFailure?: () => void) => {
     if (!this.active.id) {
       this.runtime.changeDraft(patch);
-      if (patch.location !== undefined) this.error = '';
+      if (patch.location !== undefined || patch.project !== undefined) this.error = '';
       return;
     }
     if (patch.model !== undefined || patch.thinkingLevel !== undefined) {
@@ -705,7 +708,19 @@ export class ChatWorkspace {
     try {
       let receipt: Awaited<ReturnType<typeof postMessage>>;
       if (!id) {
-        const { creationSettings } = this.runtime;
+        let { creationSettings } = this.runtime;
+        if (draft.copy) {
+          pending.copying = true;
+          const copy = await api<ProjectFolder>('settings/workspace/folders/' + encodeURIComponent(creationSettings.project!) + '/copies', 'POST',
+            { title: firstTitle(draft) }, AbortSignal.timeout(300_000));
+          if (this.#outbox.get(id) !== pending) return;
+          pending.copying = false;
+          creationSettings = { ...creationSettings, project: copy.name };
+          // Another try works in the same copy.
+          this.drafts.set(id, { ...latest(), copy: undefined, workspaceChosen: true, settings: { ...draft.settings!, project: copy.name } });
+          if (owner === this.active) this.runtime.openDraft();
+          void this.runtime.refreshAgent();
+        }
         const confirmNewChat = () => owner === this.active &&
           window.confirm('The original message may have been sent. Check recent chats first. Send this draft in a new chat?');
         const created = await untilAnswered(() => createConversation(this.drafts, latest(), creationSettings, workspaceRevision, confirmNewChat), waiting, retrying);
