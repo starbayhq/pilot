@@ -102,6 +102,12 @@ const answers = {
 const settings = {
   ...answers, telegram: { connected: false }, 'mcp/servers': { servers: [] }, 'login-start': {}
 };
+const connected = {
+  ...settings, 'mcp/servers': { servers: [{
+    name: 'discourse', source: 'settings', kind: 'web', target: 'https://forum.example/mcp', discourse: 'read', connectedForum: 'https://forum.example', state: 'ready',
+    tools: ['Search', 'Read topic'].map(title => ({ name: title, title, asks: false }))
+  }] }
+};
 
 /* The train trip, just before approval and after Pilot saves the plan. */
 const topic = 'Do I need a seat reservation?';
@@ -187,7 +193,12 @@ const pictures = [
     { file: `job/desktop-${palette.scheme}.webp`, palette, options: { ...desktop, viewport: { width: 680, height: 720 } }, job: true },
     { file: `job/phone-${palette.scheme}.webp`, palette, options: phone(780), job: true }
   ]),
-  ...[day, dawn].map(palette => ({ file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: true })),
+  ...[day, dawn].flatMap(palette => [
+    { file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: 'connect' },
+    { file: `mcp/connect-phone-${palette.scheme}.png`, palette, options: phone(780), forum: 'connect' },
+    { file: `mcp/ready-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 1400 } }, forum: 'ready' },
+    { file: `mcp/ready-phone-${palette.scheme}.png`, palette, options: phone(960), forum: 'ready' }
+  ]),
   ...[day, dawn].flatMap(palette => ['files', 'tasks'].flatMap(tab => [
     { file: `mcp/${tab}-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/' + tab },
     { file: `mcp/${tab}-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/' + tab }
@@ -204,7 +215,7 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   const sidebar = view === '/files' || view === '/tasks';
   const snapshot = view === '/tasks' ? planning : sidebar ? trip : chat;
   const responses = sidebar ? { ...travel, [`conversations/${trip.id}`]: snapshot }
-    : forum ? settings : options === gallery ? home : answers;
+    : forum === 'ready' ? connected : forum ? settings : options === gallery ? home : answers;
   await page.route('**/*', route => {
     const request = route.request();
     if (!request.url().startsWith(url) || request.method() !== 'GET') return route.abort();
@@ -239,15 +250,22 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   await page.goto(url + 'chats/' + (options === gallery || job ? 'new' : snapshot.id));
   await expect(page.locator('html')).toHaveAttribute('data-palette', theme);
   if (forum) {
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/settings');
+    await page.keyboard.press('Enter');
     await page.getByRole('tab', { name: 'Add-ons' }).click();
     await page.getByRole('checkbox', { name: 'Discourse' }).check();
     await page.getByRole('tab', { name: 'MCP' }).click();
-    await page.getByRole('button', { name: 'Discourse' }).click();
-    await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
-    // Keep the heading and both action buttons in the same frame.
-    await page.getByRole('tabpanel', { name: 'MCP' }).evaluate(el => el.scrollTop = 17);
+    if (forum === 'ready') {
+      await page.locator('details', { hasText: 'forum.example' }).locator('summary').click();
+      await expect(page.getByText('Read topic')).toBeVisible();
+      await page.locator('details', { hasText: 'forum.example' }).evaluate(el => el.scrollIntoView({ block: 'start' }));
+    } else {
+      await page.getByRole('button', { name: 'Discourse' }).click();
+      await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
+      await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
+      // Keep both action buttons in the frame.
+      await page.getByRole('tabpanel', { name: 'MCP' }).evaluate((el, top) => el.scrollTop = top, options.isMobile ? 1000 : 17);
+    }
   } else if (sidebar) {
     if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
     const panel = page.locator('#side-panel');
@@ -291,7 +309,8 @@ async function take(browser, { file, palette, options, view, start, forum, job }
   const path = join(out, file);
   await mkdir(dirname(path), { recursive: true });
   const screenshot = { animations: 'disabled', caret: 'hide' };
-  if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
+  if (forum === 'ready' && !options.isMobile) await page.locator('details', { hasText: 'forum.example' }).screenshot({ ...screenshot, path });
+  else if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
   else if (sidebar) await page.locator('#side-panel').screenshot({ ...screenshot, path });
   else if (job) await sharp(await page.locator('form.message-form').screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
