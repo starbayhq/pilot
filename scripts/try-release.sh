@@ -36,4 +36,12 @@ curl -fsS http://127.0.0.1:1969/ | grep -q '<title>'
 kill "$pilot"
 wait "$pilot"
 pilot=''
+# systemd reads services only from the real home folder, so this part is for macOS.
+if [ "$(uname -s)" = Darwin ]; then
+  "$HOME/pilot/pilot" service on
+  curl -fsS http://127.0.0.1:1969/healthz
+  "$HOME/pilot/pilot" service restart
+  "$HOME/pilot/pilot" service off
+  if curl -s -o /dev/null http://127.0.0.1:1969/; then echo 'The service is off but still answers.' >&2; exit 1; fi
+fi
 echo 'The release installs, starts, takes an add-on and stops.'

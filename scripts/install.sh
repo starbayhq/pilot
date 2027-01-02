@@ -135,10 +135,13 @@ main() {
       fi ;;
   esac
 
-  if [ -n "$old_version" ]; then
+  # Works only if Pilot runs in the background.
+  if [ -n "$old_version" ] && "$home/pilot" service restart >/dev/null 2>&1; then
+    printf '\nPilot %s is ready and running.\n' "$version"
+  elif [ -n "$old_version" ]; then
     printf '\nPilot %s is ready. If Pilot is running, stop it and start it again: %s\n' "$version" "$command"
   elif [ -t 1 ]; then
-    printf '\nPilot %s is in %s. Press Ctrl+C to stop it. To start it again, run: %s\n\n' "$version" "$home" "$command"
+    printf '\nPilot %s is in %s. Press Ctrl+C to stop it.\nTo start it again, run: %s\nTo run it in the background: %s service on\n\n' "$version" "$home" "$command" "$command"
     clean
     trap - EXIT HUP INT TERM
     exec "$home/pilot" </dev/null

@@ -16,17 +16,34 @@ The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML 
 
 | In `~/pilot` | What it is |
 | --- | --- |
-| `pilot` | Starts Pilot. `pilot sign-in` prints a link that signs you in. `pilot addon` [adds and removes add-ons](add-ons.md). |
+| `pilot` | Starts Pilot. `pilot service on` [keeps it running](#keep-pilot-running), `pilot sign-in` prints a link that signs you in, and `pilot addon` [adds and removes add-ons](add-ons.md). |
 | `app/`, `node/` | Pilot, and the Node.js it runs on. Updates replace them. |
 | `data/` | Your chats, files and settings. [Back it up](backup.md) |
 | `config.toml` | Your [configuration](#configuration), if you make one. Start from [the example](../config.example.toml). |
 
-- **Update:** run the same line again, then restart Pilot. Your chats and settings stay. The version before stays in `app/` too, because a running Pilot still uses it. You can delete it after the restart.
+- **Update:** run the same line again. It restarts Pilot if Pilot runs in the background. Otherwise restart it yourself. Your chats and settings stay. The version before stays in `app/` too, because a running Pilot still uses it. You can delete it after the restart.
 - **Choose another folder:** put `PILOT_HOME="$HOME/another-folder"` before `sh`, now and with every update.
 - **Go back:** run the `install.sh` of the [earlier release](https://github.com/starbayhq/pilot/releases). Restore the matching [backup](backup.md) too, since a newer version can change the format of the store.
-- **Remove:** stop Pilot and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
+- **Remove:** run `pilot service off` if Pilot runs in the background, or stop it, and delete the folder. This also deletes your chats. On Linux, `~/.cache/pilot-node` holds [compiled code](#startup-cache) that you can delete too.
 
 The installer compares both downloads with the checksums it was published with. Without Node.js for your system, or to change Pilot itself, [build it from its source](../README.md#try-it). Extension modules under `extensions.modules` and a `--base` path need a build, too.
+
+## Keep Pilot running
+
+`pilot service on` runs Pilot in the background, so you can close the terminal. It starts again when you log in and after a crash. In a copy that you built, press **Ctrl+C** in the terminal where Pilot runs, then use `pnpm service on` in its folder.
+
+| Command | What it does |
+| --- | --- |
+| `pilot service on` | Sets this up, starts Pilot and prints a link that signs you in. |
+| `pilot service restart` | Restarts Pilot, for example after a change to `config.toml`. |
+| `pilot service off` | Stops Pilot and removes the service. Your chats stay. |
+| `pilot service` | Says whether Pilot runs in the background and where its log is. |
+
+- **Model keys:** the service doesn’t get variables such as `OPENAI_API_KEY` from your terminal. Add keys in **Settings → Account**. It does keep the `PATH` and `PILOT_CONFIG` of the terminal where you turned it on.
+- **On a Linux server,** the service stops when you log out. `loginctl enable-linger` keeps it running and starts it with the computer. To give Pilot an account of its own, use [the server setup](deployment.md).
+- **In a copy that you built,** turn the service on again after you change Node.js, because it uses the one that you ran the command with.
+
+On Linux this is the systemd user service `pilot.service`, and on macOS the launch agent `com.starbayhq.pilot`.
 
 ## Why port 1969
 

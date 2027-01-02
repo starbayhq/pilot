@@ -63,11 +63,12 @@ try {
   const config = import.meta.env?.SSR ? await import('./config-file.ts') : undefined;
   const file = await config?.readConfigFile();
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'addon' || command === 'sign-in') {
+  if (command === 'addon' || command === 'sign-in' || command === 'service') {
     process.umask(0o077);
     const { loadConfig } = await import('./config.ts');
     const settings = await loadConfig(file);
     console.info(command === 'addon' ? await (await import('./addon-command.ts')).runAddonCommand(args, settings.dataDir)
+      : command === 'service' ? await (await import('./service-command.ts')).runServiceCommand(args, file, settings)
       : await (await import('./sign-in.ts')).runSignInCommand(settings));
     process.exit();
   }

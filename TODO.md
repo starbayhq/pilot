@@ -26,7 +26,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Sign in with a link from the terminal.** It works once and for ten minutes. `pilot sign-in` prints a new one. [Guide](docs/server.md)
 
-- [ ] **Keep running after the terminal closes.** One command sets up the background service on Linux and macOS, and one removes it.
+- [x] **Keep running after the terminal closes.** `pilot service on` sets up the background service on Linux and macOS, and `pilot service off` removes it. [Guide](docs/server.md#keep-pilot-running)
 
 - [ ] **Update from Settings, and delete old versions.** A new version is noticed today only by running the install line again. Each old one takes about 18 MB.
 
