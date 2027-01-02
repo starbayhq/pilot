@@ -290,7 +290,7 @@ export class ApiConnections extends CredentialFile<Entry[]> {
       const host = this.host.get(id);
       if (!host) throw new RuntimeError(404, 'Unknown or extension-managed model provider.');
       if (change && (!validEntry({ id, models: change.models }) || (!change.models.length && !change.useHost))) {
-        throw new RuntimeError(400, 'Check the model list and API key. Use one unique model ID per line.');
+        throw new RuntimeError(400, 'Check the model list and API key.');
       }
       const active = change?.models ?? host;
       const provider = active.length ? await sources.get(id)!.load() : undefined;

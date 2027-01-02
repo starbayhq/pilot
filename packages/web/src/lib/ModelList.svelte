@@ -41,7 +41,7 @@
     if (event.key === 'Escape') {
       event.preventDefault(); // Back to the settings, which another Escape closes.
       back();
-    } else if (event.key === 'Enter' && event.target === input) {
+    } else if (event.key === 'Enter' && (event.target === input || (event.target as Element).role === 'option')) {
       event.preventDefault();
       if (active && !event.repeat) choose(active.id);
     } else if (found.length && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {

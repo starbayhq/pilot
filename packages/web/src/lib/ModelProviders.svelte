@@ -162,7 +162,8 @@
       await api(url + '/test', 'POST', { model }, AbortSignal.any([attempt.signal, lifetime.signal]));
       feedback = { role: 'status', text: before + model + ' answers.' };
     } catch (error) {
-      if (!attempt.signal.aborted) report(before && error instanceof Error ? new Error(`Saved, but ${model} doesn’t answer. ${error.message}`, { cause: error }) : error);
+      if (attempt.signal.aborted) feedback = before ? { role: 'status', text: before.trim() } : undefined;
+      else report(before && error instanceof Error ? new Error(`Saved, but ${model} doesn’t answer. ${error.message}`, { cause: error }) : error);
     } finally { testing = undefined; }
   }
 </script>
