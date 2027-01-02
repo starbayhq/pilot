@@ -55,8 +55,8 @@ export default ({ pi, dataDir }) => {
           hidden ||= text !== value;
           return text;
         }
-        const { output, structuredOutput } = result;
-        const next = { ...result, output: clean(output), ...structuredOutput !== undefined && { structuredOutput: clean(structuredOutput) } };
+        const next = { ...result };
+        for (const part of ['output', 'structuredOutput', 'diagnostics']) if (result[part] !== undefined) next[part] = clean(result[part]);
         return hidden ? next : undefined;
       }
     })]

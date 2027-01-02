@@ -262,6 +262,10 @@ it('shows the lines that an edit nearly matched, and applies nothing', async () 
   await expect(edit('Café')).rejects.toThrow('Line 1 is:\nCafe\u0301');
   await expect(edit('  Cart [new]\n  Home\n')).rejects.toThrow('Lines 2 to 3 are:\n\tCart (new)  \n\tHome');
   expect(await readFile(join(root, path), 'utf8')).toBe(before);
+  // An approved edit of a hidden file is no approval to read it.
+  await writeFile(join(root, '.env'), 'PORT=3000\nDB_PASSWORD=correct-horse\n');
+  const miss = await call('edit', { path: '.env', edits: [{ oldText: 'DB PASSWORD', newText: 'x' }] }).catch(String);
+  expect(miss).toMatch(/Possible match at line 2\.(?!.*horse)/s);
 });
 
 it('does not consume the next newline when a limited read ends halfway through CRLF', async () => {

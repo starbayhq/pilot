@@ -24,6 +24,7 @@ it('hides keys from the model and keeps everything else', async () => {
     for (const text of ['const API_KEY = process.env.API_KEY;', 'TOKEN=$(cat token) curl', 'MAX_TOKENS=100000000', 'sk-loading-circle-container', 'account-0123456789 a-long-server-name https://models.example.com']) {
       expect(await afterTool({}, { output: [{ type: 'text', text }] })).toBeUndefined();
     }
+    expect((await afterTool({}, { diagnostics: [{ severity: 'error', message: 'Line 2 is:\nDB_PASSWORD=correct-horse' }] })).diagnostics[0].message).toBe('Line 2 is:\nDB_PASSWORD=[hidden by Pilot]');
     expect(beforeTool({ arguments: { path: '.env', content: 'DB_PASSWORD=' + await seen(secrets[0]) } })).toEqual({ block: expect.stringContaining('a key that you cannot see') });
     expect(beforeTool({ arguments: { path: '.env' } })).toBeUndefined();
   } finally { await rm(data, { recursive: true, force: true }); }

@@ -78,7 +78,7 @@ async function request(input) {
 }
 
 // Every range refers to the original file. Reject an ambiguous batch before staging a write.
-function editFile(bytes, edits) {
+function editFile(bytes, edits, hidden) {
   let original;
   try { original = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { throw new Error('Binary or non-UTF-8 data. Use a UTF-8 text file.'); }
@@ -115,7 +115,8 @@ function editFile(bytes, edits) {
       if (at >= 0) {
         const line = lineAt(content, at), count = text.slice(0, text.endsWith(eol) ? -eol.length : undefined).split(eol).length;
         const found = original.slice(start).split(eol, line - 1 + count).slice(line - 1).join('\n');
-        hint = content.indexOf(want, at + 1) < 0 && found.length <= 4000
+        // Nobody has approved reading a hidden file. Show only what the model already knows.
+        hint = content.indexOf(want, at + 1) < 0 && found.length <= 4000 && (!hidden || key(found) === want.trim())
           ? (count > 1 ? ' Lines ' + line + ' to ' + (line - 1 + count) + ' are:\n' : ' Line ' + line + ' is:\n') + found
           : ' Possible match at line ' + line + '.' + hint;
       }
@@ -221,7 +222,7 @@ async function perform(input) {
       return;
     }
     original = file.info;
-    bytes = editFile(file.bytes, edits);
+    bytes = editFile(file.bytes, edits, path.split('/').some(part => part.startsWith('.') && !/^\.\.?$/.test(part)));
   } else bytes = Buffer.from(content);
 
   if (bytes.length > limit) throw new Error('The file exceeds the 512 KiB write limit. Use bash for larger files.');
