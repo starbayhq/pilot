@@ -5,7 +5,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
  }
  export async function processResponsesStream(openaiStream, output, stream, model, options) {
      let sawTerminalResponseEvent = false;
-+    const messageSlots = ["openai", "opencode-go", "xai"].includes(model.provider) ? [] : undefined;
++    const messageSlots = ["openai", "openai-api", "opencode-go", "xai"].includes(model.provider) ? [] : undefined;
 +    let completedOutput, limitedOutput;
 +    const grokSlots = model.provider === "xai" ? new Map() : undefined;
 +    const grokCalls = grokSlots && new Map();

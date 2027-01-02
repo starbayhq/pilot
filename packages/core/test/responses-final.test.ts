@@ -2,11 +2,13 @@ import { expect, it } from 'vitest';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
+import { sources } from '../src/api-models.ts';
 import { hostedSearchPayload, withHostedSearch } from '../src/hosted-search.ts';
 import { readSearchMetadata } from '../src/search-metadata.ts';
 
 const openai = withHostedSearch(openaiProvider());
 const astra = openai.getModels().find(m => m.id === 'gpt-6.3-astra')!;
+const withKey = withHostedSearch(await sources.get('openai-api')!.load() as typeof openai);
 const source = { url: 'https://example.org/limits', title: 'Limits' };
 const answer = { type: 'message', id: 'msg_1', role: 'assistant', phase: 'final_answer', status: 'completed',
   content: [{ type: 'output_text', text: 'The limit is 32.', annotations: [{ type: 'url_citation', ...source }] }] };
@@ -37,11 +39,12 @@ function reply(events: unknown[], output: unknown[] | undefined, {
 
 it.each([
   { name: 'only the terminal snapshot', events: [], hidden: [worker, { ...worker, id: 'msg_3', agent: '/root', phase: 'commentary' }] },
+  { name: 'only the terminal snapshot for an API key', events: [], provider: withKey, model: withKey.getModels().find(m => m.id === astra.id) },
   { name: 'a truncated done event', events: [{ ...done, item: { ...answer, content: [{ type: 'output_text', text: delta.delta }] } }] },
   { name: 'an already completed message on an open stream', events: [added, delta, done], keepOpen: true }
-])('keeps one full cited answer after $name', async ({ events, hidden = [], keepOpen }) => {
+])('keeps one full cited answer after $name', async ({ events, hidden = [], keepOpen, provider, model }) => {
   const search = { type: 'web_search_call', id: 'ws_1', status: 'completed' };
-  const result = await reply(events, [search, ...hidden, answer], { keepOpen });
+  const result = await reply(events, [search, ...hidden, answer], { keepOpen, provider, model });
   expect(result.stopReason).toBe('stop');
   expect(result.content).toEqual([{
     type: 'text', text: 'The limit is 32.', textSignature: JSON.stringify({ v: 1, id: answer.id, phase: answer.phase })

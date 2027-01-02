@@ -394,7 +394,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         return { messages: request };
       },
       async beforeProviderRequest({ model, payload }, api, ctx) {
-        if (model.provider !== 'openai' && model.provider !== 'deepseek') return;
+        if (!['openai', 'openai-api', 'deepseek'].includes(model.provider)) return;
         if ((await api.snapshot(Chat, api.conversationId, ctx))?.closeoutRun !== api.taskId) return;
         // Responses can retain earlier additional_tools declarations. Hosted search
         // can also be present independently of the tools in Pi's transcript.
