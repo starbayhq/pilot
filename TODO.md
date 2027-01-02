@@ -32,7 +32,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Stay signed in.** A sign-in lasts for 30 days after the last use and survives restarts. Settings can sign out every other browser. Passkeys keep their twelve hours. [Guide](docs/server.md)
 
-- [ ] **Open Pilot on a phone.** A new Pilot answers only on its own computer, so a phone can’t use the QR code. One button in Settings could turn on private access with Tailscale Serve, without a change to `config.toml`. [T3 Code’s Tailscale module](https://github.com/pingdotgg/t3code/blob/29a3e280/packages/tailscale/src/tailscale.ts)
+- [x] **Open Pilot on a phone.** One button in Settings turns on private access with Tailscale and shows a QR code. [Guide](docs/server.md#open-pilot-on-your-phone)
 
 - [x] **Run in the background from the start.** The installer sets this up on Linux and macOS, and **Automatic start** in Settings turns it off. [Guide](docs/server.md#keep-pilot-running)
 

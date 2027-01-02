@@ -20,6 +20,7 @@ import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './ext
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { readWebBuild, signInLink } from './sign-in.ts';
+import { openPhoneAccess, type PhoneAccess } from './phone-access.ts';
 import { removeOldVersions } from './updates.ts';
 import { createTelegram } from './telegram-connection.ts';
 import { telegramRoutineNotifier } from './telegram.ts';
@@ -33,7 +34,9 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
   const { mcpServers, mcpFile, configFiles, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
   const shutdown = new AbortController();
-  const telegram = createTelegram(dmUserId, id => config.origin + base + 'chats/' + id, shutdown.signal);
+  let phone: PhoneAccess | undefined;
+  // The owner reads these messages on a phone.
+  const telegram = createTelegram(dmUserId, id => (phone?.origin ?? config.origin) + base + 'chats/' + id, shutdown.signal);
   // Only the Telegram client needs the token.
   delete process.env.PILOT_TELEGRAM_BOT_TOKEN;
   const recovery = process.env.PILOT_PASSKEY_RECOVERY === '1';
@@ -106,7 +109,9 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       setImmediate(stop);
     };
     const updates = { version: build.version, home: installedHome, restart: process.env.PILOT_SERVICE ? restart : undefined };
-    const options = { ...config, build, configPath: file?.path, updates, sessionStore: await openSessionStore(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    // A passkey belongs to one address.
+    if (token) phone = await openPhoneAccess(data, config.localOrigin);
+    const options = { ...config, build, phone, configPath: file?.path, updates, sessionStore: await openSessionStore(data), extensionRoutes, addons: addOns, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

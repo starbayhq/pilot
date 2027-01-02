@@ -6,7 +6,7 @@ Open the link printed in the terminal (default `http://127.0.0.1:1969/`). Keep t
 
 The link in the terminal signs you in once, in the ten minutes after it was made. You stay signed in on that browser, also after a restart, until you don’t use Pilot for 30 days. [With a passkey](#sign-in-with-a-passkey), a sign-in ends after twelve hours.
 
-- **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It works once, for ten minutes, and anyone who has it can sign in. If you lose a device, the same place signs out every browser but the one you are using. A Pilot that only answers on its own computer shows no code, because [other devices can’t reach it](deployment.md).
+- **Sign in on another device:** where you are signed in, choose **Settings → Account → Sign in another device**. Scan the code or open the link there. It opens the Pilot that you are using, at the address beside the code. It works once, for ten minutes, and anyone who has it can sign in. If you lose a device, the same place signs out every browser but the one you are using. A new Pilot answers only on its own computer. To use it on a phone, [turn on phone access](#open-pilot-on-your-phone) in the same place.
 - **Get back in when no browser is signed in:** run `pnpm sign-in` in Pilot’s folder for a new link. It needs the same access to the token file as the way below. A service log never gets such a link.
 
 To sign in without a link, use the 256-bit token that Pilot creates in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
@@ -51,6 +51,25 @@ These commands do the same from a terminal:
 - **In a copy that you built,** turn the service on again after you change Node.js, because it uses the one that you ran the command with.
 
 On Linux this is the systemd user service `pilot.service`, and on macOS the launch agent `com.starbayhq.pilot`.
+
+## Open Pilot on your phone
+
+If Pilot runs on [a server with its own HTTPS address](deployment.md), your phone can open that address already, and Pilot doesn’t offer this.
+
+A new Pilot answers only on its own computer. So does one with a local name from a tool such as [Portless](https://github.com/vercel-labs/portless). [Tailscale](https://tailscale.com/download) connects your own devices in a private network, and Pilot can use it with one button. This works for other computers too.
+
+1. Install Tailscale on Pilot’s computer and on your phone, and sign in to the same account on both.
+2. In Pilot, choose **Settings → Account → Sign in another device → Turn on phone access**.
+3. Scan the code with the phone’s camera.
+
+If Tailscale needs something first, Pilot shows what to do. On Linux, that can be one command in a terminal, because only an administrator can let your account change Tailscale.
+
+- **Who can open it:** the devices that your Tailscale network lets reach this computer. In a network that you share, other people can open the sign-in page, but they need a link or the access token to get in. If the network has [access rules](https://tailscale.com/docs/features/access-control), allow your phone to reach this computer on TCP port 1969. Pilot isn’t on the public internet, and it refuses to turn this on where Tailscale Funnel would put it there.
+- **The name of your computer:** Tailscale gets a certificate for the address, and [certificates are listed publicly](https://tailscale.com/docs/how-to/set-up-https-certificates). The list shows the names of your computer and your network. Rename the computer in Tailscale first if its name is private.
+- **When it works:** while Pilot’s computer is on and awake, and Tailscale is connected on both devices. It stays on after a restart. Links in Telegram messages open this address too.
+- **Turn it off** in the same place. Pilot then refuses the address at once, and removes it from Tailscale. Other apps that you share through Tailscale stay as they are.
+
+If you rename the computer in Tailscale, turn phone access off and on again. Settings doesn’t offer this with a passkey, because a passkey belongs to one address. [Set up Tailscale by hand](#configuration) for that.
 
 ## Why port 1969
 
@@ -192,7 +211,7 @@ Enable HTTP/2 between the browser and the proxy if you open several chats in sep
 
 nginx limits request bodies to 1 MiB by default. Add `client_max_body_size 10m;` to the `location` that proxies Pilot so you can upload files up to Pilot’s 10 MiB limit.
 
-For access over a tailnet, keep the loopback listener, restrict access through your tailnet policy and run Tailscale Serve on the same host. For the default port and a root build, the proxy target is `tailscale serve --bg http://127.0.0.1:1969`. Set `server.origin` to the exact HTTPS origin from Serve and restart Pilot before signing in there. [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
+For access over a tailnet, use [phone access](#open-pilot-on-your-phone). To set it up by hand, for example to sign in with a passkey, keep the loopback listener, restrict access through your tailnet policy and run Tailscale Serve on the same host. For the default port and a root build, the proxy target is `tailscale serve --bg http://127.0.0.1:1969`. Set `server.origin` to the exact HTTPS origin from Serve and restart Pilot before signing in there. [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 ### API models
 
@@ -656,7 +675,7 @@ For a conditional routine, `nextRunAt` is the next check. `lastCheck` gives its 
 
 ### Connect Telegram
 
-Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart. To open chat links on your phone, [set up remote access](deployment.md) first. The default address works only on the Pilot host.
+Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart. To open chat links on your phone, [turn on phone access](#open-pilot-on-your-phone) first. The default address works only on the Pilot host.
 
 1. Open **Settings** and choose **Set up Telegram**. During a long reply, the chat offers the same.
 2. Choose **Open BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.
@@ -738,7 +757,8 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | POST | `/session` | Exchange `{token}`, or the one-time `{code}` of a sign-in link, for a session cookie in token mode |
 | POST | `/session/passkey/options`, `/session/passkey/verify` | Begin sign-in with `{}` and verify a WebAuthn assertion in passkey mode |
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
-| POST | `/session/link` | In token mode, make a sign-in link for another device. It works once, for ten minutes. Returns `{url,others}`, where `others` counts the other signed-in browsers. |
+| POST | `/session/link` | In token mode, make a sign-in link for another device. It works once, for ten minutes. Returns `{url,reachable,others}`. `reachable` says whether other devices can open the address, and `others` counts the other signed-in browsers. `phone` says whether [phone access](#open-pilot-on-your-phone) is on, and is missing where Pilot doesn’t offer it. |
+| PUT | `/phone-access` | Turn phone access on or off with `{on}`. Returns the same. A refusal says what to do first. |
 | DELETE | `/session` | End the current session |
 | DELETE | `/session/others` | End every other session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |

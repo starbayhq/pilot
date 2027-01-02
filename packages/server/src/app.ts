@@ -17,6 +17,7 @@ import { mountAddons } from './addon-routes.ts';
 import { signInLink } from './sign-in.ts';
 import { mountUpdates, type Updates } from './updates.ts';
 import { mountLoginStart } from './service-command.ts';
+import { onlyHere, phoneChoice, type PhoneAccess } from './phone-access.ts';
 import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
@@ -127,12 +128,14 @@ export function createApp(options: {
   updates?: Updates;
   /** Settings can change whether Pilot starts at login. The service needs the path of the configuration. */
   configPath?: string;
+  /** Settings can let the owner's other devices in. */
+  phone?: PhoneAccess;
   /** Without it, a restart ends all sessions. */
   sessionStore?: SessionStore;
   mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
-  const { runtime, telegram, mcp, origin, shutdown, passkeys, basePath = '' } = options;
+  const { runtime, telegram, mcp, origin, shutdown, passkeys, phone, basePath = '' } = options;
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
@@ -146,32 +149,38 @@ export function createApp(options: {
     if (!owner) throw new HTTPException(401, { message: 'Sign in to Pilot.' });
     return owner;
   }
+  /** The address that this browser uses, if Pilot answers there. A direct request on this machine counts as one to `origin`. */
+  const knownHosts = new Set([new URL(origin).host, new URL(options.localOrigin ?? origin).host]);
+  function originOf(c: Context) {
+    const { host } = new URL(c.req.url);
+    return knownHosts.has(host) ? origin : phone?.origin && new URL(phone.origin).host === host ? phone.origin : undefined;
+  }
   const cookieOptions = { httpOnly: true, secure: origin.startsWith('https://'), sameSite: 'Strict' as const, path: basePath + '/api/v1' };
+  const cookieFor = (c: Context) => ({ ...cookieOptions, secure: originOf(c)!.startsWith('https://') });
 
-  app.use('*', hostGuard(origin, options.localOrigin));
+  app.use('*', hostGuard(originOf));
   routes.get('/healthz', c => c.json({ ok: true }));
   // An OAuth redirect arrives without the Strict workspace cookie. Only the one-time, browser-bound state can finish it.
   const callback = basePath + '/api/v1/mcp/callback';
-  const callbackUrl = origin + callback;
-  const signInCookie = { ...cookieOptions, path: callback, sameSite: 'Lax' as const };
+  const signInCookie = (c: Context) => ({ ...cookieFor(c), path: callback, sameSite: 'Lax' as const });
   if (mcp) routes.get('/api/v1/mcp/callback', async c => {
     c.header('Cache-Control', 'no-store');
     const state = c.req.query('state');
     if (c.req.method !== 'GET' || !state || !/^[a-f0-9]{64}$/.test(state)) return c.json({ error: 'Invalid sign-in.' }, 400);
     const key = 'pilot_mcp_' + state;
-    const browser = getCookie(c, key), settings = origin + basePath + '/?settings=mcp';
+    const browser = getCookie(c, key), settings = originOf(c) + basePath + '/?settings=mcp';
     // The browser drops the cookie after ten minutes. Return to the retry button without exchanging the code.
     if (!browser && c.req.header('Sec-Fetch-Mode') === 'navigate') return c.redirect(settings, 303);
-    await mcp.callback(callbackUrl, new URL(c.req.url).searchParams, browser);
-    deleteCookie(c, key, signInCookie);
+    await mcp.callback(originOf(c) + callback, new URL(c.req.url).searchParams, browser);
+    deleteCookie(c, key, signInCookie(c));
     return c.redirect(settings, 303);
   });
-  routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
+  routes.use('/api/*', apiGuard({ origin: originOf, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
   api.use('*', async (c, next) => {
     await next();
     const id = getCookie(c, cookieName);
-    if (id && auth.renew(id)) setCookie(c, cookieName, id, { ...cookieOptions, maxAge: seconds });
+    if (id && auth.renew(id)) setCookie(c, cookieName, id, { ...cookieFor(c), maxAge: seconds });
   });
   const confirm = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
   if (!passkeys) {
@@ -181,17 +190,26 @@ export function createApp(options: {
       const id = code === undefined ? auth.login(token) : auth.redeem(code);
       if (!id) return c.json({ error: code === undefined ? 'Invalid access token.' : 'This link was used already or is more than ten minutes old.' }, 401);
       await auth.saved();
-      setCookie(c, cookieName, id, { ...cookieOptions, maxAge: seconds });
+      setCookie(c, cookieName, id, { ...cookieFor(c), maxAge: seconds });
       return c.json({ ok: true });
     });
   }
   // Whoever is signed in can let another device in, as the link in the terminal does.
   const { token } = options;
-  if (token) api.post('/session/link', c => c.json({ url: signInLink(origin + basePath + '/', token), others: auth.others(getCookie(c, cookieName)!) }));
+  if (token) api.post('/session/link', async c => {
+    const reachable = phone?.origin ?? (await onlyHere(origin) ? undefined : origin);
+    return c.json({ url: signInLink((reachable ?? origin) + basePath + '/', token), reachable: !!reachable, others: auth.others(getCookie(c, cookieName)!),
+      ...phone && (phone.origin || !reachable) && { phone: !!phone.origin } });
+  });
+  if (phone) api.put('/phone-access', async c => {
+    const { on } = await body(c, phoneChoice);
+    await phone.turn(on);
+    return c.json({ on });
+  });
   api.delete('/session', async c => {
     auth.end(getCookie(c, cookieName));
     await auth.saved();
-    deleteCookie(c, cookieName, cookieOptions);
+    deleteCookie(c, cookieName, cookieFor(c));
     return c.json({ ok: true });
   });
   api.delete('/session/others', async c => {
@@ -252,7 +270,7 @@ export function createApp(options: {
     function signIn(c: Context, result: Awaited<ReturnType<McpServers['signIn']>>, name?: string) {
       if ('error' in result) return c.json(result, 400);
       if ('clientRequired' in result) return c.json({ name, ...result });
-      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie, maxAge: 600 });
+      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie(c), maxAge: 600 });
       return c.json({ url: result.url, ...name && { name, redirect: true } });
     }
     api.post('/mcp/discourse', async c => {
@@ -260,7 +278,7 @@ export function createApp(options: {
       confirm?.(c, 'mcp');
       const result = await mcp.discourse.start(site, write, admin, privateMessages);
       if (!('discovery' in result)) return c.json(result);
-      const started = await mcp.signIn(result.name, callbackUrl, {}, result.discovery).catch(async error => {
+      const started = await mcp.signIn(result.name, originOf(c) + callback, {}, result.discovery).catch(async error => {
         await result.discard();
         throw error;
       });
@@ -278,7 +296,7 @@ export function createApp(options: {
     servers.post('/:name/sign-in', async c => {
       const input = c.req.header('Content-Type') ? await body(c, client) : {};
       confirm?.(c, 'mcp');
-      return signIn(c, await mcp.signIn(c.req.param('name'), callbackUrl, input));
+      return signIn(c, await mcp.signIn(c.req.param('name'), originOf(c) + callback, input));
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name')).server));
     servers.delete('/:name', async c => {
@@ -404,7 +422,7 @@ export function createApp(options: {
   mountRoutines(api, runtime);
   chat.get('/export', async c => {
     const signal = AbortSignal.any([session(c), c.req.raw.signal, ...shutdown ? [shutdown] : []]);
-    const { title, markdown } = await runtime.exportChat(c.req.param('id'), origin + basePath, signal);
+    const { title, markdown } = await runtime.exportChat(c.req.param('id'), originOf(c) + basePath, signal);
     c.header('Content-Type', 'text/markdown; charset=UTF-8');
     c.header('Content-Disposition', titledDownload('Pilot ' + title, '.md'));
     if (c.req.method === 'HEAD') return c.body(null);
