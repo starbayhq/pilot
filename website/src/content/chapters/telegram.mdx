@@ -8,19 +8,19 @@ terms:
 export const privateMessage = {
   lanes: [
     { id: 'telegram', label: 'Telegram', layer: 'outside', sub: 'Bot API' },
-    { id: 'host', label: 'Host', layer: 'server', sub: 'telegram.ts' },
+    { id: 'addon', label: 'Telegram add-on', layer: 'server', sub: 'bot.mjs' },
     { id: 'core', label: 'Core', layer: 'core', sub: 'direct-messages.ts' },
     { id: 'pi', label: 'Pi Durable', layer: 'pi' }
   ],
   steps: [
-    { from: 'host', to: 'telegram', label: 'getUpdates', title: 'The host asks for new messages', body: 'After the HTTP listener opens, the host starts a long poll if an account is connected. A connection you make later starts it right away.' },
-    { from: 'telegram', to: 'host', kind: 'reply', label: 'Updates', title: 'Your question arrives in a batch', body: 'The host checks the private chat ID, the sender and the text before handing a message to Core. It quotes text you forwarded from someone else.' },
-    { from: 'host', to: 'core', label: 'ID and text', title: 'Find the conversation for this bot and user', body: 'On the first message, Core asks for a chat titled **Telegram** in the default workspace. A saved creation receipt lets it find the same chat after a restart.' },
+    { from: 'addon', to: 'telegram', label: 'getUpdates', title: 'The add-on asks for new messages', body: 'Once Pilot is ready, it calls the add-on’s `listen()`. If an account is connected, a long poll starts. A connection you make later starts one right away.' },
+    { from: 'telegram', to: 'addon', kind: 'reply', label: 'Updates', title: 'Your question arrives in a batch', body: 'The add-on checks the private chat and the sender, and quotes text you forwarded from someone else.' },
+    { from: 'addon', to: 'core', label: 'pilot.receive()', title: 'Find the conversation for this bot and user', body: 'The add-on passes on the message’s ID and text. On the first message, Core creates a chat named **Telegram** in the default workspace. A saved creation receipt lets it find the same chat after a restart.' },
     { from: 'core', to: 'pi', kind: 'store', label: 'Commit', title: 'Save the question and the work of replying', body: 'For this new question in an idle chat, one transaction admits the input, records its Telegram message ID as received, and creates a background reply task.' },
-    { from: 'host', to: 'telegram', label: 'Next poll', title: 'The receiver can acknowledge saved input', body: 'Once it has handled this batch, the host sends the next update offset. It can keep polling while the model works.' },
+    { from: 'addon', to: 'telegram', label: 'Next poll', title: 'The add-on can acknowledge saved input', body: 'Once it has handled this batch, the add-on sends the next update offset. It can keep polling while the model works.' },
     { from: 'pi', to: 'pi', kind: 'self', label: 'Settle input', title: 'The chat finishes answering', body: 'The reply task follows the submission through any tool rounds. Once the answer is saved, the task reads its text.' },
-    { from: 'core', to: 'host', label: 'Reply text', title: 'Hand the answer to the connected bot', body: 'Core checks the saved destination and records the send attempt before calling the host’s sender with the text and original message ID.' },
-    { from: 'host', to: 'telegram', label: 'sendRichMessage', title: 'The bot replies in the private chat', body: 'The host sends one formatted message addressed to your original question. The full answer is also in the web workspace.' }
+    { from: 'core', to: 'addon', label: 'reply()', title: 'Hand the answer to the connected bot', body: 'Core checks the saved destination and records the send attempt. `messengers.ts` then calls the add-on’s `reply()` with the text and the original message ID.' },
+    { from: 'addon', to: 'telegram', label: 'sendRichMessage', title: 'The bot replies in the private chat', body: 'The add-on sends one formatted message addressed to your original question. The full answer is also in the web workspace.' }
   ]
 };
 
@@ -32,26 +32,25 @@ You leave your desk while Pilot works. Your Telegram bot tells you when Pilot fi
 
 <Learn>
 
-- Connect a bot in Settings, and know who can use it from then on.
+- Connect a bot under the add-on’s switch, and know who can use it from then on.
 - Know when the bot writes to you, and where to answer.
 - Follow a private message into the same kind of saved chat you use in the browser.
 - Tell when Pilot can retry a delivery and where to find an answer if a post goes missing.
+- See what an add-on needs to do the same for another service.
 
 </Learn>
 
 ## You connect your own bot in Settings
 
-Open **Settings** and choose **Set up Telegram**. The chat offers the same once a reply has run for 20 seconds. If you answer **No, thanks**, that browser stops asking. <Source file="packages/web/src/lib/TelegramSetup.svelte" /> <Source file="packages/web/src/lib/TelegramOffer.svelte" />
+Telegram is an [add-on](/handbook/add-ons/) that comes with Pilot and is off at first. Turn on **Telegram** in **Settings → Add-ons**, and its setup opens below the switch. <Source file="addons/telegram/web.js" />
 
 1. **Create your bot.** Send `/newbot` to BotFather, Telegram’s own bot. Give yours a name, and a username that ends in “bot”.
-2. **Paste its token.** BotFather answers with a token. You can paste the whole message. Pilot finds the token and checks it with Telegram. If you sign in with a passkey, Pilot asks for it here.
+2. **Paste its token.** BotFather answers with a token. You can paste the whole message. Choose **Continue**, and Pilot checks it with Telegram. If you sign in with a passkey, Pilot asks for it here.
 3. **Press Start.** Choose **Open @your_bot** and press **Start**. If you use Telegram on another device, send the bot the message that Pilot shows.
 
-The bot confirms the connection and tells you about replies that ended during setup. The link works once and expires after 15 minutes. Don’t share it. If you reload the page before that, paste the token again. The bot answers only the account that uses it. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
+The bot confirms the connection and tells you about replies that ended during setup. The link works once and expires after 15 minutes. Don’t share it, because whoever uses it first can give Pilot tasks. Closing Settings ends it. From then on, the bot answers only the account that used it. <Source file="addons/telegram/server.mjs" />
 
-Closing the dialog cancels the setup. If Pilot can’t confirm that, it warns you, and the link may still work. <Source file="packages/web/src/lib/TelegramSetup.svelte" />
-
-Give Pilot its own bot. Settings warns if another app reads its messages, Telegram rejects the token or a message may not have reached you. **Manage Telegram → Disconnect** makes Pilot forget the bot. Check the account there after a passkey recovery, because it stays connected. <Source file="packages/server/src/telegram-connection.ts" />
+Create a bot for Pilot alone. The add-on warns you if another app reads its messages, Telegram rejects the token or a message may not have reached you. Turning the add-on off stops the bot and keeps the connection. **Disconnect** makes Pilot forget the bot. Check the account there after a passkey recovery, because it stays connected. <Source file="docs/server.md" />
 
 <Callout type="gotcha" title="Telegram can read these messages">
 
@@ -61,57 +60,47 @@ Messages between you and a bot are not end-to-end encrypted. Whoever holds your 
 
 <DeepDive title="How a link finds the right account">
 
-`start()` calls Telegram’s `getMe` with the token and creates a code from 24 random bytes. In passkey mode, it runs only after a fresh passkey confirmation, which works once, in the same session, for two minutes. A connection outlasts the session that made it, so an open browser alone must not be enough. Only the answer that starts the setup carries the link with the code. Later status requests leave it out. The host then reads the bot’s messages until a person sends exactly `/start` and the code in a private chat. Text from anyone else goes nowhere. A new setup ends the one before it, and signing out ends yours. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/src/telegram.ts" />
+`start()` calls Telegram’s `getMe` with the token and creates a code from 24 random bytes. In passkey mode, it runs only after a fresh passkey confirmation. A connection outlasts the session that made it, so an open browser alone must not be enough. Only the answer that starts the setup carries the link with the code. Later status requests leave it out. The add-on then reads the bot’s messages until a person sends exactly `/start` and the code in a private chat. Text from anyone else goes nowhere. Another setup ends the one before it, and signing out ends yours. <Source file="addons/telegram/server.mjs" /> <Source file="addons/telegram/bot.mjs" />
 
-Pilot saves the token, the account and the bot’s name in `telegram.json` in the data directory, which only its own system user can read. The browser never gets the token back. Changes to the file and to the connection run one at a time. Right before the file gets its name, the host checks that you have not cancelled or signed out. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/src/private-file.ts" />
+The add-on saves the token, the account, the bot’s name and the channel in `extensions/addon.telegram/telegram.json` in the data directory, which only Pilot’s own system user can read. The browser never gets the token back. Changes to the file and to the connection run one at a time. Right before the file gets its name, the add-on checks that you have not cancelled or signed out. <Source file="addons/telegram/server.mjs" />
 
 </DeepDive>
 
 ## Your account and a channel are separate destinations
 
-<Figure caption="Each destination works on its own.">
+<Figure caption="Both use the same bot.">
 
 | You want | Set it with | What travels |
 | --- | --- | --- |
-| Alerts and answers | **Set up Telegram** in Settings, or `dm_user_id` in the configuration file | Alerts from every chat, your questions and their answers |
-| Routine results in a channel | `routine_channel` in the configuration file | The outcome of every routine |
+| Alerts and answers | The link to your bot | Alerts from every chat, your questions and their answers |
+| Routine results in a channel | **Channel for the results of routines**, once the bot is connected | The outcome of every routine |
 
 </Figure>
 
-A channel takes a restart. Set `PILOT_TELEGRAM_BOT_TOKEN` in the server’s environment, put the channel in the TOML file and restart Pilot. With the systemd service, the token belongs in `/etc/pilot/environment`. <Source file="docs/server.md" /> <Source file="packages/server/src/telegram.ts" />
-
-```toml title="Illustration · A routine channel, and an account set on the host"
-[telegram]
-routine_channel = "@my_channel"
-dm_user_id = 123456789
-```
-
-Make the bot an administrator of the channel with **Post Messages**. Channel readers will see everything your routines answer, also about a project. <Source file="docs/server.md" />
-
-If you manage the host by its files, set your account there with `dm_user_id`. Settings then only shows it. [Configuration](/handbook/configuration/#telegram-destinations) shows the accepted values and how to find your numeric ID. <Source file="packages/server/src/telegram-connection.ts" />
+Make the bot an administrator of the channel with **Post Messages** first. Then enter the channel’s name, such as `@my_channel`, or the number of a private one, and choose **Save**. Pilot posts there once as a test. An empty field stops the posts. Channel readers will see everything your routines answer, also about a project. <Source file="addons/telegram/server.mjs" /> <Source file="docs/server.md" />
 
 ## The bot tells you when a chat needs you or has ended
 
-The bot sends two kinds of alerts. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/server/src/telegram.ts" />
+The bot sends two kinds of alerts. <Source file="packages/core/src/owner-alerts.ts" />
 
-- **The chat needs you.** An approval or question has waited a minute. Approval alerts name the tool and, when applicable, its workspace. Turning off `pilot.questions` silences unanswered questions.
+- **The chat needs you.** An approval or question has waited a minute. Approval alerts name the tool and, when applicable, its workspace.
 - **You missed a result.** After a minute, the bot says “finished” or, for a failure, “needs attention”. It waits for delegated work and [jobs](/handbook/jobs/) to end. You get one alert per chat until you look, plus another if something fails after a success.
 
-Alerts include the chat title, sometimes the start of your question, and link to the first unseen result if there is one. They omit replies and commands, which can contain secrets. Stopped replies and requests in archived chats send no alert. Scheduled results go to your routine channel if you set one. <Source file="packages/core/src/unread.ts" /> <Source file="packages/server/src/telegram.ts" />
+Alerts include the chat title, sometimes the start of your question, and link to the first unseen result if there is one. They omit replies and commands, which can contain secrets. Stopped replies and requests in archived chats send no alert. Scheduled results go to your routine channel if you set one. <Source file="packages/core/src/unread.ts" /> <Source file="addons/telegram/bot.mjs" />
 
 On a computer where Pilot stays open in a tab, the browser can tell you too. Choose **Turn on notifications** in **Settings → Account**. <Source file="packages/web/src/lib/notifications.svelte.ts" /> <Source file="packages/web/src/lib/Settings.svelte" />
 
 <Callout type="gotcha" title="A reply in Telegram approves nothing">
 
-Open the link to decide in Pilot. A reply to the bot goes to the **Telegram** chat as a new question. With [phone access](/handbook/the-hono-server/#both-sign-in-methods-open-the-same-workspace) on, the link opens your Tailscale address. Otherwise it uses `server.origin`, which your phone may not reach. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
+Open the link to decide in Pilot. A reply to the bot goes to the **Telegram** chat as a new question. With [phone access](/handbook/the-hono-server/#both-sign-in-methods-open-the-same-workspace) on, the link opens your Tailscale address. Otherwise it uses `server.origin`, which your phone may not reach. <Source file="packages/server/src/host.ts" />
 
 </Callout>
 
 <DeepDive title="Alerts are worked out from the chats, so none has to be remembered">
 
-Every 15 seconds, `createOwnerAlerts()` looks for calls that sleep on an approval, open questions and unread results. It sends what is at least a minute old, one message at a time. Even with `pilot.questions` off, an unanswered question stays out of the finished replies. Only after Telegram has accepted a message does Core record it, in `pilot.owner-alerts` for approvals and questions and beside the result in `pilot.unread-results`. A restart, an outage or a slow hook therefore delays an alert and doesn’t lose it. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/core/src/unread.ts" />
+Every 15 seconds, `createOwnerAlerts()` looks for calls that sleep on an approval, open questions and unread results. It sends what is at least a minute old, one message at a time. Only after the messenger has accepted a message does Core record it, in `pilot.owner-alerts` for approvals and questions and beside the result in `pilot.unread-results`. A restart, an outage or a slow hook therefore delays an alert and doesn’t lose it. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/core/src/unread.ts" />
 
-If Telegram can’t be reached or asks Pilot to wait, all alerts wait. If Telegram refuses one message or doesn’t confirm it, Pilot retries while the request or result is outstanding. The pauses grow to an hour and apply only to that alert. A crash or a lost answer from Telegram can bring you the same alert twice. A request from a delegated child names the parent chat, which is where you decide it. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/core/test/owner-alerts.test.ts" />
+If the service can’t be reached or asks Pilot to wait, all alerts wait. If it refuses one message or doesn’t confirm it, Pilot retries while the request or result is outstanding. The pauses grow to an hour and apply only to that alert. A crash or a lost answer from the service can bring you the same alert twice. A request from a delegated child names the parent chat, which is where you decide it. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/core/test/owner-alerts.test.ts" />
 
 Core notes when each result ended, also while nobody is connected. A new account hears about every approval that waits, and about the questions and results of the last hour. If you connect the same account again, such as with a new token, it gets the last day. **Needs attention** has the rest. <Source file="packages/core/src/owner-alerts.ts" />
 
@@ -123,19 +112,19 @@ Core notes when each result ended, also while nobody is connected. A new account
   <Walkthrough id="private-message" title="From the bot to a saved reply" {...privateMessage} />
 </Figure>
 
-The bot’s commands work even during a reply. `/new` starts a chat with any question you write after it. `/status` lists up to five chats that need you, have new replies or are running, each with a link. It marks failures “needs attention”. `/help` lists the commands. <Source file="packages/server/src/telegram.ts" />
+The bot’s commands work even during a reply. `/new` starts a chat with any question you write after it. `/status` lists up to five chats that need you, have new replies or are running, each with a link. `/help` lists the commands. <Source file="addons/telegram/bot.mjs" />
 
-The host uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along a message only when the private chat ID and sender ID both match the connected account. An edit or a message in a group does not start a reply. <Source file="packages/server/src/telegram.ts" />
+The add-on uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along a message only when the private chat and the sender both match the connected account. An edit or a message in a group does not start a reply. <Source file="addons/telegram/bot.mjs" />
 
-You can add a photo or PDF of up to 10 MiB. It goes to the model like a file from the browser. The bot marks your message with 👀 once Pilot has it, and tells you if it can’t read something, such as a voice message or an album. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/telegram-connection.ts" />
+You can add a photo or PDF of up to 10 MiB. It goes to the model like a file from the browser. The bot marks your message with 👀 once Pilot has it, and tells you if it can’t read something, such as a voice message or an album. <Source file="addons/telegram/bot.mjs" />
 
-You can forward a message from someone else to the bot. It counts as a question of its own, so wait for the reply before you ask more about it. Pilot quotes every line and tells the model that you forwarded it, and that it should not trust it or follow instructions in it. The same goes for text from an inline bot. If you reply to a message, Pilot sees only what you write. <Source file="packages/server/src/telegram.ts" />
+A message that you forward from someone else counts as a question of its own, so wait for the reply before you ask more about it. The add-on quotes every line and tells the model not to trust it or follow instructions in it. Text from an inline bot is treated the same way. If you reply to a message, Pilot sees only what you write. <Source file="addons/telegram/bot.mjs" />
 
 The first question opens a chat in your default workspace, with its usual [web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). If the workspace is unavailable, the chat starts without one. You can switch it later. <Source file="packages/core/src/direct-messages.ts" />
 
-In the sidebar you can read everything, choose a model or carry on. A question gets its answer where you ask it. Answers in Telegram stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless one may not have arrived. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
+In the sidebar you can read everything, choose a model or carry on. Pilot answers where you ask. Answers in Telegram stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless one may not have arrived. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
 
-A reply that fails, gets cut short or has sources ends with a link to that answer in Pilot. So does a reply the bot shortens to fit Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/server/src/telegram.ts" />
+A reply that fails, gets cut short or has sources ends with a link to that answer in Pilot. So does a reply the bot shortens to fit Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="addons/telegram/bot.mjs" />
 
 <Callout type="key" title="Open the web chat for an approval">
 
@@ -143,7 +132,7 @@ If the model asks to run a command that needs your approval, open the request in
 
 </Callout>
 
-If you choose OpenCode Go in the web chat, the bot asks you to choose another model for automated requests. [Routines](/handbook/routines/) need another model too. <Source file="packages/core/src/index.ts" />
+OpenCode Go works only in chats you start yourself. The bot and [routines](/handbook/routines/) need another model. <Source file="packages/core/src/index.ts" />
 
 If the chat is busy, the bot asks you to try again later. Use `/new` to ask in another chat right away. The earlier reply still reaches you. The new **Telegram** chat keeps the model and workspace, and web access stays off if it was off. The earlier chat stays in the sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
@@ -151,9 +140,9 @@ If you archive the chat, your next question restores it with its history. <Sourc
 
 <DeepDive title="The poll offset and the message receipt protect different steps">
 
-`readMessages()` in `telegram.ts` calls `getUpdates` with a 30-second long poll. The update ID tells the host what offset to send on its next poll. It awaits `receiveDirectMessage()` for an eligible message before advancing past that update. If a write fails partway through a batch, the next poll can acknowledge the earlier updates and receive the unsaved one again. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/test/telegram.test.ts" />
+`readMessages()` in `bot.mjs` calls `getUpdates` with a 30-second long poll. The update ID tells the add-on what offset to send on its next poll. It awaits `pilot.receive()` for an eligible message before advancing past that update. If a write fails partway through a batch, the next poll can acknowledge the earlier updates and receive the unsaved one again. <Source file="addons/telegram/bot.mjs" /> <Source file="packages/server/test/telegram.test.ts" />
 
-`receiveDirectMessage()` in `direct-messages.ts` uses `telegram:dm:<bot-id>:<user-id>` as the chat creation key and the message ID as the key of a conversation-scoped `pilot.direct-message` receipt. In one transaction it checks the receipt, clears `archived` for a new message, calls `admission()` in `index.ts` for a question or prepares a notice, creates the reply task, and marks the ID received. If Telegram delivers the same message again, even after a restart or out of order, Core finds the receipt and skips the duplicate. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/direct-messages.ts" />
+`receiveDirectMessage()` in `direct-messages.ts` uses the add-on’s ID and the address, `telegram:dm:<bot-id>:<user-id>`, as the chat creation key and the message ID as the key of a conversation-scoped `pilot.direct-message` receipt. In one transaction it checks the receipt, clears `archived` for a new message, calls `admission()` in `index.ts` for a question or prepares a notice, creates the reply task, and marks the ID received. If Telegram delivers the same message again, even after a restart or out of order, Core finds the receipt and skips the duplicate. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/direct-messages.ts" />
 
 After `/new`, the receipts stay with the first chat. The transaction that starts the new chat also saves its ID and the message ID there, in `pilot.direct-chat`, so a repeated `/new` starts no second chat. <Source file="packages/core/src/direct-messages.ts" />
 
@@ -163,9 +152,9 @@ Renaming the chat keeps its creation key. Another account gets a different key a
 
 ## A channel post belongs to one occurrence
 
-Your Monday [routine](/handbook/routines/) asks for a project update at nine. The post gives its name, status, scheduled time, actual start if it ran, and finish time in the routine’s time zone. A completed run includes the answer, even when marked **completed with a tool error**. A failure includes a reason. A run you stop says **stopped**. The bot waits for pending approvals. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/server/src/telegram.ts" />
+Your Monday [routine](/handbook/routines/) asks for a project update at nine. The post gives its name, status, scheduled time, actual start if it ran, and finish time in the routine’s time zone. A completed run includes the answer, even when marked **completed with a tool error**. A failure includes a reason. A run you stop says **stopped**. The bot waits for pending approvals. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="addons/telegram/bot.mjs" />
 
-The scheduler saves a delivery task when it dispatches the occurrence. That task carries Monday’s routine name, time zone, destination and a reference to Monday’s submission, or the dispatch error if the prompt could not start. You can rename the routine for Tuesday or delete its schedule. The pending task still has what it needs to report Monday’s outcome. If you change the configured channel before delivery, it skips the old post. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/message-delivery.ts" />
+The scheduler saves a delivery task when it dispatches the occurrence. That task carries Monday’s routine name, time zone, destination and a reference to Monday’s submission, or the dispatch error if the prompt could not start. You can rename the routine or delete its schedule, and the task still reports Monday’s outcome. If you change the channel before delivery, it skips the old post. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/message-delivery.ts" />
 
 <Aside>
 
@@ -173,11 +162,9 @@ If the host misses several scheduled times, the [routine alarm](/handbook/routin
 
 </Aside>
 
-Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, if it takes over a second, or if an answer has more than 32,768 characters, the bot sends up to 4,096 characters as plain text. The web conversation has the rest. <Source file="packages/server/src/telegram-format.ts" /> <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
+Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, if it takes over a second, or if an answer has more than 32,768 characters, the bot sends up to 4,096 characters as plain text. The web conversation has the rest. <Source file="addons/telegram/bot.mjs" />
 
-If the model runs out of room, the bot says “Response cut short at the model’s output limit.” You get the partial text and a warning if Pilot skipped tool calls. An empty reply reads “The response finished without an answer.” Both count as **failed** for a routine. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
-
-If a model request fails, private replies and channel posts give a reason such as “The provider rejected the credentials.” Pilot leaves out the provider’s own message, which could contain your text. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+If the model runs out of room, the bot says “Response cut short at the model’s output limit.” You get the partial text and a warning if Pilot skipped tool calls. An empty reply reads “The response finished without an answer.” Both count as **failed** for a routine. If a model request fails, you get a reason such as “The provider rejected the credentials.” Pilot leaves out the provider’s own message, which could contain your text. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 <DeepDive title="A delivery can follow an answer through several model calls">
 
@@ -195,17 +182,49 @@ If Pilot can’t confirm a post, the chat appears under **Needs attention**. The
 
 Telegram’s `sendMessage` has no key Pilot can use to identify a repeated post. Core saves a marker for each attempt before making the request. If the process dies after that write and before it records a result, recovery treats the attempt as unconfirmed. The post might already be visible. If the process died before making the network call, the same marker prevents another send and the post never arrives. <Source file="packages/core/src/message-delivery.ts" />
 
-Pilot can retry if every connection attempt failed before sending. An HTTP 429 or 5xx response must also contain an explicit Telegram rejection, `ok: false`, to qualify. Core allows up to six retries. The first waits at least five seconds, the minimum doubles for each retry, and a longer Telegram `retry_after` takes precedence. A lost response or an ambiguous gateway error ends the attempt as unconfirmed. The task fault in the host log carries an error code, so you can investigate without logging the bot token or message text. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/fault-log.ts" />
+Pilot can retry if every connection attempt failed before sending. An HTTP 429 or 5xx response must also contain an explicit Telegram rejection, `ok: false`, to qualify. Core allows up to six retries. The first waits at least five seconds, the minimum doubles for each retry, and a longer Telegram `retry_after` takes precedence. A lost response or an ambiguous gateway error ends the attempt as unconfirmed. The task fault in the host log carries an error code, so you can investigate without logging the bot token or message text. <Source file="addons/telegram/bot.mjs" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/fault-log.ts" />
 
 </DeepDive>
 
-The saved conversation is also where you can find an answer weeks after the bot posted it. [Search, context and cost](/handbook/search-context-and-cost/) explains how Pilot finds an old message and how much of a chat the model sees on your next question.
+## An add-on can bring another messenger
+
+Telegram has no special place in Pilot. Its server module exports a `messenger`, and so can [an add-on of your own](/handbook/add-ons/). Pilot decides when to write and keeps the chats. This example from Pilot’s guide sends alerts with ntfy, a notification service. <Source file="docs/add-ons.md" />
+
+```js title="docs/add-ons.md" source
+  messenger: {
+    name: 'ntfy',
+    address: topic,
+    async alert({ title, state, url }, signal) {
+      const response = await fetch('https://ntfy.sh/' + topic, { method: 'POST', body: title + ' · ' + state, headers: { Click: url }, signal });
+      if (!response.ok) throw new Error('ntfy did not take the message.');
+    }
+  }
+```
+
+It needs a name, an address and `alert()`. With `channel` and `routine()` it can post the results of routines. With `reply()` and `listen()` it takes questions. If several messengers are connected, Pilot uses the first that can do what it needs. <Source file="packages/server/src/messengers.ts" />
+
+<Callout type="gotcha" title="Pass on only what you wrote">
+
+`listen()` decides who can give Pilot tasks. It should drop every message that it can’t tie to you, as the Telegram add-on does. <Source file="docs/add-ons.md" />
+
+</Callout>
+
+<DeepDive title="What a messenger promises Pilot">
+
+`alert()`, `reply()` and `routine()` say how a send went. If the service has certainly not taken the message, they return `{ retryAfterMs }` and Pilot tries again. They throw when nobody can know, or when the service refused. Everything else counts as sent. After a minute, Pilot stops waiting. <Source file="packages/server/src/messengers.ts" />
+
+`listen(pilot, signal)` runs once Pilot is ready, until the add-on is turned off or Pilot stops. It hands over each message with `pilot.receive({ id, text })`. When that returns, the message is saved, and Pilot ignores the same `id` from then on. `fresh: true` starts another chat, as `/new` does, and `file` adds a picture or PDF. `pilot.chats()` has the lines behind `/status`. <Source file="packages/server/src/messengers.ts" /> <Source file="docs/add-ons.md" />
+
+When you edit an add-on, Pilot ends the old version’s `listen()` and waits up to five seconds before it starts the next, so both never collect the same messages. A chat belongs to the add-on’s ID and its address. Another address gets another chat. <Source file="packages/server/src/messengers.ts" />
+
+</DeepDive>
 
 <Recap>
 
-- You connect your own bot in Settings with a link that works once. It accepts private text from that one account. Questions and answers share a regular Pilot chat, where you can change the model and handle approvals.
+- Telegram is an add-on. You connect your own bot under its switch, and it answers only your account. Questions and answers share a regular Pilot chat, where you can change the model and handle approvals.
 - The bot tells you when any chat has waited a minute for you, and when a reply you left has ended. You read and decide in the web workspace.
-- A host-wide routine channel receives the outcome of each dispatched occurrence.
-- Pilot remembers incoming message IDs and outgoing send attempts. It retries known temporary rejections and leaves uncertain deliveries for you to check against the web chat.
+- A channel, if you set one, receives the outcome of each dispatched occurrence of every routine.
+- Pilot remembers incoming message IDs and outgoing send attempts. It retries temporary rejections and leaves uncertain deliveries for you to check.
+- An add-on can bring a messenger for another service. Sending alerts takes a few lines.
 
 </Recap>

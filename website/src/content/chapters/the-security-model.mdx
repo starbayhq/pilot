@@ -15,25 +15,25 @@ export const zones = {
     { id: 'browser', label: 'Browser', layer: 'browser', kind: 'process',
       body: '**Checks.** Sign-in issues a session cookie. The host checks the address of each request and the Origin on writes. **Exposure.** Every session has the full workspace and can change its execution settings. Apps at other paths of the same address share that boundary, and services on other ports of the same hostname can receive the cookie.',
       children: [
-        { id: 'ui', label: 'Page code of add-ons and UI extensions', kind: 'service', layer: 'browser', body: '**Checks.** You approve an add-on, and Pilot then loads only those files. The installer pins an external UI extension to a full Git commit. **Exposure.** The code runs with the signed-in page’s privileges.' },
+        { id: 'ui', label: 'Page code of add-ons', kind: 'service', layer: 'browser', body: '**Checks.** You approve an add-on, and Pilot then loads only those files. **Exposure.** The code runs with the signed-in page’s privileges.' },
         { id: 'artifact', label: 'Artifact preview', kind: 'service', layer: 'browser', body: '**Checks.** A sandboxed frame separates the preview from the workspace. A policy blocks ordinary fetches and external resources. **Exposure.** Its scripts can still use browser resources. The policy has no WebRTC restriction.' }
       ] },
     { id: 'host', label: 'Pilot host', kind: 'machine', row: true,
       body: '**Checks.** Node listens on loopback. A reverse proxy or Tailscale supplies HTTPS for other devices. **Exposure.** The service account’s operating-system permissions bound the host process.',
       children: [
-        { id: 'modules', label: 'Add-ons and host modules', kind: 'service', layer: 'server', body: '**Checks.** You approve an add-on or name a module in `config.toml`. The host checks what each one exports. Model calls need a host grant. **Exposure.** Their JavaScript runs with the process’s privileges when it loads and during calls.' },
+        { id: 'modules', label: 'Server code of add-ons', kind: 'service', layer: 'server', body: '**Checks.** You approve each add-on. The host checks what it exports and puts the add-on’s name in front of its tools. **Exposure.** The JavaScript runs with the process’s privileges when it loads and during calls.' },
         { id: 'readers', label: 'Read roots', kind: 'folder', layer: 'store', body: '**Checks.** Project and workspace readers limit the paths they can resolve. **Exposure.** Keep credentials outside shared roots and control who can change their contents.' },
         { id: 'local', label: 'This machine', kind: 'process', layer: 'server', body: '**Checks.** The owner enables the location and Pilot checks the project binding and approval. **Exposure.** Bash runs as the Pilot service user, with access to that user’s files and network. File tools can leave the project too, once you approve.' },
-        { id: 'program', label: 'MCP program', kind: 'process', layer: 'server', body: '**Checks.** On supported Linux systems, Landlock and a system call filter limit the program and its children. They can read system directories and write in their own home and folders you grant. The Discourse program’s key can read everything your account can, including private messages. Its write key carries all your account’s permissions. **Exposure.** Even with the lock, a program can use the network, see process names and arguments, stop Pilot or change file permissions. Without it, a program can read everything Pilot can.' },
+        { id: 'program', label: 'MCP program', kind: 'process', layer: 'server', body: '**Checks.** On supported Linux systems, Landlock and a system call filter limit the program and its children. They can read system directories and write in their own home and folders you grant. **Exposure.** Even with the lock, a program can use the network, see process names and arguments, stop Pilot or change file permissions. Without it, a program can read everything Pilot can.' },
         { id: 'data', label: 'Private state', kind: 'folder', layer: 'store', body: '**Checks.** Private file modes and a store lock. **Exposure.** The service account and local workspace commands can read the plaintext store.',
           children: [{ id: 'uploads', label: 'Uploads', kind: 'folder', layer: 'store', body: '**Checks.** The host checks filename, size, type, and image dimensions before saving. **Exposure.** An upload ID is shared across signed-in sessions.' }]
         }
       ] },
     { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside', body: '**Checks.** The host uses a key or a saved ChatGPT or Grok sign-in. **Exposure.** The provider sees the context of the call, including tool output in scope.' },
-    { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private messages only from the connected account in its own chat with the bot. You choose the account with a one-time link in Settings or `dm_user_id` on the host. **Exposure.** Telegram carries your questions and the answers. An alert names the chat. For an approval it also names the tool and, when applicable, the workspace. A separately configured channel receives outcomes from routines across the host.' },
+    { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private messages only from the connected account in its own chat with the bot. You connect that account with a one-time link from Settings. **Exposure.** Telegram carries your questions and the answers. An alert names the chat. For an approval it also names the tool and, when applicable, the workspace. A channel you name gets the results of routines from every chat.' },
     { id: 'mcp', label: 'MCP web server', kind: 'service', layer: 'outside', body: '**Checks.** You select a service and grant it access. Pilot asks before changes by default. **Exposure.** The service gets tool arguments and configured headers. It decides which tools count as read-only. Its instructions and results go to the model.' },
     { id: 'exa', label: 'Exa', kind: 'service', layer: 'outside', body: '**Checks.** The host sends a bounded query to a fixed search endpoint and filters the result URLs. **Exposure.** Exa receives the search terms without an approval. The returned excerpts are untrusted.' },
-    { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** Pilot checks the HTTPS address. MCP calls and searches of other chats can trigger a check before Pilot sends a new address. **Exposure.** Jina Reader gets the address, including its query string. The returned page text is untrusted.' },
+    { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** Pilot checks the HTTPS address. Work in a project, MCP calls and searches of other chats can make Pilot ask before it sends a new address. **Exposure.** Jina Reader gets the address, including its query string. The returned page text is untrusted.' },
     { id: 'docker', label: 'Docker', kind: 'service', layer: 'sandbox', body: '**Checks.** A fresh offline container handles ordinary Bash and file calls. The volume is its writable project storage. **Exposure.** The service account can control the engine. On a rootful engine that access is root-equivalent on the engine’s host.' },
     { id: 'dev', label: 'SSH machine', kind: 'machine', layer: 'devbox', body: '**Checks.** SSH verifies the host key and Pilot checks the account and project binding. **Exposure.** Bash has that account’s files and network access.' }
   ]
@@ -77,7 +77,7 @@ You open a Pilot chat, attach a log, and ask the agent to fix what failed. The b
     { from: 'browser', to: 'host', label: 'HTTP requests and the session cookie' },
     { from: 'browser', to: 'artifact', label: 'Creates a frame when opened' },
     { from: 'host', to: 'provider', label: 'Sends model context' },
-    { from: 'host', to: 'telegram', label: 'Polls for private messages or posts routine outcomes when configured' },
+    { from: 'host', to: 'telegram', label: 'Fetches private messages and posts routine results when connected' },
     { from: 'host', to: 'program', label: 'Runs a program as Pilot’s system user' },
     { from: 'host', to: 'mcp', label: 'Discovers tools and sends granted calls' },
     { from: 'host', to: 'exa', label: 'Sends public search terms' },
@@ -92,7 +92,7 @@ A <Term id="trust-boundary">trust boundary</Term> is a crossing between parts wi
 
 Any signed-in session can change **Settings → Workspace**. In passkey mode, you confirm with a passkey to enable the **This machine** <Term id="workspace-location">location</Term> or open a folder there. It lets approved Bash calls reach the service user’s files, including the chat database, saved model login, API keys and tokens. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-The optional [Telegram receiver](/handbook/telegram/) accepts a message, photo or PDF when both the sender ID and private chat ID match the connected account. It enters one Pilot conversation with its usual workspace rules. Pending approvals still need the web workspace. Readers of a routine channel see the final text or failure details that Pilot posts there. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/index.ts" />
+The optional [Telegram add-on](/handbook/telegram/) accepts a message, photo or PDF when both the sender ID and private chat ID match the connected account. It enters one Pilot conversation with its usual workspace rules. Pending approvals still need the web workspace. Readers of its channel see the answers and failures of routines. <Source file="addons/telegram/bot.mjs" /> <Source file="packages/core/src/index.ts" />
 
 <Callout type="key" title="Give Pilot a hostname of its own">
 
@@ -112,17 +112,19 @@ Origin means scheme, hostname, and port. A cookie belongs to the hostname alone.
 
 Token mode compares token digests in constant time and puts no throttle on sign-in attempts. Passkey mode requires user verification and the expected origin and hostname, and uses short-lived challenges. Its limits on pending enrollment and key-change flows and on concurrent verifications apply across the host. A live enrollment code from disk can enroll a passkey. The public access route reports whether any passkeys are enrolled and whether a recovery code is still active. [The Hono server](/handbook/the-hono-server/) follows those sign-in flows. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
 
-The session ID is random. `sessions.json` holds a digest and an end time for up to 32 sessions, so they survive a restart and the file lets nobody in. With a token, a session ends 30 days after its last use. With a passkey, it ends 12 hours after sign-in. Signing out revokes it. A link from **Sign in another device** signs in once within ten minutes. Its code follows the `#`, which browsers don’t send to a server. The cookie is host-only, HttpOnly and SameSite=Strict, scoped to the API under the build’s base path, and Secure for a configured HTTPS origin. There is no device binding. GET and HEAD skip the Origin check, so private reads depend on the session and browser cross-origin rules. Pilot’s built-in API routes add no CORS permission. Static client files and the health check are public. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
+The session ID is random. `sessions.json` holds a digest and an end time for up to 32 sessions, so they survive a restart and the file lets nobody in. With a token, a session ends 30 days after its last use. With a passkey, it ends 12 hours after sign-in. Signing out revokes it. A link from **Sign in another device** signs in once within ten minutes. Signing out the other browsers ends earlier links too. Its code follows the `#`, which browsers don’t send to a server. The cookie is host-only, HttpOnly and SameSite=Strict, scoped to the API under the build’s base path, and Secure for a configured HTTPS origin. There is no device binding. GET and HEAD skip the Origin check, so private reads depend on the session and browser cross-origin rules. Pilot’s built-in API routes add no CORS permission. Static client files and the health check are public. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
 
 The middleware adds `nosniff`, `no-referrer`, frame restrictions, and `no-store` on the API. It caps API bodies. Built-in JSON endpoints validate their input shapes. Passkey sign-in uses an HttpOnly signed challenge cookie and records used challenges. Enrollment and key changes keep their pending flows in memory. Verification checks the user handle and signature counter. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/passkeys.ts" />
 
-The page’s Content Security Policy tells the browser which sources may supply script, network connections, and frames. The workspace limits each of those to its own origin. Markdown in replies goes through a DOMPurify allowlist before rendering. These are checks on how browser content runs. A signed-in request still carries the authority of the operator. <Source file="packages/web/index.html" /> <Source file="packages/web/src/lib/Markdown.svelte" />
+The page’s Content Security Policy tells the browser which sources may supply script, network connections, and frames. The workspace limits each of those to its own origin. Markdown in replies goes through a DOMPurify allowlist before rendering. <Source file="packages/web/index.html" /> <Source file="packages/web/src/lib/Markdown.svelte" />
 
 </DeepDive>
 
 ## The model receives context and can request granted actions
 
-Your [model provider](/handbook/agent-and-models/) gets the log in the <Term id="model-context">model context</Term>, along with instructions, project rules, chat history and tool results. If your message seems to contain a key in a common format, Pilot asks before sending it. <Source file="packages/ai/README.md" repo="pi" />
+Your [model provider](/handbook/agent-and-models/) gets the log in the <Term id="model-context">model context</Term>, along with instructions, project rules, chat history and tool results. If your message seems to contain a key in a common format, Pilot asks before sending it. <Source file="packages/ai/README.md" repo="pi" /> <Source file="packages/web/src/lib/Composer.svelte" />
+
+In tool results, the **Hidden keys** add-on puts `[hidden by Pilot]` in place of the keys Pilot has saved, keys in known formats and values such as `DB_PASSWORD=…`. It’s on at first. It prevents accidents, not attacks: a command can encode a key so that nothing recognizes it. <Source file="addons/hidden-keys/server.mjs" />
 
 In a saved chat, **Runtime** asks before you switch to a remote provider, even from **Local echo**. Future replies and routines can send it earlier messages, files and tool results. To keep those separate, start a new chat. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/search-metadata.ts" />
 
@@ -152,24 +154,24 @@ Core starts the harness with an empty default selection, then applies the host�
 
 A YOLO grant skips per-call review within its scope, and never for tools with an approval rule of their own. On This machine, eligible Bash calls then run with the service user’s access. Switching locations clears the grant. Earlier [routines](/handbook/routines/) keep their original project with manual approvals. In **Docker**, Bash stays offline while command output can still reach a remote model in context. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-shell.ts" />
 
-Both web extensions are on by default. A strict `extensions.enabled` list replaces those defaults. Pilot leaves Exa out of requests with hosted search. A link in a message alone doesn’t trigger a page read. If the model still needs the page, `read_url` checks the address, drops the fragment and keeps the query string. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+The **Web search** switch is on at first and covers both web extensions. Pilot leaves Exa out of requests with hosted search. A link in a message alone doesn’t trigger a page read. If the model still needs the page, `read_url` checks the address, drops the fragment and keeps the query string. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does adding a Logbook folder, skipping approvals or allowing the server in chats without web access. Connecting Telegram, changing a model provider and adding an add-on need it too. For OAuth, check any separate sign-in address before confirming it. Pilot refuses a sign-in split across several hosts. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
+In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does allowing a Logbook folder, skipping approvals or keeping the server in chats without web access. Connecting Telegram, setting its channel, changing a model provider and adding an add-on need it too. Each confirmation covers one change within two minutes. For OAuth, check any separate sign-in address before confirming it. Pilot refuses a sign-in split across several hosts. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 </DeepDive>
 
 ## Some data can leave without a card
 
-A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot’s search terms. Your model provider gets what Pilot reads. On the forum’s own <Term id="mcp">MCP</Term> server, Pilot leaves out private messages, drafts and chat unless you select them, even for forum management. The fallback program’s key can read everything your account can. <Source file="packages/server/src/mcp-discourse.ts" />
+A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot’s search terms. Your model provider gets what Pilot reads. The add-on signs in to the forum’s <Term id="mcp">MCP</Term> server without access to private messages, drafts and chat unless you tick them. <Source file="addons/discourse/web.js" />
 
-`read_url` asks before sending Jina Reader a new address after a handover from **Ask** or when the chat or a task uses MCP or searches other chats. This includes the same round, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
+`read_url` asks before sending Jina Reader a new address once its chat or task has used project tools, unless YOLO is on. Addresses you wrote or a web search found pass. After MCP use, a search of other chats or a handover from **Ask**, only yours do, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
 | Each model request | The model provider | Choose the provider before you attach something private. |
-| Hosted search, on by default | The model provider, and sites it opens | Put `pilot.web-search` in `extensions.disabled`. |
-| `search_public_web` | Exa | Put `pilot.public-web` in `extensions.disabled`. |
-| `read_url` before that check applies, for [links you supply or to continue an approved read](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) | Jina Reader | Disable `pilot.public-web` to turn off page reads too. |
+| Hosted search, on by default | The model provider, and sites it opens | Turn off **Web search** in **Settings → Add-ons**. |
+| `search_public_web` | Exa | The same switch. |
+| `read_url` before that check applies, for [links you supply or to continue an approved read](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) | Jina Reader | The same switch. |
 | Read-only MCP tools or a server with `"approval": "never"` | That server | Check which servers can see chat text. |
 | New notes and same-chat corrections in [allowed folders](/handbook/mcp-tools/#connect-logbook) | Logbook | Reserve a folder for Pilot. |
 | Bash on This machine or SSH machine, `git_clone` | Any address it can reach | Leave YOLO off and read each command. |
@@ -225,15 +227,13 @@ The binding incorporates the transport, destination, user, project name, and dir
 
 ## Local extension code runs with the application’s privileges
 
-The host imports [enabled modules](/handbook/tools-and-extensions/) at startup, then checks each export’s name and shape. Module code already has the service account’s access to files, environment and network. The model needs a host grant to call its tools. It then calls them without asking you, unless the module declares an `approval`. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" />
+An [add-on](/handbook/add-ons/) with server code has the service account’s access to files, environment and network. Its page part acts as you. Pilot shows you what is inside and asks, even in YOLO mode. It then loads only those files. That proves nothing changed, not that the code is safe. <Source file="packages/server/src/addon-files.ts" /> <Source file="packages/server/src/addon-tools.ts" />
 
-An [add-on](/handbook/add-ons/) with code has the same access, and its page part acts as you. Pilot shows you what is inside and asks, even in YOLO mode. It then loads only those files. That proves nothing changed, not that the code is safe. <Source file="packages/server/src/addon-files.ts" /> <Source file="packages/server/src/addon-tools.ts" />
+The model calls an add-on’s tools without asking you, unless the tool declares an `approval`. An add-on that connects an MCP server can also decide which of its calls run unasked. If that decision fails, Pilot asks. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
 
-Add-ons and modules can also export an HTTP handler. Pilot checks the session, and the Origin on writes, then strips Cookie and Authorization before forwarding the request. Any signed-in session can call it. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
+An add-on can also answer HTTP requests. Pilot checks the session, and the Origin on writes, then strips Cookie and Authorization before forwarding the request. Any signed-in session can call it. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
 
-For example, every signed-in session can read and edit the same notebook in **Notes**. Turning it off in **Settings → Add-ons** closes it for everyone. <Source file="addons/notes/server.mjs" /> <Source file="packages/server/src/addons.ts" />
-
-An external UI extension is pinned to a full Git commit. It still runs in the signed-in workspace page and can call its API. [Extending the UI](/handbook/extending-the-ui/) covers the installation path. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" />
+For example, every signed-in session can edit the same notebook in **Notes**. <Source file="addons/notes/server.mjs" />
 
 ## Downloads, previews, and uploads have different checks
 
@@ -261,7 +261,7 @@ The <Term id="data-directory">data directory</Term> holds conversations, uploads
 
 <Aside>
 
-`providers-auth.json`, `chatgpt-auth.json` and `grok-auth.json` hold keys and sign-ins. Each must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets, so protect the copy too. `telegram.json` holds a bot token. The [MCP files](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory) can hold forum keys and OAuth tokens. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/core/src/credentials.ts" />
+`providers-auth.json`, `chatgpt-auth.json` and `grok-auth.json` hold keys and sign-ins. Each must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets, so protect the copy too. The [MCP files and add-on folders](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory) can hold OAuth tokens, a bot token and keys of model servers. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/core/src/credentials.ts" />
 
 </Aside>
 
@@ -271,6 +271,6 @@ When that disk fails or the host stops mid-run, what do you need to recover the 
 
 - A browser session opens the full workspace and can change execution settings. Every app on the same hostname can use or receive its cookie, whatever the port.
 - Web searches and read-only MCP tools can send chat text without asking. Check new page addresses before you approve them.
-- Code in add-ons, host modules and UI extensions runs with application privileges. Commands on This machine share the service user’s access to the data directory.
+- An add-on’s code runs with Pilot’s privileges, and its page part acts as you. Commands on This machine share the service user’s access to the data directory.
 
 </Recap>

@@ -16,33 +16,25 @@ import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 ## Connect a Discourse forum
 
-In **Settings → Add-ons**, turn on **Discourse**. Discourse and Logbook are off by default in each browser. Choose **MCP → Discourse**. Paste the forum’s address or a link to a topic or post. Check the address. You’re connecting the whole forum. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
+Discourse is an [add-on](/handbook/add-ons/). Turn on **Discourse** in **Settings → Add-ons**. Below its switch, enter the forum’s address or paste a link to a topic. You’re connecting the whole forum, so check the address. <Source file="addons/discourse/web.js" />
 
-**Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum receives Pilot’s queries. What Pilot reads goes to your model provider and can enter a web search. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
+Reading is always included: topics, posts, profiles, groups, calendars and documentation indexes. The forum receives Pilot’s queries. What Pilot reads goes to your model provider and can enter a web search. Three boxes ask the forum for more. All start clear. <Source file="addons/discourse/web.js" />
 
-| If you select | What Pilot also asks the forum’s own server to allow |
+| If you select | What Pilot also asks the forum to allow |
 | --- | --- |
-| **Include private messages, drafts and chat** | Read all three and, with writing enabled, write them. Off by default at every level. |
+| **Include private messages, drafts and chat** | Read all three and, with writing enabled, write them. |
 | **Let Pilot write posts** | Write posts, react, vote and mark solutions. |
 | **Let Pilot manage the forum** | Moderate, manage members and change settings, among other admin tasks. Requires writing. |
 
-Choose **Connect**. For **Open**, read the warning below first. For **Client ID**, [register a client](#sign-in-to-a-web-server). Check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
+Choose **Connect**, then **Sign in**. The forum opens. Review the permissions there and choose **Authorize**. You come back to **Settings → MCP**, where **Ready** appears beside `discourse`. If the forum needs more from you, such as [a client ID](#sign-in-to-a-web-server), open `discourse` there and choose **Sign in**. <Source file="packages/web/src/lib/addon-page.ts" />
 
-Expand `discourse` in Settings. If interrupted, choose **Sign in**. Once **Ready** appears, check which tools the forum granted. Turning off **Discourse** in Add-ons only hides the setup button. The forum stays connected. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
+Pilot asks only for what the forum offers. If the forum grants less, Pilot says so. To change your choices, choose **Change access** and sign in again. **Connect another forum** adds `discourse-2`. Turning off the add-on leaves your forums connected. To disconnect one, remove it in **Settings → MCP**. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
-**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, enter the forum address again and choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
+<Callout type="gotcha" title="The forum needs its own MCP server">
 
-<Callout type="gotcha" title="If Pilot offers a program instead">
-
-Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. Choose **Open** and approve on the forum. Enter the short code there if asked. If you get an encrypted reply, paste it into **Answer from the forum** and choose **Finish**. For an expired sign-in, choose **Start again**. <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
-
-To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If Discourse says “That page is private” or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
+An admin turns on [the forum’s MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. At first it lets in only admins. If Discourse says “That page is private” or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
 </Callout>
-
-<Figure caption="All three boxes start clear. The first controls access to private messages, drafts and chat on the forum’s own server." wide>
-  <McpScreenshot step="connect" alt="The Discourse form in Settings shows three empty boxes. Private messages, drafts and chat are off. Writing is off and the management box is disabled." />
-</Figure>
 
 ## Add a server by name
 
@@ -64,7 +56,7 @@ In passkey mode, confirm additions, sign-ins and reading term-llm’s servers. C
 
 ## Sign in to a web server
 
-Use the service’s Streamable HTTP address, often ending in `/mcp`. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
+Use the service’s Streamable HTTP address, often ending in `/mcp`. If it redirects, enter the address that Pilot names. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
 Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
@@ -76,13 +68,9 @@ If Pilot asks for a **Client ID**, register the redirect address it shows. A Dis
 
 ## What asks and what runs at once
 
-**Ask before changes** is on by default. Pilot asks before each call unless the server marks the tool as read-only or you’ve [allowed the Logbook write](#connect-logbook). This holds for routines and delegated tasks, even in [YOLO mode](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+**Ask before changes** is on by default. Pilot asks before each call unless the server marks the tool as read-only or an add-on lets the call through, as Logbook’s does for [notes you allowed](#connect-logbook). This holds for routines and delegated tasks, even in [YOLO mode](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-Before you approve a post, check the text and the web server’s address on the card. With the forum’s own server, you can follow a link beside a topic, category or post ID to check the destination. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
-
-<Figure caption="The access you requested appears beside Ready. Here both tools can run without asking.">
-  <McpScreenshot step="ready" alt="The expanded discourse entry says Ready and Read only. Ask before changes is on. The forum marks Search and Read topic as read-only." />
-</Figure>
+Before you approve a post, check the text and the web server’s address on the card. For a forum, you can follow a link beside a topic, category or post ID to check the destination. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
 Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
 
@@ -98,7 +86,7 @@ A program runs as the system user that runs Pilot, even if your chat works on an
 
 With the lock, the program has a home of its own. It can read system folders and usually its command’s folder. A directory you give it as `cwd` or as an absolute path in its arguments can give it **read and write** access there. Give it only the folder it needs, never your home folder. <Source file="packages/server/src/mcp-confine.ts" />
 
-The lock protects Pilot’s files except the program’s own Discourse profile. It blocks Unix sockets, including Docker’s socket. The network stays open, including local services. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) explains the limits. <Source file="packages/server/src/mcp-confine.ts" />
+The lock protects Pilot’s files. It blocks Unix sockets, including Docker’s socket. The network stays open, including local services. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) explains the limits. <Source file="packages/server/src/mcp-confine.ts" />
 
 ## When the model searches the catalog
 
@@ -106,7 +94,7 @@ For a large catalog, Pilot can look up a tool before using it. Select the activi
 
 <DeepDive title="Tools and resources">
 
-Above 64 tools or at 24 KiB of definitions, the model uses `tool_search` to load tools as needed. Common Discourse tools stay available directly. Installing your own tool search extension makes Pilot offer all the tools directly. <Source file="packages/server/src/mcp-tools.ts" />
+Above 64 tools or at 24 KiB of definitions, the model uses `tool_search` to load tools as needed. An add-on can name `basics` that stay available directly, such as searching a forum and reading a topic. Installing your own tool search extension makes Pilot offer all the tools directly. <Source file="packages/server/src/mcp-tools.ts" />
 
 Pilot can read a resource without asking if its address or a matching pattern appeared on the list for this chat’s current connection. After reconnecting, it must list resources again. <Source file="packages/server/src/mcp-connections.ts" />
 
@@ -114,7 +102,7 @@ Pilot can read a resource without asking if its address or a matching pattern ap
 
 ## When the service is unavailable
 
-For a sign-in alert, choose **Open MCP servers** above the message box. Expand the forum and choose **Sign in**. Pilot remembers your private message choice. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+For a sign-in alert, choose **Open MCP servers** above the message box. Expand the forum and choose **Sign in**. Pilot asks for the same permissions as before. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 **Not reachable** means Pilot keeps trying. You may still see the last tool list. For **Access refused**, check the key and permissions. For **Could not start**, expand the server to see why. After a fix, choose **Read again**. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -153,8 +141,7 @@ Pilot expands `${NAME}` in `url`, `headers`, `args` and `env`. A missing variabl
 
 | Setting | Effect |
 | --- | --- |
-| `"discourse": "read"` | Request `read`, `write` or `admin` access on a forum’s own `/mcp` server. Sign in through Settings. |
-| `"privateMessages": true` | With `discourse`, include private messages, drafts and chat. |
+| `"scope": "mcp:content:read"` | Ask for only these permissions at the sign-in, separated by spaces. Without it, the service decides. Sign in through Settings. |
 | `"enabled": false` | Skip the server. |
 | `"offline": true` | Keep its tools in chats without web access. |
 | `"approval": "never"` | Skip approval for new calls to this server. |
@@ -167,13 +154,13 @@ To allow only servers from your file, disable `pilot.mcp` in [the extension sett
 
 ## Connect Logbook
 
-In **Settings → Add-ons**, turn on **Logbook**. Choose **MCP → Logbook**. Pilot uses one [Logbook connection](/handbook/extending-the-ui/#notes-combines-the-extension-hooks) named `logbook`. If it’s already listed, open that entry instead. <Source file="packages/web/src/lib/McpServers.svelte" />
+Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. Allow search and read to check for duplicates, and write to save passages. Your model provider sees the notes Pilot reads. <Source file="addons/logbook/web.js" />
 
-Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. Allow search and read to check for duplicates, and write to save passages. <Source file="packages/web/src/lib/McpAdd.svelte" />
+Turn on **Logbook** in **Settings → Add-ons**. Enter your **Logbook address** and **Agent key**. Pilot uses `/mcp` at the site’s root, even for a pasted note link. Check the destination before choosing **Connect**. The server is called `logbook`. <Source file="addons/logbook/web.js" />
 
-Enter your **Logbook address** and **Agent key**. Pilot uses `/mcp` at the site’s root, even for a pasted note link. Check the destination before choosing **Connect**. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
+**Save to Logbook** appears when you select text in a reply. It sends the passage, chat title and link directly, even with web access off. No model or approval is involved. The agent’s changes follow the usual approval rule. <Source file="addons/logbook/server.mjs" />
 
-**Save to Logbook** sends the passage, chat title and link directly, even with web access off. No model or approval is involved. The agent’s changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
+Turning off the add-on takes its commands, the button and your folder choices out of use. The server stays connected until you turn it off or remove it under **MCP**. <Source file="docs/server.md" />
 
 <DeepDive title="Configure Logbook in a file">
 
@@ -190,17 +177,17 @@ To [manage the connection yourself](#connect-a-server-and-grant-its-tools-to-pil
 }
 ```
 
-In `config.toml`, set `config = "mcp.json"` under `[mcp]`. Add `"mcp.logbook"` to `extensions.add` or your strict `extensions.enabled` list and restart Pilot. To disconnect, remove it from the list, restart and reload the page. <Source file="packages/server/src/config.ts" />
+In `config.toml`, set `config = "mcp.json"` under `[mcp]`. Add `"mcp.logbook"` to `extensions.add` or your strict `extensions.enabled` list, restart Pilot and turn on the add-on. To disconnect, remove it from the list, restart and reload the page. <Source file="packages/server/src/config.ts" />
 
 </DeepDive>
 
-**Let a routine save notes.** To allow new notes without approval, check **Don’t ask again** when approving one. Or add a folder under **Settings → MCP → logbook → New notes without asking**. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+**Let a routine save notes.** When you approve a new note, check **Don’t ask again for new notes in this folder, or to correct them in the same chat.** The add-on lists these folders. **Ask again** takes one back. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="addons/logbook/web.js" />
 
-Any chat can add notes there and in subfolders. That chat can replace its own notes even after you edit them or reuse their paths. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
+Any chat can then add notes there and in subfolders. That chat can replace its own notes even after you edit them or reuse their paths. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="addons/logbook/server.mjs" />
 
 <DeepDive title="What survives a restart">
 
-Pilot saves folders for the server address in `logbook-folders.json`. Changing keys or reconnecting the same address leaves them in place. Pilot remembers up to 256 creations by path and chat, counting a delegated child separately. Restarting Pilot or moving, deleting or restoring a note through Pilot clears that record. Corrections then need approval again. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/logbook.ts" />
+The add-on saves the folders for one address in `extensions/addon.logbook/folders.json` in the data directory. Changing the key leaves them in place. Allowing a folder in another Logbook replaces them. The add-on remembers up to 256 creations by path and chat, counting a delegated child separately. Restarting Pilot or moving, deleting or restoring a note through Pilot clears that record. Corrections then need approval again. <Source file="addons/logbook/server.mjs" />
 
 </DeepDive>
 
@@ -208,7 +195,7 @@ Pilot saves folders for the server address in `logbook-folders.json`. Changing k
 
 **Tasks** leads with search terms, a note path or a topic title, sometimes with a starting post. Open the step for the full tool name, output and pictures. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
-With a Discourse forum’s own MCP server, Pilot can read long topics and posts without losing the middle. Find the topics it read in **Files → Sources**, even if the answer didn’t cite them. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/web/src/lib/SideFiles.svelte" />
+The Discourse add-on lets Pilot read long topics without losing the middle. Find the topics it read in **Files → Sources**, even if the answer didn’t cite them. <Source file="addons/discourse/server.mjs" /> <Source file="packages/web/src/lib/SideFiles.svelte" />
 
 | Where you look | One call to post a reply |
 | --- | --- |
@@ -230,11 +217,11 @@ The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 wh
 
 Model providers can refuse every message in a chat because of one tool. If a tool offers alternatives at the top of its input, `declaration()` lists their fields for the model instead. Pilot still checks each call against the original. Claude doesn’t get a tool with a field name such as `$filter`. <Source file="packages/server/src/mcp-tools.ts" />
 
-An answer can be up to 8 MiB. Pilot passes up to 12 pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It scales large pictures down and leaves out what it can’t decode, such as SVG. It adds structured fields missing from the text. For Logbook and a Discourse forum’s own MCP server, Pilot allows up to 160 KiB of text when the answer has at most 1,000 parts. The fallback program uses the usual 20 KiB limit. It leaves out audio and other binary files. If an answer repeats a key Pilot recognizes from the setup, Pilot refuses it. A disguised key can still get through. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
+An answer can be up to 8 MiB. Pilot passes up to 12 pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It scales large pictures down and leaves out what it can’t decode, such as SVG. It adds structured fields missing from the text. For a server whose add-on says that answers should stay `whole`, such as Logbook or a forum, Pilot allows up to 160 KiB of text when the answer has at most 1,000 parts. It leaves out audio and other binary files. If an answer repeats a key Pilot recognizes from the setup, Pilot refuses it. A disguised key can still get through. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
 
 With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A waiting call can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) if its tool definition changes or the saved approval didn’t include that definition. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="docs/server.md" />
 
-If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
+If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and deletes unused program homes. <Source file="packages/server/src/mcp.ts" />
 
 </DeepDive>
 
@@ -242,7 +229,8 @@ What if a specialist needs the forum too? [Delegation](/handbook/delegation/) fo
 
 <Recap>
 
-- Pilot leaves private messages, drafts and chat out by default on a forum’s own server. The program’s key can read everything your account can.
+- Discourse and Logbook connect under their switches in **Add-ons**. Every other server goes under **MCP**.
+- Pilot leaves a forum’s private messages, drafts and chat out unless you include them.
 - The server decides which tools only read. Your model provider gets what Pilot reads for you.
 - After an interrupted change, check the service before trying again.
 

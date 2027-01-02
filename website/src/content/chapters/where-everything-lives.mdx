@@ -75,7 +75,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
         { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside',
           body: 'The selected remote provider receives the context for each model request. The provider sends back text or requests for tools.' },
         { id: 'telegram', label: 'Telegram', tag: 'Optional bot', kind: 'service', layer: 'outside',
-          body: 'The host can ask Telegram for private messages from one connected account and send back answers. It also tells that account when a chat needs you or a reply you left has ended. A separate channel setting lets it post routine results.' },
+          body: 'The host can ask Telegram for private messages from one connected account and send back answers. It also tells that account when a chat needs you or a reply you left has ended. If you name a channel, it also posts the results of routines there.' },
         { id: 'exa', label: 'Exa', tag: 'Public web search', kind: 'service', layer: 'outside',
           body: 'Receives the query from the host when Pilot calls `search_public_web`. The tool returns titles, URLs and excerpts.' },
         { id: 'jina', label: 'Jina Reader', tag: 'Public page reader', kind: 'service', layer: 'outside',
@@ -130,11 +130,11 @@ Open `http://127.0.0.1:1969` on the host and <Layer name="server">Hono</Layer> s
 
 Choose an online model and the server sends a request outside your machine. Pi AI sends the <Term id="model-context">model context</Term>, including instructions and the messages and tool results in scope. Pi offers the tools selected for the chat. Pilot checks workspace bindings and approvals when project calls execute. <Source repo="pi" file="packages/ai/README.md" /> <Source file="packages/core/src/index.ts" />
 
-You can connect OpenAI with ChatGPT sign-in or an API key, and Grok with your account. **Settings → Providers** takes keys for DeepSeek, Claude, Gemini, OpenRouter, Fireworks and OpenCode Go, and the address of another server that speaks OpenAI’s protocol. OpenCode Go requires an interactive session. <Source file="packages/core/src/api-models.ts" />
+You can connect OpenAI with ChatGPT sign-in or an API key, and Grok with your account. **Settings → Providers** takes keys for DeepSeek, Claude, Gemini, OpenRouter, Fireworks and OpenCode Go. The Model servers add-on takes the address of Ollama or another server that speaks OpenAI’s protocol. OpenCode Go works only in chats you start yourself. <Source file="packages/core/src/api-models.ts" /> <Source file="addons/model-servers/server.mjs" />
 
 Choose **Local echo** (`faux/faux-1`) to try a chat on the host alone. It replies inside Node.js with `Local echo:` followed by the text of your latest user message. [The agent and models](/handbook/agent-and-models/) covers those choices. <Source file="packages/core/src/models.ts" />
 
-With a [Telegram bot](/handbook/telegram/), the host opens an HTTPS connection to fetch private messages. Core saves the accepted text in the conversation store on the host, so the same questions appear when you open the chat from a browser. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/direct-messages.ts" />
+With the [Telegram add-on](/handbook/telegram/), the host opens an HTTPS connection to fetch private messages. Core saves the accepted text in the conversation store on the host, so the same questions appear when you open the chat from a browser. <Source file="addons/telegram/bot.mjs" /> <Source file="packages/core/src/direct-messages.ts" />
 
 <DeepDive title="How the host starts and where it sends work">
 
@@ -185,15 +185,10 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
         { name: 'grok-auth.json', layer: 'store', note: 'Grok sign-in' },
         { name: 'providers-auth.json', layer: 'store', note: 'API keys and model lists from Settings → Providers',
           body: 'A key from here takes the place of one from the host’s environment.' },
-        { name: 'telegram.json', layer: 'store', note: 'Bot and account connected in Settings',
-          body: 'The bot’s token, its name and the ID and name of your Telegram account. **Disconnect** deletes the file.' },
         { name: 'mcp.json', layer: 'store', note: 'Servers added in Settings',
           body: 'May contain keys in headers or environment variables. The owner’s separate file belongs outside this directory.' },
         { name: 'mcp-oauth.json', layer: 'store', note: 'OAuth clients, tokens and pending sign-ins' },
-        { name: 'logbook-folders.json', layer: 'store', note: 'Logbook folders allowed for new notes', body: 'The saved permission follows the server address. The record of which chat created a note lives only in memory.' },
         { name: 'mcp-tools.json', layer: 'store', note: 'Tool definitions and server instructions' },
-        { name: 'mcp-discourse-*.json', layer: 'store', note: 'One profile per Discourse program connection',
-          body: 'Each profile includes the forum address, client ID and user API key. A forum with its own MCP server uses OAuth instead.' },
         { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes unless a cache directory is set',
           body: 'Programs can save keys here. With `CACHE_DIRECTORY` set, back up `mcp-home/` there separately.' },
         { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations, opened folders and defaults',
@@ -217,11 +212,17 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
             { name: 'SKILL.md', layer: 'store', note: 'Your instructions for one kind of work' }
           ] }
         ] },
-        { name: 'addons/', kind: 'dir', layer: 'store', note: 'Add-ons from a folder, GitHub or a chat', children: [
+        { name: 'addons/', kind: 'dir', layer: 'store', note: 'Add-ons you installed or made in a chat', children: [
           { name: 'addons.json', layer: 'store', note: 'Where each came from and whether it is on' },
           { name: '<id>/<version>/', kind: 'dir', layer: 'store', note: 'The files of one add-on' }
         ] },
-        { name: 'extensions/', kind: 'dir', layer: 'store', note: 'What add-ons and host modules save', children: [
+        { name: 'extensions/', kind: 'dir', layer: 'store', note: 'What add-ons save', children: [
+          { name: 'addon.telegram/telegram.json', layer: 'store', note: 'The connected bot and your account',
+            body: 'The bot’s token and name, the ID and name of your Telegram account and the channel for routine results. **Disconnect** deletes the file.' },
+          { name: 'addon.logbook/folders.json', layer: 'store', note: 'Logbook folders allowed for new notes',
+            body: 'The saved permission follows the server address. The record of which chat created a note lives only in memory.' },
+          { name: 'addon.model-servers/servers.json', layer: 'store', note: 'Your own model servers',
+            body: 'Each server’s address, key and chosen models.' },
           { name: 'addon.notes/', kind: 'dir', open: true, layer: 'store', note: 'Shared notebook', children: [
             { name: 'notes.sqlite', layer: 'store', note: 'Markdown notes', body: 'The file appears on first use. Signed-in browsers on this Pilot instance share it.' }
           ] }
@@ -245,7 +246,7 @@ Send a message and Pi Durable writes it to `durable.sqlite` along with the work 
 
 Attach a PDF and you’ll find a second kind of file in `data/`. Pilot saves the original bytes in `uploads/<uuid>/original`. Its name, type, size, and ID are in `metadata.json`. Pi Durable saves the prepared parts with your message so it can include them on later calls. [Files in, artifacts out](/handbook/files-and-artifacts/) shows how Pilot prepares those parts. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/core/src/index.ts" />
 
-[MCP servers](/handbook/mcp-tools/) can leave keys and sign-ins here. Pilot writes the JSON files with mode `0600`. Protect them along with the chats. The supplied systemd unit puts program homes in `/var/cache/pilot/mcp-home/`. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/private-file.ts" /> <Source file="packages/server/src/mcp-confine.ts" />
+[MCP servers](/handbook/mcp-tools/) and add-ons can leave keys and sign-ins here. Pilot writes its JSON files with mode `0600`. Protect them along with the chats. The supplied systemd unit puts program homes in `/var/cache/pilot/mcp-home/`. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/private-file.ts" /> <Source file="packages/server/src/mcp-confine.ts" />
 
 <Callout type="try" title="Find the server and its files">
 
@@ -275,7 +276,7 @@ try {
 
 The lock also covers sign-in records. In token mode, the server loads or creates `access-token`. In passkey mode, `passkeys/auth.sqlite` holds the public credential records and the hostname they belong to. Passkey-mode startup removes old one-time code files and writes a new one when setup or recovery calls for it. Pilot can remember several numbered ChatGPT connections in `chatgpt-auth.json`. Only one can be active. **Disconnect from Pilot** asks OpenAI to revoke access and clears the saved credential, even if the remote sign-out fails. You can reuse the connection to sign in again. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
 
-Host modules and add-ons get a directory of their own under `extensions/`. That’s where the Notes add-on keeps its notebook. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/addons.ts" /> <Source file="addons/notes/server.mjs" />
+An add-on that saves something gets a directory of its own under `extensions/`. It stays when you remove the add-on. <Source file="packages/server/src/addons.ts" /> <Source file="addons/notes/server.mjs" />
 
 The queue that orders message acceptance and the timers that enforce deadlines live in memory. So do a pending ChatGPT sign-in and records of passkey enrollments in progress. Passkey flows also use a temporary HttpOnly cookie, `pilot_passkey`. At start, core reads saved deadlines and arms timers for pending work. Recent and archived chats have separate search indexes. Core opens a SQLite database in memory for each view when you first search it and builds the index from saved messages. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
 
@@ -335,7 +336,7 @@ For an `edit`, the host sends all replacements to `project-files.mjs` in one ope
 
 An abrupt crash can leave a labeled container behind. After restart, Pilot tries to remove any leftovers before creating a new container. If removal fails and containers remain, the new call fails. A failed cleanup after a tool call also triggers a sweep on the next operation. Pilot starts Bash and ordinary file operations with `--network=none`. The optional `git_clone` tool uses a networked fetch container with only a staging subdirectory mounted, then publishes the checkout to the volume through an offline operation. <Source file="packages/server/src/project-shell.ts" />
 
-Both web extensions are enabled by default. Pilot’s instructions say to prefer the provider’s own tools, fall back to Exa when hosted search is unavailable and use Jina Reader only for page content it still needs. The host tools need no API key. The model receives instructions to keep private material out of the query or URL. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="agents/chat.md" />
+One **Web search** switch in **Settings → Add-ons** covers both web extensions, and it is on at first. Pilot’s instructions prefer the provider’s own tools. Exa stands in when hosted search is unavailable. Jina Reader gets missing page content. The host tools need no API key. The instructions also say to keep private content out of public requests. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="agents/chat.md" />
 
 </DeepDive>
 

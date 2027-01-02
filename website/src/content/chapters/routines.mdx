@@ -23,7 +23,7 @@ export const alarmTrip = {
     { from: 'pi', to: 'pi', kind: 'self', label: 'Sleep', title: 'Pi Durable parks the alarm', body: 'The alarm waits for the due time or a signal that the schedule changed. You can close the browser now.' },
     { from: 'pi', to: 'core', kind: 'event', label: 'Time due', title: 'The clock wakes the alarm', body: 'The dispatch phase takes a turn in the admission queue.' },
     { from: 'core', to: 'disk', label: 'Check alarm', title: 'Core checks that this alarm still owns the schedule', body: 'An edit may have superseded the task. The ID still matches here, so core checks which occurrence is due and runs the shared admission checks.' },
-    { from: 'core', to: 'disk', kind: 'store', label: 'Commit once', title: 'The prompt and receipt are saved together', body: 'The same commit retires the alarm. If a Telegram channel is configured, Core saves a task to deliver this occurrence’s result. A remaining routine would get the next alarm.' },
+    { from: 'core', to: 'disk', kind: 'store', label: 'Commit once', title: 'The prompt and receipt are saved together', body: 'The same commit retires the alarm. If a channel for results is set, Core saves a task to deliver this occurrence’s result. A remaining routine would get the next alarm.' },
     { from: 'core', to: 'pi', label: 'Ready to run', title: 'Pi Durable can run the accepted prompt', body: 'The run uses the chat’s current model in the workspace saved with the routine. Core arms the deadline after admission commits.' },
     { from: 'tab', to: 'host', label: 'Open chat', title: 'You return to the conversation', body: 'Once the reply completes, the one-off leaves **Routines**. Its prompt and reply stay in the chat under the routine’s name.' }
   ]
@@ -56,13 +56,15 @@ Before the routine is saved, a card shows you its name, schedule, workspace, and
 
 You can say “every morning at 9 AM.” When Pilot accepts an ordinary message from the web composer, it saves your browser’s time zone as the chat’s default. A zone you name takes precedence. If the browser can’t identify your zone, name it in the request. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
 
-Routine tools are on by default, even without a project. OpenCode Go works only for requests you start yourself. Pause this chat’s routines before switching to it, and choose another model to schedule or resume them. <Source file="packages/core/src/routines.ts" />
+Routines are on by default, even without a project. With **Routines** off in **Settings → Add-ons**, none starts, and the page and the model lose their controls. Pilot catches up when you turn them on again. <Source file="docs/server.md" />
 
-Open **Chat options → Routines → New routine** to schedule it yourself. With routine tools disabled, the model can suggest a prompt and schedule. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/index.ts" />
+OpenCode Go works only for requests you start yourself. Pause this chat’s routines before switching to it, and choose another model to schedule or resume them. <Source file="packages/core/src/routines.ts" />
+
+Open **Chat options → Routines → New routine** to schedule it yourself. <Source file="packages/web/src/lib/Routines.svelte" />
 
 Choose **Weekly** to pick one or more days. The preview shows the next occurrence and adds **Your time** when the local reading differs. For a repeating schedule, **More runs** or **More checks** shows three occurrences. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
-Already typed the prompt in a saved chat? When the chat is idle, choose the calendar beside **Send**, enter `/schedule` or pick **Schedule message** in the quick switcher. A successful save clears the matching text-only draft. If you attached files, only the text is scheduled and the draft stays intact. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/RoutineEditor.svelte" />
+Already typed the prompt in a saved chat? When the chat is idle, choose the calendar beside **Send**, enter `/schedule` or pick **Schedule message** in the quick switcher. A successful save clears the matching text-only draft. Attached files stay in the draft. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
 Open **Info** on the right for this chat’s **Next run** or **Next check** and the last result. Choose **Manage** to edit the routine. **Routines** on the left lists schedules across chats, including archived ones. <Source file="packages/web/src/lib/SessionDetails.svelte" /> <Source file="packages/web/src/lib/RoutineStatus.svelte" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
@@ -70,7 +72,7 @@ Choose **Run now** in the chat’s list to try a prompt, even for a paused or fa
 
 <Callout type="try" title="Check Monday morning in the editor">
 
-In a saved chat, open **New routine**. Choose a one-off and enter a future Monday at 9 AM. Look at **Next run**, then change the time zone and watch the preview recalculate. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
+In a saved chat, open **New routine**. Choose a one-off and enter a future Monday at 9 AM. Look at **Next run**, then change the time zone. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
 </Callout>
 
@@ -115,7 +117,7 @@ Each mutation is declared `replay: 'safe'`. `mutate()` saves the original JSON r
 
 Suppose the routine was saved but the reply timed out before you saw the confirmation. [**Resume response**](/handbook/the-core-runtime/#the-last-outcome-determines-what-you-can-resume) starts a new run. Core tells the model to check `list_routines` before trying again. `create_routine` reuses a matching active routine when the name, prompt, schedule, condition and workspace binding all agree. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/routine-tools.test.ts" />
 
-To disable model access, put `pilot.routines` in `extensions.disabled`. If you use a strict `extensions.enabled` allowlist, include it to grant the tools. Core still installs the alarm task, and scheduling through the UI and API remains available when the tools are disabled. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how the host selects capabilities. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime-routines.test.ts" />
+With the **Routines** switch off, a chat loses the tools with its next message. An alarm that comes due goes back to sleep for 15 seconds and looks again. To leave routines out for good, put `pilot.routines` in [`extensions.disabled`](/handbook/configuration/#extensions-and-their-backends). Settings then has no switch for them. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/routines.ts" />
 
 </DeepDive>
 
@@ -136,7 +138,7 @@ Suppose you want to hear when Caddy, the web server in [Deploying Pilot](/handbo
 
 </Figure>
 
-Read **Last check** for the latest observation and **Last run** for the last prompt or dispatch failure. A check alone uses no model call and sends no Telegram post. On a change, Pilot adds both states and the observation time to your prompt. An outage that starts and ends between checks can go unnoticed. <Source file="packages/core/test/runtime-routines.test.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
+Read **Last check** for the latest observation and **Last run** for the last prompt or dispatch failure. A check alone uses no model call and posts nothing to a channel. On a change, Pilot adds both states and the observation time to your prompt. An outage that starts and ends between checks can go unnoticed. <Source file="packages/core/test/runtime-routines.test.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
 <DeepDive title="How the alarm remembers a change while the chat is busy">
 
@@ -164,7 +166,7 @@ If the chat is busy when a prompt is due, the alarm waits for the active run. It
 
 Waiting for approval keeps this chat busy but frees a slot for others. Choose **Open chat** to review the [approval card](/handbook/approvals-and-yolo/). After a switch, edits and commands in the routine’s original project need manual approval. A [Telegram bot](/handbook/telegram/) can tell you after a minute. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
-For a routine that saves a daily note, [allow a Logbook folder](/handbook/mcp-tools/#connect-logbook) so that new notes there don’t wait for approval. Use a folder of its own. <Source file="packages/server/src/logbook.ts" />
+For a routine that saves a daily note, [allow a Logbook folder](/handbook/mcp-tools/#connect-logbook) so that new notes there don’t wait for approval. Use a folder of its own. <Source file="addons/logbook/server.mjs" />
 
 <DeepDive title="The dispatch commit ties the receipt to the next alarm">
 

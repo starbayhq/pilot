@@ -65,8 +65,8 @@ export const snapshotParts = [
   { id: 'location', label: 'Workspace location', body: 'This chat started with **No workspace**. Its revision is still zero, so `workspaceRevision` is absent. A later switch adds the counter to the summary.',
     text: '  "location": "none"' },
   { text: ',\n' },
-  { id: 'settings', label: 'Agent settings', body: 'Pilot joins Pi’s model provider and model ID into one string. A null thinking level represents Auto.',
-    text: '  "model": "openai/gpt-5.4",\n  "thinkingLevel": null' },
+  { id: 'settings', label: 'Agent settings', body: 'Pilot joins Pi’s model provider and model ID into one string. A model without thinking has a null level.',
+    text: '  "model": "openai/gpt-5.4",\n  "thinkingLevel": "medium"' },
   { text: ',\n' },
   { id: 'messages', label: 'Saved transcript', body: 'This user message is the first model message in entry 12. The dot separates the entry ID from its zero-based message index.',
     text: '  "messages": [{\n    "id": "12.0", "role": "user",\n    "text": "What time is it in UTC?",\n    "timestamp": 1796112000000\n  }]' },
@@ -202,14 +202,14 @@ Publication captures a new copy in `durable.sqlite`. `publish_web_artifact` save
 
 A scheduled prompt illustrates the other record types. The routine’s schedule lives in a document. A background task waits for its next due time. A *signal*, a keyed message addressed to a task, can wake an alarm that has been replaced so it can check whether it still owns the schedule. A task can save a *checkpoint*, the state it needs the next time it runs. [Routines](/handbook/routines/) follows the dispatch, and [Durable by default](/handbook/durable-by-default/) follows recovery. <Source file="packages/core/src/routines.ts" />
 
-A reply can end while nobody watches. Admission adds each prompt with a request ID to `pilot.unread-results`, which fills **Needs attention** in the sidebar until you have seen the result. A routine that cannot start has no run, so Core appends a `pilot.routine-failure` entry and lists that. For a delegated task that ends after the reply, or a message that Telegram didn’t get, it appends a `pilot.report` entry. <Source file="packages/core/src/unread.ts" /> <Source file="packages/core/src/routines.ts" />
+A reply can end while nobody watches. Admission adds each prompt with a request ID to `pilot.unread-results`, which fills **Needs attention** in the sidebar until you have seen the result. A routine that cannot start has no run, so Core appends a `pilot.routine-failure` entry and lists that. For a delegated task that ends after the reply, or a message that the messenger didn’t get, it appends a `pilot.report` entry. <Source file="packages/core/src/unread.ts" /> <Source file="packages/core/src/routines.ts" />
 
-The [Telegram delivery tasks](/handbook/telegram/) belong to the chat. Alerts have no task. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
+The tasks that deliver to [Telegram or another messenger](/handbook/telegram/) belong to the chat. Alerts have no task. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
 | Delivery | Records in the conversation |
 | --- | --- |
 | Private reply | `pilot.direct-message` marks the message ID received in the same commit as the `pilot.direct-message-reply` task. |
-| Routine post | `pilot.routine-notification` follows one occurrence. For each submission, `pilot.routine-deadline` records `expired` for a timeout and `toolError` for a tool error. Telegram and the routine list use both flags. |
+| Routine post | `pilot.routine-notification` follows one occurrence. For each submission, `pilot.routine-deadline` records `expired` for a timeout and `toolError` for a tool error. The channel post and the routine list use both flags. |
 
 <DeepDive title="The other Pilot record kinds and their definitions">
 
@@ -223,7 +223,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.chat-creation` | Keyed session document | Saves inputs, location and YOLO default, then the conversation ID. <Source file="packages/core/src/index.ts" /> |
 | `pilot.pin-clock` | Session document | Orders pinned chats. <Source file="packages/core/src/index.ts" /> |
 | `pilot.unread-results` | Session document | Up to 100 chats, each with at most 50 results and 50 failed starts. Failures take priority. <Source file="packages/core/src/unread.ts" /> |
-| `pilot.owner-alerts` | Session document | Who gets Telegram alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
+| `pilot.owner-alerts` | Session document | Who gets alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
 | `pilot.open-questions` | Session document | Chats that asked a question. A chat leaves the list once it moves on. <Source file="packages/core/src/questions.ts" /> |
 | `pilot.delegation-slots` | Session document | Holds the supervisor’s task ID until completion, failure or abort. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.delegation-assignment` | Task document | Saves the assigned child ID for replay. <Source file="packages/core/src/workers.ts" /> |
@@ -231,7 +231,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.question-answer` | Entry, answer | Display text for the user’s answer. The model receives its earlier suggestions separately. <Source file="packages/core/src/questions.ts" /> |
 | `pilot.routine-message` | Entry, scheduled admission | `data` holds `routineId`, `name`, `scheduledAt` and, for an earlier workspace revision, `workspaceName`. The user message holds the prompt. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `pilot.routine-failure` | Entry, failed start | `data` holds `{name, error, scheduledAt, after}` and no model message. <Source file="packages/core/src/chat.ts" /> |
-| `pilot.report` | Entry, late result | `data` holds `{text, failed?, delegation?}` and no model message. A delegated task ended after the reply, or Telegram didn’t get a message. <Source file="packages/core/src/chat.ts" /> |
+| `pilot.report` | Entry, late result | `data` holds `{text, failed?, delegation?}` and no model message. <Source file="packages/core/src/chat.ts" /> |
 | `pilot.workspace-change` | Entry, location switch | `data.text` names both destinations. `messages()` turns it into a system row with `workspaceChange: true`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `pilot.undone-reply` | Entry, **Undo** in Changes | `data.text` is the line in the chat. The model reads which files went back. <Source file="packages/core/src/chat.ts" /> |
 | `pilot.background-job` | Entry, background wake | `data.reply` names the reply that started the command. The chat shows a notice. <Source file="packages/core/src/background-jobs.ts" /> |
@@ -307,7 +307,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 
 | Snapshot fields | Meaning |
 | --- | --- |
-| `id`, `title`, `archived`, `createdAt`, `pinnedAt`, `model`, `thinkingLevel` | The conversation summary’s basic fields. An unset model becomes an empty string and Auto thinking is null. <Source file="packages/core/src/view.ts" /> |
+| `id`, `title`, `archived`, `createdAt`, `pinnedAt`, `model`, `thinkingLevel` | The conversation summary’s basic fields. An unset model becomes an empty string. A model without thinking has a null level. <Source file="packages/core/src/view.ts" /> |
 | `location`, `project`, `workspaceRevision`, `workspaceUnavailable`, `yolo`, `offline` | Zero revision is omitted. `workspaceStatus()` flags selected locations without a matching binding. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `messages`, `before` | Projected committed transcript window and the entry immediately before it, when present. <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" /> |
 | `status`, `runId`, `responseId`, `error`, `failureReason`, `steering` | Running, idle, stopped or failed. An interactive run can have queued guidance. <Source file="packages/core/src/view.ts" /> |
@@ -323,7 +323,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 | `id`, `role`, `text`, `timestamp`, `workspaceChange`, `notice` | ID, role (`user`, `assistant`, `tool`, `system`) and text are required. Artifact cards and `workspaceChange` rows omit timestamps. Cards have empty text. `notice` marks Pilot’s request to finish a reply that ended early. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/view.ts" /> |
 | `attachments`, `routineName`, `workspaceName` | Ordered files contain `{name, text}` or `{id, name, mimeType, mode?}`. Scheduled input can name the earlier workspace. <Source file="packages/core/src/contracts.ts" /> |
 | `calls`, `failed`, `questions`, `outputLimited`, `searches`, `sources` | An output limit has its own flag. `failed` also marks a routine that could not start. Saved searches still marked running become interrupted. <Source file="packages/core/src/view.ts" /> |
-| `name`, `callId`, `durationMs`, `pictureCount`, `delegation`, `artifact` | Tool identity, how long the call took, number of saved pictures, delegated work and artifact references. A call that waited for your approval has no `durationMs`. <Source file="packages/core/src/view.ts" /> |
+| `name`, `callId`, `durationMs`, `pictureCount`, `links`, `delegation`, `artifact` | Tool identity, how long the call took, number of saved pictures, delegated work and artifact references. `links` marks a result with pages for **Files**. A call that waited for your approval has no `durationMs`. <Source file="packages/core/src/view.ts" /> |
 
 </DeepDive>
 
@@ -335,7 +335,7 @@ Uploads live at `uploads/<id>/original` beside `metadata.json`. The durable entr
 
 Add-ons that you install live in `addons/`. Notes, which comes with Pilot, opens `extensions/addon.notes/notes.sqlite` under the data directory on first use. Deleting a note sets `deleted_at`. The API can restore it for 30 days. After that, the next `openNotes()` removes it. <Source file="addons/notes/server.mjs" /> <Source file="packages/server/src/addon-files.ts" />
 
-`sessions.json` says who is signed in, without an ID that could let anyone in. Passkey mode keeps public keys, counters and the hostname in `passkeys/auth.sqlite`. Model accounts and keys from Settings are in `chatgpt-auth.json`, `grok-auth.json` and `providers-auth.json`, and a connected bot is in `telegram.json`. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
+`sessions.json` says who is signed in, without an ID that could let anyone in. Passkey mode keeps public keys, counters and the hostname in `passkeys/auth.sqlite`. Model accounts and keys from Settings are in `chatgpt-auth.json`, `grok-auth.json` and `providers-auth.json`, and add-ons keep theirs under `extensions/`. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
 
 <Aside>
 
