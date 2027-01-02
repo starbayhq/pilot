@@ -15,8 +15,9 @@ export const firstChat = {
     { id: 'browser', label: 'Browser', layer: 'browser' }
   ],
   steps: [
-    { from: 'terminal', to: 'pilot', label: 'First start', title: 'Start Pilot', body: 'Run `node pilot/scripts/first-start.mjs` beside the folder you cloned. It installs the dependencies, builds Pilot and starts the server.' },
-    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Open the address printed in the terminal. With the defaults, click **Choose token file** and select `pilot/data/access-token`.' },
+    { from: 'terminal', to: 'terminal', kind: 'self', label: 'Install line', title: 'One line installs Pilot', body: 'The installer downloads Pilot and a Node.js for it, compares both with their checksums and puts them into `~/pilot`.' },
+    { from: 'terminal', to: 'pilot', label: 'Start', title: 'Pilot starts in the background', body: 'On Linux it becomes a systemd service of your account, on a Mac a launch agent. You can close the terminal.' },
+    { from: 'terminal', to: 'browser', label: 'Open link', title: 'Your browser opens Pilot', body: 'The link carries a code that signs this browser in once. You don’t need a password.' },
     { from: 'browser', to: 'pilot', label: 'Send text', title: 'Start a Local echo chat', body: 'Check that the model button says **Local echo**. Type a line and press **Send**. With no files attached, the browser sends the chat settings and the first message together.' },
     { from: 'pilot', to: 'pilot', kind: 'self', label: 'Accept', title: 'Pilot saves the message', body: 'Pilot records the line and the work of answering it on the host.' },
     { from: 'pilot', to: 'browser', kind: 'reply', label: 'Receipt', title: 'The browser gets a chat to watch', body: 'The receipt includes a snapshot of the conversation with its ID.' },
@@ -43,7 +44,8 @@ Open a browser tab, type a line, and press Send. The reply can come from a model
 
 <Learn>
 
-- Send your first message with Local echo
+- Install Pilot with one line and send your first message
+- Sign in on your phone or another device
 - Know what stays when you leave the tab
 - Choose a model and understand what it receives
 
@@ -51,30 +53,27 @@ Open a browser tab, type a line, and press Send. The reply can come from a model
 
 ## Your first chat can stay on your machine
 
-<Figure caption="Follow a first chat from the terminal to a reply. With Local echo, the whole exchange can take place on one computer." wide>
-  <Walkthrough id="first-chat" title="From a checkout to a reply" {...firstChat} />
+<Figure caption="Follow a first chat from the install line to a reply. After the download, Local echo needs only this one computer." wide>
+  <Walkthrough id="first-chat" title="From one line to a reply" {...firstChat} />
 </Figure>
 
 Pilot is a chat workspace you run yourself. You open it in a browser, but the computer running Pilot has the job of answering messages and keeping the history. That computer is the <Term id="host">host</Term>. One long-lived Node.js process serves the page, coordinates model and tool calls, and keeps conversation data in a private directory. [Where everything lives and runs](/handbook/where-everything-lives/) takes you through those places. <Source file="packages/server/src/host.ts" />
 
 <Aside>
 
-Use Node.js 26 (at least 26.13.1) and pnpm 12.30.1. The workspace needs Safari 17.4, Firefox 125, Chrome 117 or later. <Source file="package.json" /> <Source file="docs/using-pilot.md" />
+The workspace needs Safari 17.4, Firefox 125, Chrome 117 or later. <Source file="docs/using-pilot.md" />
 
 </Aside>
 
-<Callout type="try" title="Send a line to Local echo">
+<Callout type="try" title="Install Pilot and send a line">
 
-Run both commands in the same folder. The second installs what Pilot needs, builds it and starts the server. <Source file="scripts/first-start.mjs" />
+On Linux or a Mac, run this in a terminal. Pilot brings its own Node.js. <Source file="README.md" /> <Source file="scripts/install.sh" />
 
 ```sh
-git clone https://github.com/starbayhq/pilot.git
-node pilot/scripts/first-start.mjs
+curl -fsSL https://github.com/starbayhq/pilot/releases/latest/download/install.sh | sh
 ```
 
-Leave the terminal running. Open the address the terminal prints. With the defaults it’s `http://127.0.0.1:1969/`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="packages/server/src/host.ts" /> <Source file="packages/web/index.html" />
-
-Click **Choose token file** and select `pilot/data/access-token`. You can also paste the file’s contents into **Access token** and choose **Open workspace**. Keep the file private. <Source file="README.md" /> <Source file="packages/web/src/lib/Access.svelte" />
+Your browser opens Pilot, and you are signed in. If no browser opens, such as on a server without a desktop, open the link that the terminal prints. It works once, in the next ten minutes. <Source file="packages/server/src/service-command.ts" />
 
 A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="packages/core/src/models.ts" />
 
@@ -82,7 +81,7 @@ A fresh installation starts with **Local echo**. Type “The price list is ready
 
 The reply reads `Local echo: The price list is ready`. The host made that reply itself. You can check the connection and the saved history this way before you give Pilot a model account. <Source file="packages/core/src/models.ts" />
 
-For an answer in the model’s own words, open **Settings** below the chat list and choose **Connect ChatGPT**. You can also [configure models](/handbook/agent-and-models/) with keys for OpenAI, DeepSeek, Claude, Gemini or OpenRouter, or use a paid OpenCode Go plan for interactive chat. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+For an answer in the model’s own words, choose **Connect ChatGPT** below the message box, or **Connect Grok** in **Settings → Account**. To use an API key for Claude, Gemini, DeepSeek, OpenRouter or Fireworks, or a paid OpenCode Go plan, open **Settings → Providers**. [The agent and its models](/handbook/agent-and-models/) compares them. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/ModelProviders.svelte" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
 <Callout type="key" title="What goes to a provider">
 
@@ -90,25 +89,41 @@ An online model receives your request and the material Pilot uses to answer it, 
 
 </Callout>
 
-Pilot is built for one operator. Signing in from a second browser gives you another view of the same workspace. The server listens only on loopback, an address on the host itself, and serves HTTP. To reach it from another device over HTTPS, put a proxy in front of it and set `server.origin` to the public HTTPS origin. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/app.ts" />
-
 On Eclipse’s welcome screen, select **Pilot** beside **name** to give your assistant a name. You can change it later under **Settings → Account**. <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-Choose **Show sidebar** beside **Appearance**. In **New chat** you can already open **Files** and **Info**. Once you send a message, follow a search in **Tasks** or use **Ask** for a question about the reply so far. Approvals and questions from Pilot stay in the chat. [Using Pilot](/handbook/using-pilot/#open-the-right-sidebar) shows each tab. <Source file="packages/web/src/App.svelte" />
+Choose **Show sidebar** beside **Appearance**. In **New chat** you can already open **Info** and **Notes**. Once Pilot works for you, follow a search in **Tasks**, find files and sources in **Files** or use **Ask** for a question about the reply so far. Approvals and questions from Pilot stay in the chat. [Using Pilot](/handbook/using-pilot/#open-the-right-sidebar) shows each tab. <Source file="packages/web/src/App.svelte" />
 
-Select a line of the reply. **Quote** puts it above your draft. **Save note** keeps it in the shared notebook. From another chat, open **Notes** in the right sidebar and follow the link back to the message. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) supplies the notebook and the welcome screen. <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/Selection.svelte" />
+Select a line of the reply. **Quote** puts it above your draft. **Save note** keeps it in the shared notebook. From another chat, open **Notes** in the right sidebar and follow the link back to the message. The notebook is one of the [add-ons](/handbook/add-ons/) that come with Pilot. <Source file="packages/web/src/lib/Selection.svelte" /> <Source file="packages/web/src/addons/notes/index.ts" />
 
 If you leave a task running, a [Telegram bot](/handbook/telegram/) of your own can tell you when the reply has ended or when a chat waits for you. Choose **Set up Telegram** in **Settings** to connect it. You can also send the bot a question. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
-Press <Kbd>Ctrl C</Kbd> in the terminal to stop Pilot. Next time, run `pnpm start` inside the `pilot` folder. Use the same token file to sign in. If you’re editing Pilot’s code, use `pnpm dev` instead to watch for changes. <Source file="docs/server.md" />
+## Pilot keeps running, and your other devices can open it
 
-<DeepDive title="What starts when you run pnpm dev">
+Pilot stays in the background and starts again when you log in. **Automatic start** in **Settings → Account** turns that off. To update, choose **Check for updates** there and then **Update**. Pilot restarts by itself, you stay signed in, and a running reply goes on. <Source file="packages/web/src/lib/Updates.svelte" /> <Source file="packages/server/src/service-command.ts" />
 
-The root script runs the web build first, then starts the server and web watch scripts in parallel. The web watch script rebuilds the files Hono serves, and a browser refresh loads those files. The server’s watch script starts `start.mjs` from the repository root. This keeps the same web output directory in use whether you start the watchers or build the web client once and run `pnpm start`. <Source file="package.json" /> <Source file="packages/server/package.json" /> <Source file="packages/web/package.json" />
+Everything the installer made is in `~/pilot`, including your chats in `~/pilot/data/`. Keep that folder private and [back it up](/handbook/when-things-go-wrong/). [Where everything lives and runs](/handbook/where-everything-lives/) opens it. <Source file="docs/server.md" />
 
-The config loader defaults to token mode and port 1969. The host loads or creates the token before Core resumes saved work. It gives the token to the app before listening. The token loader uses an exclusive create so later starts can reuse the existing file. Local echo comes from Pi AI’s faux provider, with a response function supplied by Pilot. That function adds `Local echo:` before the text of the latest user message. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/core/src/models.ts" />
+Pilot answers only on its own computer, at `http://127.0.0.1:1969/`. To use it on your phone, install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same account. It connects your devices in a private network. Then choose **Settings → Account → Sign in another device → Turn on phone access** and scan the code. If Pilot runs on [a server with its own address](/handbook/deployment/), other devices can open that address without this. <Source file="packages/web/src/lib/SignInLink.svelte" /> <Source file="packages/server/src/phone-access.ts" />
 
-The login route issues a browser cookie after it verifies the token. Other protected API routes look up the session named by that cookie. If Pilot says it couldn’t keep you signed in, allow cookies for this site and try again. Restarting the server clears its sessions. Sign in again with the same token. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/web/src/App.svelte" />
+**Sign in another device** also gives you a link and a code for any other browser. Each works once, for ten minutes. Pilot is built for one operator, so a second browser gives you another view of the same workspace. If you lose a device, sign out every other browser in the same place. <Source file="packages/server/src/auth.ts" />
+
+<Callout type="gotcha" title="If no browser is signed in">
+
+A browser stays signed in for 30 days after you last used it. To get back in later, run `~/pilot/pilot sign-in` in a terminal on Pilot’s computer and open the link it prints. <Source file="packages/server/src/sign-in.ts" />
+
+</Callout>
+
+<DeepDive title="What the install line does">
+
+The installer works on Linux and macOS, on Intel and ARM. It refuses a folder that it didn’t make, such as a clone of the repository. Put `PILOT_HOME="$HOME/another-folder"` before `sh` to choose another. Both downloads have to match a SHA-256 checksum before anything is installed. If your shell looks in `~/.local/bin`, the installer also puts a link called `pilot` there. <Source file="scripts/install.sh" />
+
+It then runs `pilot service on`. That writes a systemd user service or a launch agent, starts Pilot and waits until `/healthz` answers. If Pilot doesn’t start, the command removes the service again. Where no service is possible, such as in a container, Pilot runs in the terminal until you press <Kbd>Ctrl C</Kbd>. <Source file="packages/server/src/service-command.ts" />
+
+The code in the link follows the `#` of the address, which a browser keeps to itself. Pilot signs the time of the link with the access token in `data/access-token`. It accepts the code once, within ten minutes and only if the link was made after Pilot last started. The browser then gets a cookie. Pilot saves a digest of each session in `data/sessions.json`, so a restart signs nobody out. <Source file="packages/server/src/sign-in.ts" /> <Source file="packages/server/src/auth.ts" />
+
+Local echo comes from Pi AI’s faux provider, with a response function supplied by Pilot. That function adds `Local echo:` before the text of the latest user message. <Source file="packages/core/src/models.ts" />
+
+To change Pilot itself, or for a system without a ready Node.js, [build it from its source](/handbook/changing-pilot/) instead. <Source file="README.md" />
 
 </DeepDive>
 
@@ -140,7 +155,7 @@ The recovery test goes further. It kills a child process during a model call, th
 
 Pilot uses one set of <Term id="agent-settings">agent settings</Term>, with instructions in `agents/chat.md`. Use the same chat to ask for help with writing or a project, or to inspect the host with its enabled diagnostics. Click the model name in the composer to change the model or reasoning effort. Workspace controls choose where project tools run. <Source file="agents/chat.md" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
-For project work, the signed-in owner enables a <Term id="workspace-location">location</Term> in **Settings → Workspace**. Pilot can work on the host with **This machine**, connect to a development account with **SSH machine**, or work in a container with **Docker**. Local commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+For project work, the signed-in owner enables a <Term id="workspace-location">location</Term> in **Settings → Workspace**. Pilot can work on the host with **This machine**, connect to a development account with **SSH machine**, or work in a container with **Docker**. On **This machine** it can open a folder you already have. Local commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 The first Send saves your choice with the chat. Later, when the work is finished, open **Workspace** beside the chat title to [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). You keep the conversation. The files stay where you worked on them. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
@@ -164,7 +179,8 @@ Curious about the code? Start with [The cast](/handbook/the-cast/) for a guide t
 
 <Recap>
 
-- Pilot keeps your conversations in a workspace you run yourself.
+- One line installs Pilot into `~/pilot`, starts it and signs you in.
+- Pilot keeps running in the background. **Settings → Account** updates it and lets other devices in.
 - Local echo lets you try the chat with no model account.
 - When you use an online model, the provider receives your question and the context Pilot sends with it.
 

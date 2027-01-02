@@ -5,7 +5,7 @@ terms:
     definition: The private folder on the host where Pilot keeps conversations, uploads, sign-in records, and other state.
   - id: browser-session
     term: Browser session
-    definition: A sign-in record in server memory that the browser refers to with a cookie.
+    definition: A sign-in record on the host that the browser refers to with a cookie.
   - id: model-context
     term: Model context
     definition: The instructions, messages, and tool information assembled for a model request.
@@ -55,14 +55,16 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
                 { id: 'pi', label: 'Pi Durable + Pi AI', kind: 'service', layer: 'pi',
                   body: 'Pi Durable schedules the work and saves its progress. Pi AI handles the model request, including Local echo in this process.' }
               ] },
-            { id: 'checkout', label: 'Checkout', kind: 'folder', layer: 'store',
-              body: 'In a checkout at `~/projects/pilot`, look for `config.toml` if you made one, instructions in `agents/chat.md`, the client in `packages/web/build/` and the server bundle in `packages/server/dist/`.' },
-            { id: 'data', label: 'Private data', kind: 'folder', layer: 'store',
+            { id: 'program', label: 'Program files', kind: 'folder', layer: 'store', path: '~/pilot/app/',
+              body: 'The server bundle, the client and the instructions in `agents/chat.md`. An update puts its version beside this one, and the newer version deletes the older once it runs. In a copy that you built, these files are in the checkout.' },
+            { id: 'data', label: 'Private data', kind: 'folder', layer: 'store', path: '~/pilot/data/',
               body: '`storage.data_dir` defaults to `./data` beside the config file. The conversation store, uploaded originals and `workspace-settings.json` go here.',
               children: [
                 { id: 'local-projects', label: 'Local projects', kind: 'folder', layer: 'store', path: 'data/projects/',
-                  body: 'Each named local project has a folder under `projects/` in the data directory. Another chat can open the same folder.' }
+                  body: 'A project you name in a chat gets a folder under `projects/` in the data directory. Another chat can open the same folder.' }
               ] },
+            { id: 'opened', label: 'Folders you open', kind: 'folder', layer: 'store', path: '~/code/pantry/',
+              body: '**Open folder** lets a chat work in a folder you already have. The separate copies of a project go beside it, here in `~/code/pantry.worktrees/`.' },
             { id: 'helpers', label: 'Host helpers', kind: 'process', layer: 'server',
               body: 'The host starts a child process to prepare each PDF. Each host project search runs in a Node.js process of its own, and some diagnostics launch fixed executables.' },
             { id: 'local-runner', label: 'Local runner', kind: 'process', layer: 'server',
@@ -98,7 +100,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
   }}
   relations={[
       { from: 'tab', to: 'hono', label: 'HTTP requests and live updates' },
-      { from: 'server', to: 'checkout', label: 'Configuration, instructions and client files' },
+      { from: 'server', to: 'program', label: 'Instructions and client files' },
       { from: 'pi', to: 'data', label: 'Conversation reads and writes' },
       { from: 'pi', to: 'provider', label: 'Model requests and replies' },
       { from: 'server', to: 'telegram', label: 'Fetches questions and sends replies or routine posts' },
@@ -107,6 +109,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
       { from: 'server', to: 'helpers', label: 'Local processing and commands' },
       { from: 'server', to: 'local-runner', label: 'Starts a local tool call' },
       { from: 'local-runner', to: 'local-projects', label: 'Works in the selected folder' },
+      { from: 'local-runner', to: 'opened', label: 'Works in the selected folder' },
       { from: 'server', to: 'engine', label: 'Docker commands for a tool call' },
       { from: 'container', to: 'volume', label: 'Whole volume mounted at /workspace' },
       { from: 'server', to: 'dev', label: 'SSH for a tool call' },
@@ -115,7 +118,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
   />
 </Figure>
 
-On your Mac or Linux server, start in `~/projects/pilot`. That computer is the <Term id="host">host</Term>. The checkout has the source, the instructions in `agents/chat.md`, and your `config.toml` if you made one. Run `pnpm build` to create the server bundle and the browser files in `packages/web/build/`. Then `pnpm start` runs `packages/server/dist/server.mjs`. That Node.js process serves the browser files. <Source file="packages/server/src/host.ts" /> <Source file="package.json" />
+The install line puts everything into `~/pilot` on your Mac or Linux computer. That computer is the <Term id="host">host</Term>. The folder has Pilot in `app/`, the Node.js it runs on in `node/`, and your private `data/`. In the background, one Node.js process answers the browser and serves its files. In a copy that you built, all of this is in the checkout, and `pnpm start` runs the server. <Source file="scripts/install.sh" /> <Source file="packages/server/src/service-command.ts" />
 
 <Aside>
 
@@ -123,11 +126,11 @@ A *loopback* address leads back to the computer you’re on. Pilot accepts `127.
 
 </Aside>
 
-Open `http://127.0.0.1:1969` on the host and <Layer name="server">Hono</Layer> serves the page. When you send a message, Hono hands it to <Layer name="core">Pilot core</Layer>, which checks whether the conversation can accept the message and calls <Layer name="pi">Pi Durable</Layer> to keep track of the work and save its progress. All of that happens inside the same Node.js process. If your browser is on another device, an HTTPS proxy on the host can pass requests to Pilot. Set `server.origin` to the public HTTPS origin. [Deploying Pilot](/handbook/deployment/) shows that setup. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/config.ts" />
+Open `http://127.0.0.1:1969` on the host and <Layer name="server">Hono</Layer> serves the page. When you send a message, Hono hands it to <Layer name="core">Pilot core</Layer>, which checks whether the conversation can accept the message and calls <Layer name="pi">Pi Durable</Layer> to keep track of the work and save its progress. All of that happens inside the same Node.js process. If you turn on [phone access](/handbook/meet-pilot/), Tailscale passes requests from your own devices to Pilot. On a server, an HTTPS proxy does that, and `server.origin` names the public address. [Deploying Pilot](/handbook/deployment/) shows that setup. <Source file="packages/server/src/phone-access.ts" /> <Source file="packages/server/src/config.ts" />
 
 Choose an online model and the server sends a request outside your machine. Pi AI sends the <Term id="model-context">model context</Term>, including instructions and the messages and tool results in scope. Pi offers the tools selected for the chat. Pilot checks workspace bindings and approvals when project calls execute. <Source repo="pi" file="packages/ai/README.md" /> <Source file="packages/core/src/index.ts" />
 
-You can connect OpenAI with ChatGPT sign-in or an API key. Other options include DeepSeek, Claude, Gemini, OpenRouter and OpenCode Go. The last requires an interactive session. <Source file="packages/core/src/api-models.ts" />
+You can connect OpenAI with ChatGPT sign-in or an API key, and Grok with your account. **Settings → Providers** takes keys for DeepSeek, Claude, Gemini, OpenRouter, Fireworks and OpenCode Go, and the address of another server that speaks OpenAI’s protocol. OpenCode Go requires an interactive session. <Source file="packages/core/src/api-models.ts" />
 
 Choose **Local echo** (`faux/faux-1`) to try a chat on the host alone. It replies inside Node.js with `Local echo:` followed by the text of your latest user message. [The agent and models](/handbook/agent-and-models/) covers those choices. <Source file="packages/core/src/models.ts" />
 
@@ -154,6 +157,13 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
 <Figure caption="Open a folder to see what it holds. The sign-in files and tool state depend on which features you enable.">
   <FileTree id="storage" title="What goes on the host’s disk"
   root={[{
+      name: '~/pilot/', kind: 'dir', open: true, note: 'Where the install line puts Pilot',
+      children: [
+    { name: 'pilot', note: 'Starts Pilot or makes a sign-in link', body: 'A small script for the terminal, such as `~/pilot/pilot sign-in`. Each update writes it again.' },
+    { name: 'app/', kind: 'dir', note: 'Pilot, one folder per version' },
+    { name: 'node/', kind: 'dir', note: 'The Node.js it runs on' },
+    { name: 'config.toml', note: 'Your configuration, if you make one' },
+    {
       name: 'data/', kind: 'dir', open: true, layer: 'store', note: 'Default private directory',
       children: [
         { name: 'durable.sqlite', layer: 'store', note: 'Conversations and work in progress',
@@ -162,13 +172,19 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
           body: 'A separate SQLite connection holds an exclusive transaction here. The lock goes away when the owning connection or process ends. The file can stay.' },
         { name: 'access-token', layer: 'store', note: 'Workspace sign-in in token mode',
           body: 'The server creates the token once and reads it on later starts in token mode.' },
+        { name: 'sessions.json', layer: 'store', note: 'Browsers that are signed in',
+          body: 'Up to 32 sessions, each as a digest with the time it ends. That’s how you stay signed in after a restart.' },
+        { name: 'phone-address', layer: 'store', note: 'The Tailscale address while phone access is on' },
         { name: 'passkeys/', kind: 'dir', layer: 'store', note: 'Workspace sign-in in passkey mode', children: [
           { name: 'auth.sqlite', layer: 'store', note: 'Public keys, counters and hostname' },
           { name: 'setup-code', layer: 'store', note: 'Issued for first enrollment' },
           { name: 'recovery-code', layer: 'store', note: 'Issued on a recovery start' }
         ] },
-        { name: 'chatgpt-auth.json', layer: 'store', note: 'Model account sign-in',
-          body: 'Pilot saves a device ID, numbered connections and at most one active credential with its model list. API keys come from the host environment.' },
+        { name: 'chatgpt-auth.json', layer: 'store', note: 'ChatGPT sign-in',
+          body: 'Pilot saves a device ID, numbered connections and at most one active credential with its model list.' },
+        { name: 'grok-auth.json', layer: 'store', note: 'Grok sign-in' },
+        { name: 'providers-auth.json', layer: 'store', note: 'API keys and model lists from Settings → Providers',
+          body: 'A key from here takes the place of one from the host’s environment.' },
         { name: 'telegram.json', layer: 'store', note: 'Bot and account connected in Settings',
           body: 'The bot’s token, its name and the ID and name of your Telegram account. **Disconnect** deletes the file.' },
         { name: 'mcp.json', layer: 'store', note: 'Servers added in Settings',
@@ -180,17 +196,19 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
           body: 'Each profile includes the forum address, client ID and user API key. A forum with its own MCP server uses OAuth instead.' },
         { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes unless a cache directory is set',
           body: 'Programs can save keys here. With `CACHE_DIRECTORY` set, back up `mcp-home/` there separately.' },
-        { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations and new-chat defaults',
-          body: 'It also lists the workspaces whose new chats start without web access. The server saves the settings by renaming a temporary file created with mode `0600`.' },
+        { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations, opened folders and defaults',
+          body: 'It also lists the separate copies and the workspaces whose new chats start without web access. The server saves the settings by renaming a temporary file created with mode `0600`.' },
         { name: 'workspace-jobs/', kind: 'dir', layer: 'store', note: 'Local background jobs by project',
           body: 'A job’s `status.json` holds its state and latest output. Another chat with the same project binding can check it.' },
+        { name: 'changes/', kind: 'dir', layer: 'store', note: 'Local projects as they were before a reply',
+          body: '**In this chat**, **Last reply** and **Undo** in the **Changes** tab compare with these snapshots.' },
         { name: 'projects/', kind: 'dir', layer: 'store', note: 'Folders for local projects', children: [
           { name: '<project>/', kind: 'dir', layer: 'store', note: 'One folder per named project',
             body: 'Pilot creates the projects root when it probes the local runner. The root and new project folders are created with mode `0700`.' }
         ] },
         { name: 'uploads/', kind: 'dir', layer: 'store', note: 'One folder per upload', children: [
           { name: '<uuid>/', kind: 'dir', open: true, layer: 'store', children: [
-            { name: 'original', layer: 'store', note: 'Original image or PDF bytes' },
+            { name: 'original', layer: 'store', note: 'Original image, PDF or long text' },
             { name: 'metadata.json', layer: 'store', note: 'ID, name, type and size' }
           ] }
         ] },
@@ -199,17 +217,23 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
             { name: 'SKILL.md', layer: 'store', note: 'Your instructions for one kind of work' }
           ] }
         ] },
-        { name: 'extensions/', kind: 'dir', layer: 'store', note: 'State owned by host modules', children: [
-          { name: 'eclipse/', kind: 'dir', open: true, layer: 'store', note: 'Shared notebook', children: [
-            { name: 'notes.sqlite', layer: 'store', note: 'Markdown notes', body: 'Eclipse opens this file on first use. Signed-in browsers on this Pilot instance share it.' }
+        { name: 'addons/', kind: 'dir', layer: 'store', note: 'Add-ons from a folder, GitHub or a chat', children: [
+          { name: 'addons.json', layer: 'store', note: 'Where each came from and whether it is on' },
+          { name: '<id>/<version>/', kind: 'dir', layer: 'store', note: 'The files of one add-on' }
+        ] },
+        { name: 'extensions/', kind: 'dir', layer: 'store', note: 'What add-ons and host modules save', children: [
+          { name: 'addon.notes/', kind: 'dir', open: true, layer: 'store', note: 'Shared notebook', children: [
+            { name: 'notes.sqlite', layer: 'store', note: 'Markdown notes', body: 'The file appears on first use. Signed-in browsers on this Pilot instance share it.' }
           ] }
         ] }
+      ]
+    }
       ]
   }]}
   />
 </Figure>
 
-Look beside `config.toml` for `./data`. That’s the default <Term id="data-directory">data directory</Term>, and you can move it with `storage.data_dir`. Pilot creates it for the account that runs the server and refuses to start if the directory is inside the web build. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/config.ts" />
+Look in `~/pilot` for `data`. That’s the default <Term id="data-directory">data directory</Term>, and you can move it with `storage.data_dir`. Pilot creates it for the account that runs the server and refuses to start if the directory is inside the web build. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/config.ts" />
 
 <Aside>
 
@@ -225,10 +249,10 @@ Attach a PDF and you’ll find a second kind of file in `data/`. Pilot saves the
 
 <Callout type="try" title="Find the server and its files">
 
-After your first start with the default configuration and web build at `/`, run these from another terminal in the checkout. The first command lists names without opening the files. The second asks the running host for its health response, `{"ok":true}`.
+Run these in a terminal on the host. The first command lists names without opening the files. In a copy that you built, the folder is `data` in the checkout. The second asks the running host for its health response, `{"ok":true}`.
 
 ```sh
-ls -1 ./data
+ls -1 ~/pilot/data
 curl -fsS http://127.0.0.1:1969/healthz
 ```
 
@@ -251,11 +275,11 @@ try {
 
 The lock also covers sign-in records. In token mode, the server loads or creates `access-token`. In passkey mode, `passkeys/auth.sqlite` holds the public credential records and the hostname they belong to. Passkey-mode startup removes old one-time code files and writes a new one when setup or recovery calls for it. Pilot can remember several numbered ChatGPT connections in `chatgpt-auth.json`. Only one can be active. **Disconnect from Pilot** asks OpenAI to revoke access and clears the saved credential, even if the remote sign-out fails. You can reuse the connection to sign in again. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
 
-Module factories receive an `extensions/<name>/` directory. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) keeps the notebook in `extensions/eclipse/notes.sqlite`. With Logbook connected, notes go to Logbook instead. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/test/eclipse.test.ts" />
+Host modules and add-ons get a directory of their own under `extensions/`. That’s where the Notes add-on keeps its notebook. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/addons.ts" /> <Source file="addons/notes/server.mjs" />
 
-The queue that orders message acceptance and the timers that enforce deadlines live in memory. So do browser sessions, a pending ChatGPT sign-in, and records of passkey enrollments in progress. Passkey flows also use a temporary HttpOnly cookie, `pilot_passkey`. At start, core reads saved deadlines and arms timers for pending work. Recent and archived chats have separate search indexes. Core opens a SQLite database in memory for each view when you first search it and builds the index from saved messages. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+The queue that orders message acceptance and the timers that enforce deadlines live in memory. So do a pending ChatGPT sign-in and records of passkey enrollments in progress. Passkey flows also use a temporary HttpOnly cookie, `pilot_passkey`. At start, core reads saved deadlines and arms timers for pending work. Recent and archived chats have separate search indexes. Core opens a SQLite database in memory for each view when you first search it and builds the index from saved messages. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
 
-A Node.js compile cache can also exist outside the data directory, under `~/.cache/pilot-node` on Linux when the startup checks allow it. That holds compiled code, while `durable.sqlite` holds your chats. <Source file="packages/server/src/start.mjs" />
+A Node.js compile cache can also exist outside the data directory, under `~/.cache/pilot-node` on Linux when the startup checks allow it. You can delete it. <Source file="packages/server/src/start.mjs" />
 
 The server marks the session cookie HttpOnly. The browser can send it on requests, and page scripts cannot read it. The browser keeps the selected conversation in session storage. The appearance settings use local storage and can stay when the tab closes. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/appearance-init.js" />
 
@@ -265,11 +289,11 @@ The server marks the session cookie HttpOnly. The browser can send it on request
 
 Type a few words without sending them. The Svelte client keeps that draft in *session storage*, the browser’s storage for this tab. When storage is available, the draft survives a reload in the same tab. It also waits for you if your session ends by itself. **Sign out** clears it. If the browser cannot save it, you’ll see a warning above the message box. Files already uploaded can be restored by ID. Local files that have yet to be uploaded need to be attached again. Your display preferences go in *local storage*, so they can follow you across tabs and visits. <Source file="packages/web/src/lib/drafts.ts" /> <Source file="packages/web/src/appearance-init.js" />
 
-After sign-in, the browser holds a `pilot_session` cookie and the host keeps the matching <Term id="browser-session">browser session</Term> in memory. After a restart, sign in again to fetch saved chats. [The Svelte workspace](/handbook/the-svelte-workspace/) follows what the browser loads. <Source file="packages/server/src/auth.ts" />
+After sign-in, the browser holds a `pilot_session` cookie and the host keeps the matching <Term id="browser-session">browser session</Term> in `sessions.json`. You stay signed in when Pilot restarts. A session ends 30 days after your last visit, or after 12 hours if you use a passkey. [The Svelte workspace](/handbook/the-svelte-workspace/) follows what the browser loads. <Source file="packages/server/src/auth.ts" />
 
 ## Project files live where the tools run
 
-In **Settings → Workspace**, the signed-in owner enables a <Term id="workspace-location">location</Term> for Pilot’s project tools. A fresh installation starts with all locations off. The server saves the choices in `workspace-settings.json`. Without that file, all locations remain disabled, including on an existing installation. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+In **Settings → Workspace**, the signed-in owner enables a <Term id="workspace-location">location</Term> for Pilot’s project tools. A fresh installation starts with all locations off. The server saves the choices in `workspace-settings.json`. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Suppose you edit a file in Docker and then switch the chat to **This machine**. You can still read the conversation, but the file stays in Docker’s volume. The next edit needs your approval again. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) follows the switch. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
@@ -291,7 +315,7 @@ Pilot can still look up public documentation in a Docker chat. A compatible mode
 
 </Aside>
 
-**Work in a <Term id="development-workspace">development workspace</Term>.** With **This machine**, Pilot uses a folder under the data directory’s `projects/`. Commands run as the Pilot service user and can read that account’s files, including `durable.sqlite`, the saved model login, API keys and tokens. With **SSH machine**, tools run in your selected Linux folder as the configured account. Dependencies installed on disk can still be there for the next call in either location. [The development workspace](/handbook/the-development-workspace/) follows both paths. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+**Work in a <Term id="development-workspace">development workspace</Term>.** With **This machine**, Pilot uses a folder you opened or one under the data directory’s `projects/`. Commands run as the Pilot service user and can read that account’s files, including `durable.sqlite`, the saved model login, API keys and tokens. With **SSH machine**, tools run in your selected Linux folder as the configured account. Dependencies installed on disk can still be there for the next call in either location. [The development workspace](/handbook/the-development-workspace/) follows both paths. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <Callout type="key" title="Docker has two jobs">
 
@@ -385,13 +409,13 @@ When the foreground command ends or the SSH input closes, the runner kills its p
       } },
       { label: 'Browser session', cells: {
         tab: 'Valid while the cookie and session last.',
-        stop: 'Sign in again.',
-        crash: 'Sign in again.',
-        reboot: 'Sign in again.',
+        stop: 'Still signed in when Pilot runs again.',
+        crash: 'Still signed in when Pilot runs again.',
+        reboot: 'Still signed in when Pilot runs again.',
         chat: 'Same sign-in.'
       } },
       { label: 'Saved project edits', cells: {
-        tab: 'Stay in the folder or volume. Local projects live in `data/projects/` by default.',
+        tab: 'Stay in the folder or volume.',
         stop: 'Stay in the project.',
         crash: 'Completed writes stay.',
         reboot: 'Stay after a clean reboot.',
@@ -399,7 +423,7 @@ When the foreground command ends or the SSH input closes, the runner kills its p
       } },
       { label: 'Local background job', cells: {
         tab: 'Keeps running until it finishes, stops or times out.',
-        stop: 'Can keep running if only the Pilot process stops.',
+        stop: 'Can keep running on a Mac. On Linux, systemd ends it with the background service.',
         crash: 'Can keep running under its own supervisor.',
         reboot: 'Ends when the host reboots.',
         chat: 'Ask for its status in the same local project.'
@@ -422,19 +446,19 @@ When the foreground command ends or the SSH input closes, the runner kills its p
   />
 </Figure>
 
-Close the tab halfway through an answer and Pilot can finish without you. The tab was watching the work of answering your message, called a *run*. If you want to stop that work, use **Stop response**. Ctrl+C in the server’s terminal starts shutdown. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/server/src/host.ts" />
+Close the tab halfway through an answer and Pilot can finish without you. The tab was watching the work of answering your message, called a *run*. If you want to stop that work, use **Stop response**. Pilot itself keeps running in the background, also after a crash or your next login. Turn off **Automatic start** in **Settings → Account** if it should wait until you start it. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/server/src/service-command.ts" />
 
-A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) has its own supervisor. While it runs, the supervisor saves the job’s status and latest output in `workspace-jobs/` so you can ask for them from another chat on that project. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
+A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) has its own supervisor. While it runs, the supervisor saves the job’s status and latest output in `workspace-jobs/` so you can ask for them from another chat on that project. Pilot can also continue the chat by itself when the job ends. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
 
 Start Pilot again and it can pick up saved work. The host checks the saved deadline, and a reply interrupted mid-stream may need a fresh model request. An interrupted edit can leave a write on disk without a tool result in the chat. <Source file="packages/core/src/index.ts" /> <Source file="tests/recovery.test.ts" />
 
 Reboot the Linux machine in the example and the pantry preview stops. Whether it starts up again depends on how the service was set up. Files stay on disk through a clean reboot. Sudden power loss can cost you a recent SQLite commit. <Source repo="pi" file="packages/durable/README.md" />
 
-If you lose the host’s disk, you need a copy of the private data directory to restore the chats. That copy can include local projects under `projects/`. Back up SSH project folders and Docker project volumes from the machines that hold them. [When things go wrong](/handbook/when-things-go-wrong/) covers what to recover. <Source file="docs/backup.md" />
+If you lose the host’s disk, you need a copy of the private data directory to restore the chats. That copy includes local projects under `projects/`, but not the folders you opened. Back up SSH project folders and Docker project volumes from the machines that hold them. [When things go wrong](/handbook/when-things-go-wrong/) covers what to recover. <Source file="docs/backup.md" />
 
 <DeepDive title="A saved run and a saved file recover separately">
 
-A stream disconnect ends the watch. **Stop response** aborts the run, and <Kbd>Ctrl C</Kbd> starts host shutdown. On startup, the deadline check can abort pending work that has expired, while a parked approval can keep waiting. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" />
+A stream disconnect ends the watch. **Stop response** aborts the run. Stopping the service, or <Kbd>Ctrl C</Kbd> in a terminal, shuts the host down. On startup, the deadline check can abort pending work that has expired, while a parked approval can keep waiting. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" />
 
 Pi Durable can lose visible text that has yet to reach disk. On recovery it can try a model request again, but an interrupted tool that writes external state can leave its effects behind without replaying the call. The recovery tests exercise both cases with a process kill. A project service has a separate owner on the development machine and can outlive the SSH command that started it. <Source repo="pi" file="packages/durable/README.md" /> <Source file="tests/recovery.test.ts" /> <Source file="packages/server/src/development-runner.mjs" />
 
@@ -445,7 +469,7 @@ When Pilot starts again, how does it decide whether to retry the model, leave an
 <Recap>
 
 - The host’s Node.js process runs the conversation. A remote model receives the context for each call.
-- Chats live in `durable.sqlite`. Browser drafts, sessions, and project files each have their own home.
+- Chats live in `durable.sqlite` in the data directory. Browser drafts and project files each have their own home.
 - The Docker project keeps files in a volume. A development workspace keeps files in an ordinary folder on the host or the SSH machine.
 
 </Recap>

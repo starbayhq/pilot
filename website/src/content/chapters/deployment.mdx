@@ -39,33 +39,30 @@ export const requestPath = {
 
 <Lede>
 
-You can open Pilot on the computer where you started it. To open the same workspace from your phone, give the browser an HTTPS address and give the server a way to start at boot. The Linux files shipped with Pilot do those two jobs with Caddy and systemd.
+The one-line install runs Pilot on your own computer, and Tailscale can open it on your phone. When the laptop sleeps, both are gone. On a Linux server, Pilot can have an HTTPS address of its own and start at boot. The files shipped with Pilot set that up with Caddy and systemd.
 
 </Lede>
 
 <Learn>
 
-- Choose between the local watch loop and a one-off build.
+- Decide whether you need a server of your own.
 - Connect Caddy, systemd, and the browser at the same public URL.
 - Check an installation, add project tools, and update the checkout without moving the store.
 
 </Learn>
 
-## Hono serves the local build
+## Pick the setup you need
 
-From the Pilot checkout, use Node.js 26.13.1 or a later 26 release and pnpm 12.30.1. Install with `pnpm install --frozen-lockfile`, then run `pnpm dev`. It builds the web client first. After that, Vite watches and rebuilds the client files while Node runs `packages/server/src/start.mjs` and watches the backend modules. Reload the browser after a client rebuild. Hono serves the files at the same Pilot URL as with a one-off build. The listener closes and reopens when Node restarts the backend. <Source file="package.json" /> <Source file="packages/server/package.json" />
+| You want Pilot… | Use |
+| --- | --- |
+| On your own computer | The [install line](/handbook/meet-pilot/). Pilot starts when you log in. |
+| On your phone too | The install line and **Turn on phone access** in **Settings → Account → Sign in another device**. Your computer has to be awake. |
+| Always on, for you and your devices | The install line on a Linux server in your Tailscale network. Run `loginctl enable-linger` there, or Pilot stops when you log out. Forward port 1969 over SSH to sign in the first time, then turn on phone access. |
+| At an HTTPS address of its own, with passkeys | The setup in this chapter. Pilot gets a Linux account of its own, away from your files. |
 
-<Aside>
+<Source file="docs/server.md" /> <Source file="packages/server/src/phone-access.ts" />
 
-The web package runs `vite build --watch --emptyOutDir=false`. Keeping the output directory lets a tab continue loading files from a previous watch build. <Source file="packages/web/package.json" /> <Source file="packages/web/vite.config.ts" />
-
-</Aside>
-
-For a one-off build, `pnpm build` writes the server bundle to `packages/server/dist/server.mjs`, then builds the client in `packages/web/build/`. Run `pnpm start` to load that server bundle. Rebuild after changing server code. <Source file="package.json" /> <Source file="packages/server/vite.config.ts" />
-
-Open `http://127.0.0.1:1969` with the defaults. The token is in `data/access-token`. You can send a message with **Local echo** before connecting a remote model. [Configuration, annotated](/handbook/configuration/) explains how to change those defaults. <Source file="docs/server.md" /> <Source file="README.md" />
-
-Keep the checkout and installed dependencies in place. Workers load from disk. If `extensions.add` or `extensions.enabled` selects a custom `[extensions.modules]` entry, the bundle runs `host.ts` from source so the module and host use the same Pi registries. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
+This chapter’s setup runs from a checkout, because serving Pilot under a path such as `/ai/` takes a build. You need Node.js 26.13.1 or a later 26 release and pnpm 12.30.1. `pnpm build` writes the server bundle to `packages/server/dist/server.mjs` and the client to `packages/web/build/`. Keep the checkout and its dependencies in place, because the server loads workers from disk. <Source file="package.json" /> <Source file="docs/server.md" />
 
 ## systemd owns the process and its directories
 
@@ -73,7 +70,7 @@ Keep the checkout and installed dependencies in place. Workers load from disk. I
   <Anatomy id="systemd-unit" title="The shipped pilot.service" lang="ini" source={{ file: 'deploy/linux/pilot.service' }} parts={service} />
 </Figure>
 
-On the Linux server in Pilot’s deployment guide, the checkout lives at `/opt/pilot`. For a new installation, install and build it from an administrator’s account with `umask 022`, so that the service can read the files, and create the dedicated `pilot` service user. Install `deploy/linux/pilot.toml` as `/etc/pilot/config.toml` with owner `root:pilot` and mode `0640`, and the unit as `/etc/systemd/system/pilot.service`. For an existing installation, preserve the configured data directory, sign-in mode, and other local settings. Set `ExecStart` to the absolute path to the installed Node binary if it differs from `/usr/local/bin/node`. Run `sudo systemctl daemon-reload` so systemd sees the unit. <Source file="docs/deployment.md" />
+On the Linux server in Pilot’s deployment guide, the checkout lives at `/opt/pilot`. Install and build it from an administrator’s account with `umask 022`, so that the service can read the files, and create the dedicated `pilot` service user. Install `deploy/linux/pilot.toml` as `/etc/pilot/config.toml` with owner `root:pilot` and mode `0640`, and the unit as `/etc/systemd/system/pilot.service`. Set `ExecStart` to the absolute path to the installed Node binary if it differs from `/usr/local/bin/node`. Run `sudo systemctl daemon-reload` so systemd sees the unit. <Source file="docs/deployment.md" />
 
 Those locations keep the application, configuration, and <Term id="data-directory">data directory</Term> apart. The installed TOML points to the instruction file inside the checkout and stores private state under `/var/lib/pilot`. Put API keys in the root-owned, mode `0600` environment file if you use API-key models. The unit sets `NODE_ENV=production` and gives Node the managed cache path. Its entry point, `main.ts`, loads the same server bundle as `pnpm start`. <Source file="packages/server/src/main.ts" /> <Source file="deploy/linux/pilot.toml" /> <Source file="docs/deployment.md" />
 
@@ -93,7 +90,7 @@ Point DNS for your hostname at the server. Allow inbound TCP 80 and 443 for Cadd
   <Walkthrough id="public-request" title="From HTTPS to the loopback listener" {...requestPath} />
 </Figure>
 
-Run `pnpm build --base=/ai/`. The `--base` flag goes to the web build. This makes `/ai/` its <Term id="base-path">base path</Term>, the URL prefix for the UI, assets, and API. Set `server.origin` to `https://home.example.com` for the example hostname. This is the browser’s scheme and host, with a port only if the public address uses a nondefault one. The Caddy matcher forwards both `/ai` and `/ai/*` with the prefix intact. <Source file="docs/deployment.md" /> <Source file="deploy/linux/Caddyfile" />
+Run `pnpm build --base=/ai/`. This makes `/ai/` its <Term id="base-path">base path</Term>, the URL prefix for the UI, assets, and API. Set `server.origin` to `https://home.example.com` for the example hostname. This is the browser’s scheme and host, with a port only if the public address uses a nondefault one. The Caddy matcher forwards both `/ai` and `/ai/*` with the prefix intact. <Source file="docs/deployment.md" /> <Source file="deploy/linux/Caddyfile" />
 
 <Callout type="key" title="Change the public hostname and the path in different places">
 
@@ -164,9 +161,9 @@ On Android, open that HTTPS URL and choose **Install** in the browser menu, some
 
 ## Give project work its own place
 
-The signed-in owner enables each project <Term id="workspace-location">location</Term> in **Settings → Workspace**. Without saved settings all locations start off, even on an existing installation. The SSH and Docker tables are mutually exclusive. Either location can be enabled alongside the local one. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+The signed-in owner enables each project <Term id="workspace-location">location</Term> in **Settings → Workspace**. All of them start off. The SSH and Docker tables are mutually exclusive. Either location can be enabled alongside the local one. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-**This machine.** Enable it, choose **Save changes** and confirm with your passkey in passkey mode. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can read the chat database, the saved model login, and the API keys and tokens the service loads. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
+**This machine.** Enable it, choose **Save changes** and confirm with your passkey in passkey mode. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. You can open other folders that the account can write to. The unit hides `/home`, so keep them elsewhere, for example under `/srv`, and allow them with `ReadWritePaths=` in a systemd drop-in. Approved Bash commands run as `pilot` under the same unit restrictions and can read the chat database, the saved model login, and the API keys and tokens the service loads. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
 
 With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash`. Use **Workspace** in the composer to select **This machine** and a project. Ask for `pwd` to check the folder. <Source file="docs/deployment.md" /> <Source file="packages/core/src/index.ts" />
 
@@ -194,7 +191,7 @@ Set `[extensions.development_workspace]` as shown in [Configuration, annotated](
 
 **Docker.** Use rootless Docker as `pilot` or a dedicated engine in a separate VM. Set `DOCKER_HOST` in the environment file. The packaged account’s default rootless storage is under `/var/lib/pilot`, alongside the database. Put the engine’s storage on a separate filesystem or set a quota to leave room for the database. Prepare a trusted Linux image with Bash, Node.js and GNU `/usr/bin/timeout`, and a plain local volume writable by container user `1000:1000`. <Source file="docs/deployment.md" /> <Source file="packages/server/src/project-shell.ts" />
 
-Configure `[extensions.project_shell]` and restart. The default coding and Bash tools suffice. If you use a strict allowlist, include both there. Enable Docker in **Settings → Workspace** and save to check the engine, image, and volume. Select **Docker** in the composer. Ask for `pwd`, approve when prompted and expect `/workspace`. [Switching locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) leaves files and routines in place. [The Docker project](/handbook/the-docker-project/) follows what the engine starts for each call. <Source file="docs/deployment.md" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+Configure `[extensions.project_shell]` and restart. A strict allowlist must include the coding and Bash tools. Enable Docker in **Settings → Workspace** and save to check the engine, image, and volume. Select **Docker** in the composer. Ask for `pwd`, approve when prompted and expect `/workspace`. [Switching locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) leaves files and routines in place. [The Docker project](/handbook/the-docker-project/) follows what the engine starts for each call. <Source file="docs/deployment.md" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 <DeepDive title="How the local rootless Docker socket reaches the service">
 
@@ -204,7 +201,7 @@ The unit’s default home protection hides the socket under `/run/user`. The gui
 
 </DeepDive>
 
-A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart Pilot after TOML changes. With the local socket drop-in, restart Pilot if Docker started later or replaced its socket. <Source file="docs/deployment.md" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart Pilot after TOML changes. <Source file="docs/deployment.md" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="Which external services the host needs to reach">
 
@@ -219,6 +216,8 @@ If a lookup fails, the tool result names the service that could not be reached o
 </DeepDive>
 
 ## Update the build alongside the server
+
+**Check for updates** in **Settings → Account** tells you when a newer version is out. It can’t install one over a checkout, so update this setup by hand. <Source file="packages/web/src/lib/Updates.svelte" />
 
 For a UI-only change on a running server, rebuild just the client with the deployed base path, for example `pnpm --filter @starbayhq/pilot-web build --base=/ai/`, then reload the page. Stop Pilot before a full build. A running process can still need files that a rebuild replaces. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
 
@@ -249,7 +248,7 @@ Once the service is live, where does your browser’s trust end and a model’s 
 
 <Recap>
 
-- `pnpm dev` watches the source. `pnpm build` builds both packages and `pnpm start` runs the server bundle.
+- The install line suits your own computer. A server with its own address runs Pilot from a built checkout.
 - Caddy owns the public HTTPS connection. Pilot checks the public origin and mounts the routes at the path recorded by the build.
 - systemd runs Pilot under its own account and manages state and cache directories. Enable and verify project locations in **Settings → Workspace**.
 

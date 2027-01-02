@@ -24,11 +24,11 @@ export const jobs = {
 };
 
 export const pins = [
-  {text: '"@earendil-works/chord": "catalog:",\n"@earendil-works/pi-ai": "catalog:",\n"@earendil-works/pi-codemode": "catalog:",\n"@earendil-works/pi-durable":\n  '},
+  {text: '"@earendil-works/chord": "catalog:",\n"@earendil-works/pi-ai": "catalog:",\n"@earendil-works/pi-codemode": "catalog:",\n"@earendil-works/pi-durable": '},
   {text: '"catalog:"', id: 'catalog', label: 'Look up a version', body: '`pnpm-workspace.yaml` gives this package its exact version.'},
-  {text: ',\n"@earendil-works/pi-mcp": "catalog:",\n"@earendil-works/pi-schema":\n  "catalog:",\n"@hono/node-server": '},
+  {text: ',\n"@earendil-works/pi-images": "0.1.1",\n"@earendil-works/pi-mcp": "catalog:",\n"@earendil-works/pi-schema": "catalog:",\n"@hono/node-server": '},
   {text: '"2.2.0"', id: 'exact', label: 'Pin it here', body: 'The server manifest gives the Node adapter an exact version.'},
-  {text: ',\n"@napi-rs/canvas": "1.2.1",\n"@simplewebauthn/server": "14.2.1",\n"@starbayhq/pilot-core": '},
+  {text: ',\n"@hyzyla/pdfium": "3.0.1",\n"@simplewebauthn/server": "14.2.1",\n"@starbayhq/pilot-core": '},
   {text: '"workspace:*"', id: 'local', label: 'Use the local package', body: 'pnpm links to the core package in this checkout.'},
   {text: ','}
 ];
@@ -87,7 +87,7 @@ The **Docker** location runs shell commands and ordinary file operations in cont
 
 Pilot can still look up public documentation in a Docker chat when web access is configured. A compatible model provider can handle search. Pilot’s host can also ask Exa for search results or Jina Reader for the contents of a page. These calls run outside the project containers. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-On a fresh install, every location starts off. An existing database does not enable locations when workspace settings are missing. The host probes enabled locations at startup. A location that fails to connect stays enabled and appears as unavailable. The owner can choose **Retry connection** in Settings when a connection error is shown. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Every location starts off. The host probes enabled locations at startup. A location that fails to connect stays enabled and appears as unavailable. The owner can choose **Retry connection** in Settings when a connection error is shown. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="How the host assembles the runtime">
 
@@ -107,9 +107,9 @@ The other Pi packages show up at narrower boundaries. The app uses Pi Schema to 
   <Anatomy id="cast-pins" title="Three ways to name a dependency" lang="json" parts={pins} source={{file: 'packages/server/package.json'}} />
 </Figure>
 
-The root `package.json` gives `pnpm build` two jobs. Vite bundles the server into `packages/server/dist/server.mjs` and then builds the browser files in `packages/web/build/`. Run `pnpm start` to start the server bundle. It checks for the browser files before opening the workspace. <Source file="package.json" /> <Source file="packages/server/src/host.ts" />
+The root `package.json` gives `pnpm build` two jobs. Side by side, Vite bundles the server into `packages/server/dist/server.mjs` and builds the browser files in `packages/web/build/`. Run `pnpm start` to start the server bundle. It checks for the browser files before opening the workspace. <Source file="package.json" /> <Source file="packages/server/src/host.ts" />
 
-The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins all six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.5"` gives the exact version in the manifest itself. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
+The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.7"` gives the exact version in the manifest itself. So does `pi-images`, which has version numbers of its own. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
 
 One of those entries, `pi-mcp`, lets the host talk to a program or web service through the <Term id="mcp">Model Context Protocol (MCP)</Term>. [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot can search a Discourse forum for you. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
@@ -129,8 +129,9 @@ When a feature catches your eye, start with the file that handles it and look at
 | --- | --- |
 | Sign in with a passkey | SimpleWebAuthn helps the browser ask for a passkey in `Access.svelte` and the server verify the response in `passkeys.ts`. |
 | Read a formatted answer | Marked turns Markdown into HTML and DOMPurify cleans it in `Markdown.svelte`. |
-| Send a PDF | PDF.js reads pages and `@napi-rs/canvas` supplies the canvas for rendering in `pdf-worker.ts`. |
+| Send a PDF | PDFium reads the text and draws the pages in `pdf-worker.ts`. |
 | Upload an image | Pi’s image helpers check dimensions and orientation in `images.ts`. |
+| Sign in on your phone | `uqr` draws the QR code in `SignInLink.svelte`. |
 | Start with a config file | `smol-toml` parses it in `config-file.ts`. |
 | Schedule a repeating prompt | Pilot interprets the five cron fields in `routine-schedule.ts` and uses Node’s `Temporal` API for local time. |
 | Load instructions | Node’s `readFile` reads plain Markdown in `agent.ts`. |
@@ -139,7 +140,7 @@ When a feature catches your eye, start with the file that handles it and look at
 
 The passkey server asks SimpleWebAuthn to verify the browser’s assertion, including user verification. The browser imports its companion package in the sign-in screen. In a reply, `Markdown.svelte` creates the parser and sanitizes the resulting HTML before displaying it. <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/web/src/lib/Access.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" />
 
-The PDF worker opens the document and creates a canvas sized for the page. For images, `imageInfo()` reads the header and `processImage()` prepares what the model sees. The decoding runs in a separate thread, `image-worker.ts`, which the server can end if an image takes too long. An animated image contributes a single frame. The original upload stays available in the chat. <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/images.ts" />
+`@hyzyla/pdfium` is PDFium compiled to WebAssembly, so it needs no build for your processor. The worker draws each page with it and passes the pixels to `pi-images`, which makes them small enough for the model. For images, `imageInfo()` reads the header and `processImage()` prepares what the model sees. The decoding runs in a separate thread, `image-worker.ts`, which the server can end if an image takes too long. An animated image contributes a single frame. The original upload stays available in the chat. <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/images.ts" />
 
 Two kinds of text get different treatment. `readConfigFile()` parses the operator’s settings as TOML. `loadAgent()` reads instructions as plain Markdown. A routine has its own parser, `cron()`, which checks each field before it looks for a matching date. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/routine-schedule.ts" />
 

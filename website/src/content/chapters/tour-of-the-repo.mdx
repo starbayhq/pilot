@@ -13,6 +13,7 @@ export const checkout = [
         {name: 'contracts.ts', note: 'Shared shapes and helpers', body: 'Look here for `ConversationSnapshot` or `messageLimit`.'},
         {name: 'chat.ts', note: 'Defines the saved chat record'},
         {name: 'direct-messages.ts', note: 'Telegram chats, receipts and replies'},
+        {name: 'jobs.ts', note: 'Rules for a job', body: '`job-retry.ts` tries again after a failure that passes, such as an overloaded provider.'},
         {name: 'unread.ts', note: 'Remembers which results you haven’t seen'},
         {name: 'view.ts', note: 'Turns saved state into views'}
       ]},
@@ -35,9 +36,13 @@ export const checkout = [
         {name: 'project-tool-definitions.ts', note: 'Shared tool definitions for Bash and Git clone'},
         {name: 'project-shell.ts', note: 'Runs isolated Docker tools'},
         {name: 'public-web.ts', note: 'Host tools for Exa search and Jina Reader'},
-        {name: 'extensions/', note: 'Host modules', children: [
-          {name: 'eclipse/', children: [{name: 'notes.mjs', note: 'HTTP routes and SQLite storage for Notes'}]}
-        ]}
+        {name: 'project-git.ts', note: 'Commits, pushes and prepares a pull request'},
+        {name: 'project-copies.ts', note: 'Separate copies as Git worktrees'},
+        {name: 'addons.ts', note: 'Loads add-ons and applies changes while Pilot runs', body: '`addon-routes.ts` serves Settings → Add-ons. `addon-tools.ts` lets a chat write an add-on.'},
+        {name: 'service-command.ts', note: 'The background service'},
+        {name: 'updates.ts', note: 'Update in Settings'},
+        {name: 'sign-in.ts', note: 'Makes a sign-in link in the terminal'},
+        {name: 'phone-access.ts', note: 'Opens Pilot to your phone through Tailscale'}
       ]},
       {name: 'test/', kind: 'dir', note: 'Routes, startup and tools'}
     ]},
@@ -45,9 +50,10 @@ export const checkout = [
       {name: 'src/', open: true, children: [
         {name: 'main.ts', note: 'Mounts the app'},
         {name: 'App.svelte', note: 'Layout and dialogs', body: 'App creates ChatWorkspace. Follow send() and #select() in lib/chat-workspace.svelte.ts.'},
+        {name: 'addons/', children: [{name: 'notes/', kind: 'dir', note: 'The editor of the Notes add-on'}]},
         {name: 'extensions/', note: 'Bundled UI extensions', children: [
           {name: 'prompt-starters/', kind: 'dir', note: 'Editable prompts'},
-          {name: 'eclipse/', kind: 'dir', note: 'New chat panel, palettes and Markdown notebook'},
+          {name: 'eclipse/', kind: 'dir', note: 'New chat panel, palettes and fonts'},
           {name: 'discourse/', kind: 'dir', note: 'Forum setup form, loaded on demand'}
         ]},
         {name: 'lib/', note: 'Components and client helpers', children: [
@@ -55,6 +61,7 @@ export const checkout = [
           {name: 'message-delivery.ts', note: 'Sends text, files and answers'},
           {name: 'Sidebar.svelte', note: 'The chat list on the left'},
           {name: 'SidePanel.svelte', note: 'The tabs and links on the right'},
+          {name: 'Addons.svelte', note: 'The Settings → Add-ons panel'},
           {name: 'DeveloperWorkspace.svelte', note: 'The Settings → Workspace panel'},
           {name: 'McpAdd.svelte', note: 'Logbook and the general MCP setup form'},
           {name: 'workspace-choice.ts', note: 'Location options, remembered projects and Docker shell hint'}
@@ -62,6 +69,11 @@ export const checkout = [
       ]},
       {name: 'test/', kind: 'dir', note: 'Client behavior tests'}
     ]}
+  ]},
+  {name: 'addons/', note: 'Add-ons that come with Pilot', children: [
+    {name: 'goal/', kind: 'dir', note: 'Works toward a goal over several replies'},
+    {name: 'notes/', kind: 'dir', note: 'HTTP routes and SQLite storage for Notes'},
+    {name: 'palettes/', kind: 'dir', note: 'Color themes without code'}
   ]},
   {name: 'agents/', kind: 'dir', note: 'The shared chat.md instructions'},
   {name: 'patches/', kind: 'dir', note: 'Changes to Pi Durable, Pi AI and Chord'},
@@ -72,6 +84,8 @@ export const checkout = [
   {name: 'examples/', note: 'Code to read or adapt', children: [{name: 'tools/', children: [{name: 'clock.mjs', note: 'A host tool example'}]}]},
   {name: 'scripts/', note: 'Project utilities', children: [
     {name: 'first-start.mjs', note: 'Installs dependencies, builds Pilot and starts it'},
+    {name: 'install.sh', note: 'What the install line runs'},
+    {name: 'release.ts', note: 'Packs the archive that people download'},
     {name: 'telegram-id.mjs', note: 'Finds your Telegram user ID'},
     {name: 'ui-extension.mjs', note: 'Manages external UI extensions'}
   ]},
@@ -121,7 +135,7 @@ Say you want to change what happens when you press Send. You could start by sear
 
 Start at `packages/web/src/main.ts`, which mounts `App.svelte`. App opens dialogs and connects both sidebars to the thread and composer. To follow a send, open `lib/chat-workspace.svelte.ts`. Its `send()` method hands the HTTP requests to `message-delivery.ts`. Its `#select()` method starts the watch for the chat you opened. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-Open `packages/server/src/host.ts` if the question is what Pilot starts with. It reads the settings and instructions, sets up the available tools, and gives the runtime to Hono. Move to `app.ts` to see what the browser can ask the server to do. For project tools, follow `loadWorkspaceLocations()` to see how the host opens a <Term id="workspace-location">location</Term> and routes a call. For **Docker**, follow command execution into `project-shell.ts`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+Open `packages/server/src/host.ts` if the question is what Pilot starts with. It reads the settings and instructions, loads add-ons, sets up the available tools, and gives the runtime to Hono. Move to `app.ts` to see what the browser can ask the server to do. For project tools, follow `loadWorkspaceLocations()` to see how the host opens a <Term id="workspace-location">location</Term> and routes a call. For **Docker**, follow command execution into `project-shell.ts`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Open `packages/core/src/index.ts` if the question is whether a message should be accepted. Core applies the rules for the conversation and uses Pi Durable to keep its state. Core also has tools of its own. For instance, the read-only workspace tools are in `workspace.ts`. Start with the name the agent sees and trace it to the code that runs it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace.ts" />
 
@@ -184,10 +198,13 @@ The browser’s `apiPath()` prefixes routes with the build’s base URL and `api
 | The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
 | The chat screen | `packages/web/src/App.svelte` assembles the right sidebar. Look in `lib/SidePanel.svelte` for tab navigation and `lib/SideTasks.svelte` for the calls behind a line of activity. |
 | A branch or Markdown export | `branch()` in `packages/core/src/index.ts` and `chatExport()` in `packages/core/src/chat-export.ts` |
-| Changes since the last commit | `packages/server/src/project-changes.mjs` reads the project. `packages/web/src/lib/Changes.svelte` displays the comparison. |
+| What the **Changes** tab shows | `packages/server/src/project-changes.mjs` reads the project, and `reply-snapshots.ts` remembers it from before a reply. `packages/web/src/lib/Changes.svelte` displays the comparison. |
+| The rules for a [job](/handbook/jobs/) | `packages/core/src/jobs.ts`. The form is `packages/web/src/lib/JobSetup.svelte`. |
+| How an [add-on](/handbook/add-ons/) loads | `packages/server/src/addon-files.ts` checks its files and `addons.ts` runs it |
+| What happens on **Update** | `packages/server/src/updates.ts`, which runs `scripts/install.sh` of the newer version |
 | What **Needs attention** lists | `packages/core/src/unread.ts` keeps the results. `packages/web/src/lib/chat-workspace.svelte.ts` reports what you’ve seen. |
 | The Bash tool for a Docker project | `packages/server/src/project-shell.ts` |
-| Pilot’s optional Exa search and Jina Reader tools | `packages/server/src/public-web.ts` |
+| Exa search and the Jina Reader tool | `packages/server/src/public-web.ts` |
 | A server default | `packages/server/src/config.ts` for settings, `packages/server/src/builtins.ts` for the default extensions |
 
 <Callout type="try" title="Find the send route in your checkout">
@@ -209,13 +226,13 @@ Read `config.example.toml` for an example. Follow the fallback in `loadConfig()`
 
 <DeepDive title="Why a host module can change which files run">
 
-The server bundle starts in `start.mjs`. If the operator explicitly enables a configured host module, startup imports the source version of `host.ts`. A host module imports the installed Pi packages. Loading the host from source lets both use the same Pi registry for signals. <Source file="packages/server/src/start.mjs" />
+The server bundle starts in `start.mjs`. If the operator explicitly enables a configured host module, startup imports the source version of `host.ts`. A host module imports the installed Pi packages. Loading the host from source lets both use the same Pi registry for signals. A Pilot from the install line comes without the source, so there it asks you to make an [add-on](/handbook/add-ons/) instead. An add-on gets Pi from Pilot and runs in either. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/addons.ts" />
 
 To find the three changesets Pilot applies to Pi at install time, look under `patchedDependencies` in `pnpm-workspace.yaml`. The files in `patches/` cover Pi Durable’s runtime, Pi AI’s requests and ChatGPT sign-in, and how deeply saved data can nest. [What Pi gives you](/handbook/what-pi-gives-you/) explains how they affect a chat. <Source file="pnpm-workspace.yaml" />
 
 </DeepDive>
 
-If you want to change how Pilot is asked to work, open `agents/chat.md`. It is plain Markdown, with no settings frontmatter. The host reads the configured instruction file at startup, so changes require a restart. Operational guides live in `docs/`, and Linux deployment files live in `deploy/linux/`. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/host.ts" />
+If you want to change how Pilot is asked to work, open `agents/chat.md`. It is plain Markdown, with no settings frontmatter. To keep your own version, put it in `agents/chat.md` beside your `config.toml`. The host reads the file at startup, so changes require a restart. Operational guides live in `docs/`, and Linux deployment files live in `deploy/linux/`. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/config.ts" />
 
 ## Find a test that crosses the same boundary
 
@@ -231,7 +248,7 @@ If a behavior depends on a restart, look for the recovery test as well as the te
 
 The app test subscribes to a conversation, sends a message, waits for the run to start, closes the stream, and opens a fresh one. It asserts that your accepted message and Pilot’s reply are both in the result. The recovery suite starts a separate process and stops it during work. Its replacement opens the saved store and verifies the recovered result. These test different boundaries even though both start with a send. <Source file="packages/server/test/app.test.ts" /> <Source file="tests/recovery.test.ts" />
 
-The root script runs Vitest for `pnpm test` and Playwright for `pnpm test:e2e`. Package checks type-check the source without producing a server build. The root check also covers the shared tests. That gives you distinct places to look for a type mismatch, a route regression, or a browser flow. <Source file="package.json" /> <Source file="tsconfig.base.json" />
+The root script runs Vitest for `pnpm test` and Playwright for `pnpm test:e2e`. `pnpm test:all` builds Pilot and runs both at once. Package checks type-check the source without producing a server build. The root check also covers the shared tests. That gives you distinct places to look for a type mismatch, a route regression, or a browser flow. <Source file="package.json" /> <Source file="tsconfig.base.json" />
 
 The workspace tree also holds tests for behaviors that do not need a browser. Core’s package tests can exercise runtime decisions directly, and the separate stream suite checks the versioned updates that cross the HTTP boundary. Before adding a browser case, check whether the behavior lives at one of those smaller boundaries. <Source file="packages/core/test/runtime.test.ts" /> <Source file="tests/sse-delta.test.ts" />
 

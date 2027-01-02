@@ -15,12 +15,12 @@ export const configuration = [
   { id: 'storage', label: 'Private state', text: '[storage]', body: 'Relative to the directory containing this file. Keep it outside the web build.' },
   { text: '\ndata_dir = "./data"\n' },
   { text: '\n' },
-  { id: 'agent', label: 'Agent instructions', text: '[agent]', body: 'The server reads one plain Markdown instruction file at startup.' },
+  { id: 'agent', label: 'Agent instructions', text: '[agent]', body: 'The server reads one plain Markdown instruction file at startup. Leave this table out to use the file that comes with Pilot.' },
   { text: '\ninstructions = "./agents/chat.md"\n' },
   { text: '\n' },
   { id: 'telegram', label: 'Telegram destinations', text: '# [telegram]\n# routine_channel = "@my_channel"\n# dm_user_id = 123456789\n', body: 'You can leave this out and connect your own account in Settings. The channel receives routine outcomes from this host. The user ID sets your account here instead, so Settings can’t change it. Both use the bot token supplied to the server.' },
   { text: '\n' },
-  { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional. Supply the matching key to the server before enabling a model. IDs must exist in the pinned Pi AI catalog.' },
+  { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional, because **Settings → Providers** can enable models too. IDs must exist in the pinned Pi AI catalog.' },
   { text: '\nmax_concurrent_runs = 2\n' },
   { id: 'turns', label: 'Chat turn cap', text: '# max_turns = 200', body: 'Leave this commented for the project and chat defaults. A cap above one reserves the last turn for the answer.' },
   { text: '\n' },
@@ -32,24 +32,24 @@ export const configuration = [
   { id: 'extensions', label: 'Customize capabilities', text: '[extensions]', body: 'add keeps the defaults and includes named capabilities. disabled removes named capabilities. This example swaps the clock implementation while keeping web, delegation and project tools.' },
   { text: '\nadd = ["example.clock"]\ndisabled = ["pilot.clock"]\n# coding_root = "./my-project"\n# workspace_root = "./workspace"\n' },
   { text: '\n' },
-  { id: 'modules', label: 'Module paths', text: '[extensions.modules]', body: 'Quotes keep the dotted extension name together as one key. This table gives the host the path to the clock module. The add list above tells it to load the module. Both clocks define current_time, so disable pilot.clock when enabling example.clock.' },
+  { id: 'modules', label: 'Module paths', text: '[extensions.modules]', body: 'Quotes keep the dotted extension name together as one key. This table gives the host the path to the clock module. The add list above tells it to load the module, which needs a Pilot built from source. Both clocks define current_time, so disable pilot.clock when enabling example.clock.' },
   { text: '\n"example.clock" = "./examples/tools/clock.mjs"\n' },
   { text: '\n' },
   { id: 'docker', label: 'Docker backend', text: '[extensions.project_shell]', body: 'The engine needs a local Linux image and a writable plain local volume. Choose this table or the SSH recipe below. Pilot rejects a file with both.' },
   { text: '\nimage = "node:22-bookworm"\nvolume = "pilot-project"\nallow_git_clone = false\n\n' },
-  { id: 'mcp', label: 'Owner’s MCP file', text: '# [mcp]\n# config = "mcp.json"', body: 'Use **Settings → MCP servers** without this table. For a separate file, uncomment these lines, add each `mcp.<server>` name to `extensions.add` and restart.' }
+  { id: 'mcp', label: 'Owner’s MCP file', text: '# [mcp]\n# config = "mcp.json"', body: 'Use **Settings → MCP** without this table. For a separate file, uncomment these lines, add each `mcp.<server>` name to `extensions.add` and restart.' }
 ];
 
 <Lede>
 
-You’ve built Pilot and opened your first chat. Now you want it to use your model key, or you want Pilot to work in a project. If you start Pilot from the checkout with the default config path, open or create `config.toml` beside `package.json`.
+You’ve installed Pilot and had your first chat. Model keys, project folders and add-ons are in **Settings**. For a longer time limit, passkeys or a development machine over SSH, create `config.toml` in `~/pilot`. If you built Pilot from source, it goes beside `package.json`.
 
 </Lede>
 
 <Learn>
 
 - Choose the file Pilot reads and tell where its relative paths lead.
-- Set the listener, browser origin, sign-in mode, and model credentials.
+- Set the listener, browser origin and sign-in mode, and choose where model keys go.
 - Set turn and time limits and see when an existing chat picks up changes.
 - Enable an extension, configure a project destination, and find where the owner chooses where work runs.
 
@@ -61,13 +61,13 @@ You’ve built Pilot and opened your first chat. Now you want it to use your mod
   <Anatomy id="config-file" title="Illustration · A complete config.toml" lang="toml" parts={configuration} />
 </Figure>
 
-The file uses <Term id="toml">TOML</Term>. A line such as `[storage]` opens a table, and the lines beneath it belong to that table until the next heading. A line starting with `#` is a comment. The figure spells out settings you can normally leave out, so you can see where to put an override. <Source file="config.example.toml" />
+The file uses <Term id="toml">TOML</Term>. A line such as `[storage]` opens a table, and the lines beneath it belong to that table until the next heading. A line starting with `#` is a comment. You can normally leave out the settings in the figure. <Source file="config.example.toml" />
 
-Pilot looks for `config.toml` in the directory where the process starts. If that file is absent, it uses the defaults. To keep a separate configuration elsewhere, set `PILOT_CONFIG` as an <Term id="environment-variable">environment variable</Term>, a value passed to the process at startup. Once you name a file explicitly, it must exist. Relative data, instruction, read-root, module, and SSH config paths start at the selected file’s directory. A relative `PILOT_CONFIG` itself is resolved from the process’s working directory. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/server/src/config.ts" />
+Pilot looks for `config.toml` in the directory where the process starts, which is `~/pilot` after the one-line install. If that file is absent, it uses the defaults. To keep a separate configuration elsewhere, set `PILOT_CONFIG` as an <Term id="environment-variable">environment variable</Term>, a value passed to the process at startup. Once you name a file explicitly, it must exist. Relative data, instruction, read-root, module, and SSH config paths start at the selected file’s directory. A relative `PILOT_CONFIG` itself is resolved from the process’s working directory. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/server/src/config.ts" />
 
-<Callout type="try" title="Read the example beside your own file">
+<Callout type="try" title="Copy the lines you need from the example">
 
-From the Pilot checkout, open `config.example.toml`. It shows commented settings you can copy into your own `config.toml`. Restart Pilot after editing so the host reads the new values. <Source file="docs/server.md" />
+`config.example.toml` explains every setting. You’ll find it in `~/pilot/app/` in the folder of your version, or at the top of a checkout. Copy single settings, because its `instructions` line expects an `agents/chat.md` beside your own file. Then run `~/pilot/pilot service restart` so the host reads the new values. <Source file="scripts/release.ts" /> <Source file="packages/server/src/service-command.ts" />
 
 </Callout>
 
@@ -109,7 +109,8 @@ An *origin* is the scheme, hostname, and port at the start of a browser address.
 | `server.origin` | URL string | HTTP URL of the listener | Use HTTPS, or HTTP with `localhost`, `127.0.0.1`, or `[::1]`. Supply the origin alone, without credentials, a query, a fragment, or a path prefix. Pilot checks the parsed URL and stores its normalized origin for browser write checks and passkeys. |
 | `server.auth` | String | `token` | `token` or `passkey`. For passkeys use HTTP at `localhost` or HTTPS with a hostname. IP literals and names ending in a dot are rejected. |
 | `storage.data_dir` | Path string | `./data` | Private <Term id="data-directory">data directory</Term>. Keep it outside the built web files. |
-| `agent.instructions` | Path string | `agents/chat.md` | Plain Markdown instruction file. |
+| `agent.instructions` | Path string | `agents/chat.md` beside the file, or else the one that comes with Pilot | Plain Markdown instruction file. |
+| `agent.model` | `provider/model` string | Unset | Model for new chats. It must be available when Pilot starts. |
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
@@ -122,24 +123,26 @@ Above 1, [the runtime](/handbook/the-core-runtime/) reserves the last turn for t
 | `run_timeout_ms` | Integer | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms. Approval waits and bounded commands have separate timers. A streaming reply gets up to 90 extra seconds. |
 | `worker_max_turns` | Integer | 200 with a project, 100 otherwise | 1–500 turns per assignment. |
 | `worker_timeout_ms` | Integer | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms per assignment. Approvals and bounded workspace commands use separate timers. |
-| `openai_model` | Nonblank string | Unset | Pi AI OpenAI catalog ID. Requires `OPENAI_API_KEY` and takes the place of the ChatGPT connection. |
-| `deepseek_model` | Nonblank string | Unset | Pi AI DeepSeek catalog ID such as `deepseek-flash`. Requires `DEEPSEEK_API_KEY`. Can be used alongside either OpenAI mode. |
+| `openai_model` | Nonblank string | Unset | Pi AI OpenAI catalog ID. Needs an API key and takes the place of the ChatGPT connection. |
+| `deepseek_model` | Nonblank string | Unset | Pi AI DeepSeek catalog ID such as `deepseek-flash`. Needs an API key. Can be used alongside either OpenAI mode. |
 | `api_models` | Array of strings | Unset | Unique `provider/model` IDs, up to 160 characters each, without whitespace. Lists the extra models available in **Runtime**. |
+| `providers` | Array of tables | Unset | Other servers with OpenAI’s Chat Completions API. Each `[[runtime.providers]]` has an `id`, `name`, `base_url` and `models`, and optionally `api_key_env`. |
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/models.ts" />
 
-To offer extra models, list the ones you want under `[runtime]` and set their keys in the server environment. A key alone leaves the model out of the picker. Startup checks each ID against the installed Pi catalog. Unsupported providers, unknown models and missing keys stop startup. <Source file="packages/core/src/api-models.ts" />
+To offer extra models, set up a provider with your key in **Settings → Providers** and browse its models. They work at once. To manage them on the host instead, list them under `[runtime]` and set their keys in the server environment. Settings override the host’s entry for a provider until you choose **Restore server settings**. A missing key or unknown model shows up there. An unsupported provider in `api_models` stops startup. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/web/src/lib/ModelProviders.svelte" />
 
 | Example entry in `api_models` | Server environment variable |
 | --- | --- |
 | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| `fireworks/auto` | `FIREWORKS_API_KEY` |
 | `google/gemini-3.5-flash` | `GEMINI_API_KEY` |
 | `opencode-go/kimi-k3` | `OPENCODE_API_KEY` for a paid OpenCode Go plan |
 | `openrouter/anthropic/claude-sonnet-4.6` | `OPENROUTER_API_KEY` |
 
 <Source file="config.example.toml" />
 
-New chats prefer a connected ChatGPT account, then configured OpenAI and DeepSeek models, then the first extra model outside OpenCode Go. Otherwise they use **Local echo**. Choose Go explicitly in **Runtime** for messages you send yourself. Pause active routines before switching. Go chats can’t delegate, schedule prompts or answer Telegram messages. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" />
+Without `agent.model`, new chats prefer a connected ChatGPT account, then configured OpenAI and DeepSeek models, then the first model in `api_models` outside OpenCode Go, then Grok. After those come other models from Settings and your own servers, and finally **Local echo**. Choose Go yourself in **Runtime**. Go chats can’t delegate, schedule prompts or answer Telegram messages. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" />
 
 <DeepDive title="When a saved chat picks up a new limit">
 
@@ -151,7 +154,7 @@ Core applies the current turn cap at admission, even for saved chats. Each deleg
 
 ## Telegram destinations
 
-**Set up Telegram** in Settings connects your account without this table. Use the table for a routine channel, or to set your account on the host. For either, supply the bot’s BotFather token in `PILOT_TELEGRAM_BOT_TOKEN` in the server environment and restart. A configured destination with a missing or malformed token stops startup. After creating the clients, `host.ts` removes that variable from the environment that local workspace commands inherit. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
+**Set up Telegram** in Settings connects your account without this table. Use the table for a routine channel, or to set your account on the host. For either, supply the bot’s BotFather token in `PILOT_TELEGRAM_BOT_TOKEN` in the server environment and restart. A configured destination with a missing or malformed token stops startup. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
 
 | Key in `[telegram]` | Accepted value | When set |
 | --- | --- | --- |
@@ -164,15 +167,11 @@ To find your ID, send `/start` to your bot privately. With the token in your env
 
 ## Extensions and their backends
 
-`builtins.ts` lists 14 defaults, including `pilot.mcp` for [MCP servers in Settings](/handbook/mcp-tools/). Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
+`builtins.ts` lists the defaults, such as `pilot.mcp` for [MCP servers in Settings](/handbook/mcp-tools/) and `pilot.add-ons`, which lets a chat write an [add-on](/handbook/add-ons/). Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
-`pilot.questions` lets the agent finish a turn with up to three questions. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
+**Settings → Add-ons** turns add-ons such as Notes on and off for everyone, without a restart. The lists here are for the built-in extensions and your own modules. Disable `pilot.add-ons` to keep chats from writing add-ons and Settings from adding them. <Source file="packages/server/src/addon-routes.ts" /> <Source file="packages/server/src/builtins.ts" />
 
-**Eclipse Notes.** Pilot serves the [Markdown notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) by default. To turn it off for everyone, add `"eclipse"` to `extensions.disabled`, restart Pilot and reload the page. The welcome panel and palettes still work. If you use a strict `extensions.enabled` list, include `"eclipse"` to keep Notes available. With a connected `mcp.logbook` server, Logbook takes the place of Notes. <Source file="docs/server.md" /> <Source file="packages/server/test/extension-config.test.ts" /> <Source file="tests/browser/eclipse.spec.ts" />
-
-`pilot.routines` gives eligible top-level chats scheduling tools by default, even without a workspace. Opt out with `extensions.disabled`, or include it in a strict `extensions.enabled` list to grant access. UI and API scheduling remain available when these tools are disabled. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
-
-[Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
+`pilot.routines` gives eligible top-level chats scheduling tools by default, even without a workspace. Opt out with `extensions.disabled`, or include it in a strict `extensions.enabled` list to grant access. You can still schedule prompts yourself when these tools are disabled. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 Configure **SSH machine** or **Docker** in TOML. Enable a <Term id="workspace-location">location</Term> in **Settings → Workspace** and choose the default for new chats. **This machine** needs no TOML table. In passkey mode, confirm with your passkey. Approved commands run as Pilot’s service user and can read chats, saved logins and API keys. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
@@ -181,7 +180,7 @@ Configure **SSH machine** or **Docker** in TOML. Enable a <Term id="workspace-lo
 | `extensions.add` | Array of nonblank strings | `[]` | Adds named extensions and inherits future defaults. |
 | `extensions.disabled` | Array of nonblank strings | `[]` | Removes named capabilities from the defaults. Cannot overlap `add`. |
 | `extensions.enabled` | Array of nonblank strings | Unset | Strict allowlist replacing all defaults. Logs a warning. Cannot coexist with `add` or `disabled`, even if empty. |
-| `extensions.modules` | Name-to-path table | Empty | Maps custom names to local module paths. Names and paths must be nonblank. Both are trimmed. An `eclipse` entry overrides the bundled path and requires explicit enablement. |
+| `extensions.modules` | Name-to-path table | Empty | Maps custom names to local module paths. Names and paths must be nonblank. Both are trimmed. Needs a Pilot built from source. |
 | `mcp.config` | Path string | Unset | Required in `[mcp]`. Programs and web servers in a separate JSON file relative to the TOML file. [Example](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). |
 | `extensions.workspace_root` | Path string | Unset | Required with `pilot.workspace`. Dedicated read-only text root. |
 | `extensions.coding_root` | Path string | Unset | Required with `pilot.project-read`. Host project directory for reading and search. |
@@ -190,7 +189,7 @@ Configure **SSH machine** or **Docker** in TOML. Enable a <Term id="workspace-lo
 
 <Source file="packages/server/src/config.ts" />
 
-Pilot saves the enabled locations, default location, web access defaults, **Start new chats in YOLO mode** preference and your assistant’s name in `workspace-settings.json` in the data directory. Without this file all locations start disabled, even with an existing database. New workspace chats ask for approval by default. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Pilot saves the enabled locations, opened folders, default location, web access defaults, **Start new chats in YOLO mode** preference and your assistant’s name in `workspace-settings.json` in the data directory. New workspace chats ask for approval by default. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="The accepted names and paths inside each backend">
 
@@ -218,15 +217,17 @@ Canonical here means the Linux path already has its normalized spelling, with no
 
 <DeepDive title="Which extension settings stop startup and which warn">
 
-`loadConfig()` takes the defaults and reserved names from `builtins.ts`. Entries marked `optIn` start off. For each entry with a `flag`, the loader tells Core whether the extension is enabled. These flags control delegation, routines, questions and hosted search. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" />
+`loadConfig()` takes the defaults and reserved names from `builtins.ts`. Entries marked `optIn` start off. For each entry with a `flag`, the loader tells Core whether the extension is enabled. These flags control delegation, routines, hosted search and `pilot.questions`, with which the agent can end a turn with up to three questions. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/questions.ts" />
+
+[Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
 The loader trims extension names and rejects duplicates. Use the exact name, such as `pilot.bash`, in every list. An unknown name stops startup, and a name cannot be both added and disabled. <Source file="packages/server/src/config.ts" />
 
 Even a disabled module needs a registered path. Disabled `mcp.<server>` entries need `[mcp]` and valid names. Module keys must be unique after trimming. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
 
-`[extensions.modules]` cannot replace a built-in, even a disabled one. The exception is `eclipse`. A path for it replaces the bundled path. To use that file, select `"eclipse"` in `add` or in your strict `enabled` list. A path alone leaves Notes off. To switch to the bundled module, remove the path, keep `"eclipse"` in any strict allowlist and restart Pilot. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
+`[extensions.modules]` cannot replace a built-in, even a disabled one. <Source file="packages/server/src/config.ts" />
 
-The production bundle reads the TOML file before calling `start()`. When `add` or `enabled` selects a name from `[extensions.modules]`, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. A path alone doesn’t select a module. Bundled Eclipse needs no custom path. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
+The production bundle reads the TOML file before calling `start()`. When `add` or `enabled` selects a name from `[extensions.modules]`, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. A path alone doesn’t select a module. The one-line install comes without the source, so there startup ends and suggests an add-on instead. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
 
 By default, `pilot.mcp` lets signed-in users add <Term id="mcp">MCP</Term> servers in Settings, including programs that run as Pilot’s system user. Disable it or omit it from a strict allowlist to hide the tab and ignore those entries. Servers selected from your own file still work. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -242,11 +243,11 @@ The `pilot.public-web` entry in `builtins.ts` loads `publicWebExtension` when en
 
 </DeepDive>
 
-## Keys belong in the server environment
+## Keys go into Settings or the server environment
 
-<Callout type="gotcha" title="A model ID is only half the setting">
+<Callout type="gotcha" title="The background service doesn’t see your terminal’s variables">
 
-A configured API-key model requires its key at startup. Put the model ID in TOML and supply the key to the process. An OpenAI API-key model also disables ChatGPT sign-in while it is configured. [The agent and models](/handbook/agent-and-models/) covers model selection. <Source file="packages/core/src/models.ts" />
+A key you export in a terminal reaches Pilot only if you start it there. The background service keeps just `PATH` and `PILOT_CONFIG`. Enter model keys in **Settings → Providers** instead. Pilot stores them in `providers-auth.json` in the data directory. [The agent and models](/handbook/agent-and-models/) covers model selection. <Source file="packages/server/src/service-command.ts" /> <Source file="packages/core/src/api-models.ts" />
 
 </Callout>
 
@@ -255,8 +256,9 @@ A configured API-key model requires its key at startup. Put the model ID in TOML
 | Variable | What reads it and why |
 | --- | --- |
 | `PILOT_CONFIG` | Config loader. Selects the TOML file. |
-| `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | Model registry. Credentials for the corresponding configured API-key models. |
-| `PILOT_TELEGRAM_BOT_TOKEN` | Telegram client. BotFather token required for `dm_user_id` or `routine_channel`. A bot you connect in Settings doesn’t use it. |
+| `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` and those in the table above | Model registry. Credentials for models without a key from Settings. |
+| `OPENROUTER_API_KEY_REF` and so on | Model registry. A 1Password reference such as `op://Vault/OpenRouter/credential`. Pilot runs `op read` when it needs the key. |
+| `PILOT_TELEGRAM_BOT_TOKEN` | Telegram client. BotFather token required for `dm_user_id` or `routine_channel`. A bot you connect in Settings doesn’t use it. Startup removes it from the environment that local workspace commands inherit. |
 | `PILOT_PASSKEY_RECOVERY` | Startup. Exactly `1` requests recovery mode. It requires passkey authentication and an already enrolled passkey. |
 | `PI_OAUTH_CALLBACK_HOST` | ChatGPT login. A nonempty value other than `127.0.0.1` blocks login. |
 | `CACHE_DIRECTORY` | MCP programs. When set, Pilot keeps `mcp-home/` here. <Source file="packages/server/src/mcp-confine.ts" /> |
@@ -266,7 +268,7 @@ A configured API-key model requires its key at startup. Put the model ID in TOML
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/start.mjs" /> <Source file="docs/deployment.md" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/server/src/diagnostics-command.ts" /> <Source file="packages/server/src/coding-search.ts" />
 
-For `api_models`, supply provider API keys. Pilot rejects Claude subscription tokens. Leave `ANTHROPIC_CUSTOM_HEADERS` and `OPENAI_CUSTOM_HEADERS` unset for models using those APIs, and disable Enterprise and Vertex AI routing for Google’s generative API. <Source file="packages/core/src/api-models.ts" />
+Pilot rejects Claude subscription tokens. Leave `ANTHROPIC_CUSTOM_HEADERS` and `OPENAI_CUSTOM_HEADERS` unset for models using those APIs, and disable Enterprise and Vertex AI routing for Google’s generative API. <Source file="packages/core/src/api-models.ts" />
 
 The compile cache saves compiled JavaScript for reuse. The automatic setup uses `~/.cache/pilot-node` when the ownership and permissions checks pass. macOS skips automatic setup. <Source file="packages/server/src/start.mjs" />
 
@@ -297,7 +299,7 @@ For example, `enabled = ["pilot.web-search"]` permits only hosted search. Replac
 
 Each example stands alone. Keep your storage and sign-in settings. When switching backends, replace the previous backend table. <Source file="packages/server/src/config.ts" />
 
-**OpenAI API-key model.** Supply `OPENAI_API_KEY` to the server, then select the configured model from the composer. <Source file="docs/server.md" />
+**OpenAI API-key model.** Restart Pilot, enter the key in **Settings → Providers** and select the model from the composer. <Source file="docs/server.md" />
 
 ```toml title="Illustration · An API-key model"
 [runtime]
@@ -330,12 +332,12 @@ volume = "pilot-project"
   ]} />
 </Figure>
 
-Your local configuration is ready to read. How do you keep the same workspace running on a server where your phone can reach it? [Deploying Pilot](/handbook/deployment/) puts the host behind HTTPS.
+Your own computer is set up. How do you run Pilot on a server with an address of its own? [Deploying Pilot](/handbook/deployment/) puts the host behind HTTPS.
 
 <Recap>
 
 - Relative local paths start beside the selected TOML file. An explicitly selected missing file stops startup.
-- The listener, browser origin, and sign-in mode serve different jobs. Model keys go in the server environment.
+- The listener, browser origin, and sign-in mode serve different jobs. Model keys go into Settings or the server environment.
 - New runs use the current limits, even in saved chats.
 - `add` and `disabled` customize defaults. `enabled` pins an allowlist. TOML describes backends, and Settings enables locations.
 

@@ -25,12 +25,32 @@ You change a conversation setting and want to know whether you’ve broken an ol
 
 <Learn>
 
-- Pick the check that exercises the behavior you changed.
+- Run Pilot from its source and see your edits.
+- Pick the check that exercises the behavior you changed, and add few but reliable tests.
 - Follow an HTTP change from the schema to the browser.
 - Find the implementation and the nearest tests for common changes.
 - Recognize the version and revision a report refers to.
 
 </Learn>
+
+## Start from the source
+
+A tool, a command, a tab or a theme of your own can be an [add-on](/handbook/add-ons/). It needs no build and stays when you update Pilot. To change Pilot itself, you need Git, Node.js 26.13.1 or a later 26 release, and pnpm 12.30.1. These commands build Pilot and start it. <Source file="README.md" /> <Source file="package.json" />
+
+```sh
+git clone https://github.com/starbayhq/pilot.git
+node pilot/scripts/first-start.mjs
+```
+
+The checkout has a `data/` folder of its own. If you also use Pilot from the one-line install, both want port 1969. Give the checkout another `server.port` in its `config.toml`. <Source file="packages/server/src/config.ts" />
+
+Later, `pnpm dev` builds the web client and then watches your files. The web watcher rebuilds `packages/web/build` in place, so refresh the tab after an edit. An edit to a server or core module restarts the server. You stay signed in. <Source file="package.json" /> <Source file="packages/server/package.json" /> <Source file="packages/server/src/auth.ts" />
+
+<Callout type="gotcha" title="A full build can take files from a running Pilot">
+
+For a UI-only change on a running host, rebuild the client with `pnpm --filter @starbayhq/pilot-web build` and reload. Keep the deployed `--base` if you use one. Stop Pilot before a full build. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
+
+</Callout>
 
 ## Each check answers a different question
 
@@ -50,7 +70,7 @@ You change a conversation setting and want to know whether you’ve broken an ol
 
 Run `pnpm check` from the checkout when you change an interface. It asks each package to check its source and then type-checks `tests/`, `vitest.config.ts` and `playwright.config.ts`. This catches a field renamed on only one side of an interface. <Source file="package.json" /> <Source file="tsconfig.tests.json" />
 
-Run `pnpm test` when you want the behavior exercised directly. Vitest picks up tests under `packages/*/test/` and `tests/`. Start with a runtime test for a rule about chats, an `app.test.ts` case for a request, or a `host.test.ts` case for startup and storage. The host test for a backup, for instance, opens a copy made after the runtime closes and checks the chat title, transcript, original submission receipt and restored access token. <Source file="vitest.config.ts" /> <Source file="packages/server/test/host.test.ts" />
+Run `pnpm test` when you want the behavior exercised directly. Vitest picks up tests under `packages/*/test/` and `tests/`. Start with a runtime test for a rule about chats, an `app.test.ts` case for a request, or a `host.test.ts` case for startup and storage. <Source file="vitest.config.ts" /> <Source file="packages/server/test/host.test.ts" />
 
 <Aside>
 
@@ -58,19 +78,24 @@ To run one file, use `pnpm test packages/web/test/message-delivery.test.ts`. Aft
 
 </Aside>
 
-Use `pnpm spike` while working on recovery. It selects the same recovery file that `pnpm test` includes. The file starts a process, waits for it to reach a known point, kills it, then opens the same store in a new process. That lets the test check what actually reached disk without giving shutdown handlers a chance to finish the job. <Source file="package.json" /> <Source file="tests/recovery.test.ts" />
+Use `pnpm spike` while working on recovery. It selects the same recovery file that `pnpm test` includes. The file starts a process, waits for it to reach a known point, kills it, then opens the same store in a new process. <Source file="package.json" /> <Source file="tests/recovery.test.ts" />
 
-`pnpm build` bundles the server in `packages/server/dist/server.mjs`, then builds the web client. Run `pnpm test:e2e` against that build. Playwright runs Chromium with desktop Chrome settings in light mode and Pixel 7 settings in dark mode. Tag a test `@desktop` or `@mobile` to run it on just that device. <Source file="package.json" /> <Source file="playwright.config.ts" />
+`pnpm test:e2e` drives the built UI, so run `pnpm build` first. Playwright runs each case once in desktop Chromium. Tag a case `@mobile` to run it on a phone profile too, or `@mobile-only` to run it on the phone alone. <Source file="playwright.config.ts" />
+
+<Aside>
+
+To check a subpath such as `/ai/`, run `pnpm build --base=/ai/` before `pnpm test:e2e`. The host-backed browser fixtures read the base from the build. <Source file="CONTRIBUTING.md" />
+
+</Aside>
 
 <Callout type="try" title="Verify from the Pilot checkout">
 
-With dependencies and Playwright’s Chromium headless shell already available, run the checks in this order.
+The first command is needed once. The last one builds Pilot and runs `pnpm test` and `pnpm test:e2e` side by side, in about a minute.
 
 ```sh
+pnpm exec playwright install chromium --only-shell
 pnpm check
-pnpm test
-pnpm build
-pnpm test:e2e
+pnpm test:all
 ```
 
 <Source file="CONTRIBUTING.md" />
@@ -79,31 +104,26 @@ pnpm test:e2e
 
 These commands leave out `website/`, where the homepage and this handbook live. That folder has its own lockfile and checks. Read `website/AGENTS.md` before you change it and run the checks in `website/README.md` from inside it. If you change the install commands in Pilot’s README, change them on the homepage too. <Source file="AGENTS.md" /> <Source file="CONTRIBUTING.md" />
 
+## Add few tests, and make them reliable
+
+Cover what would hurt the user if it broke. Extend a case that is there before you write another. <Source file="CONTRIBUTING.md" />
+
+- **Pick the smallest suite that can show it.** Add a browser case only when a unit test can’t show the behavior.
+- **Wait for the event, not for time.** Advance `tests/manual-clock.ts`, Vitest’s timers or Playwright’s `page.clock` for deadlines and retries.
+- **Keep cases independent.** Each has its own temporary data, so they can run in parallel and in any order.
+- **Run a case you add five times before you commit it.** If one fails by chance and you can’t fix that, remove it.
+
+<Source file="CONTRIBUTING.md" /> <Source file="tests/manual-clock.ts" />
+
 <DeepDive title="How the two test drivers get a host of their own">
 
 `withBrowserHost()` reads `packages/web/build/pilot-base-path.txt` and starts an HTTP listener on a free loopback port. It assembles `createRuntime()` and `createApp()` inside the Playwright process, with a temporary store and a fixture token, then closes the server and runtime and removes the store. Workspace, artifact, install and most chat tests use this helper. <Source file="packages/server/test/fixtures/browser-host.ts" /> <Source file="tests/browser/install.spec.ts" /> <Source file="tests/browser/chat.spec.ts" />
 
 Tag a chat test `@launcher` to try the production build. Like the passkey tests, it then calls `launchServer()`, which starts `main.ts` with `NODE_ENV=production`, waits for `ready` and checks `/healthz`. The passkey tests complete ceremonies with Chromium’s virtual authenticator. The Markdown tests bundle their own in-memory Vite fixture to compare streamed and full rendering. <Source file="tests/browser/harness.ts" /> <Source file="tests/browser/server.ts" /> <Source file="tests/browser/passkeys.spec.ts" /> <Source file="tests/browser/markdown.spec.ts" />
 
-`tests/recovery.test.ts` forks `recovery-worker.ts` with an IPC channel so the child can tell its driver when it is ready. The driver sends SIGKILL and waits for the process to die before starting the recovery command with the same data directory. Cases cover generation, a scheduled prompt, a checkpointed tool, and delegation. On Linux and macOS with a non-root account, a second chat checks and stops a local job that outlived the first process. The tool case also tries to open the live store from a second process and checks that ownership is refused. Two more cases count requests at an independent service. One acknowledges a delivery and the other holds a <Term id="mcp">MCP</Term> lookup open. Both check that the service received the request only once across the restart. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" />
+`tests/recovery.test.ts` forks `recovery-worker.ts` with an IPC channel so the child can tell its driver when it is ready. The driver sends SIGKILL and waits for the process to die before starting the recovery command with the same data directory. Cases cover generation, a scheduled prompt, a checkpointed tool, and delegation. On Linux and macOS with a non-root account, a second chat checks and stops a local job that outlived the first process. The tool case also tries to open the live store from a second process and checks that ownership is refused. In another case, a service holds an <Term id="mcp">MCP</Term> call open and counts that it got the request only once across the restart. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" />
 
 </DeepDive>
-
-## The development command gives you two watchers
-
-`pnpm dev` builds the web client before it starts either watcher. The web watcher rebuilds `packages/web/build` in place. Refresh the tab to load that output. The server watcher runs Node with `--watch` from the repository root and uses the normal startup entry, `packages/server/src/start.mjs`. Editing server or core modules can restart the process that owns all your sessions. Sign in again when it does. <Source file="package.json" /> <Source file="packages/server/package.json" />
-
-<Callout type="gotcha" title="A refresh and a server restart are different">
-
-For a UI-only change on a running host, rebuild the client with `pnpm --filter @starbayhq/pilot-web build` and reload. Keep the deployed `--base` if you use one. Stop Pilot before a full build. A server restart drops the in-memory session even if your tab was open the whole time. <Source file="docs/customization.md" /> <Source file="packages/server/src/auth.ts" />
-
-</Callout>
-
-<Aside>
-
-To check a subpath such as `/ai/`, run `pnpm build --base=/ai/` before `pnpm test:e2e`. The host-backed browser fixtures read the base from the build. <Source file="CONTRIBUTING.md" />
-
-</Aside>
 
 ## Follow the boundary your change crosses
 
@@ -121,27 +141,30 @@ Use the runtime test to prove a chat rule and the route test to prove what an HT
 
 | Change | Implementation and tests |
 | --- | --- |
-| [Telegram messages](/handbook/telegram/) | `packages/server/src/telegram-connection.ts` mounts the setup routes and runs the poller. `telegram.ts` calls the Bot API. `packages/core/src/direct-messages.ts` handles the current chat, `/new`, receipts and replies. It calls `admission()` in `index.ts`. See `owner-alerts.ts` for alerts, `routine-notifications.ts` for channel posts and `message-delivery.ts` for retries. <br /> **Test in** `packages/server/test/telegram.test.ts` for Bot API requests, `telegram-connection.test.ts` beside it for the setup, `packages/core/test/owner-alerts.test.ts` for alerts and `packages/core/test/runtime.test.ts` for delivery after a restart or destination change. |
-| ChatGPT sign-in | `mountProviderLogin()` in `packages/server/src/provider-login.ts` registers the routes. `packages/web/src/lib/ChatGPTLogin.svelte` and `TelegramSetup.svelte` share the timer and request state in `connection-dialog.svelte.ts`. Each dialog decides when to retry or cancel. <br /> **Test in** `packages/server/test/provider-login.test.ts`, `packages/core/test/chatgpt.test.ts` and `tests/browser/chat.spec.ts`. |
-| An HTTP route | `packages/server/src/app.ts` for assembly and message handlers, with `routine-routes.ts`, `conversation-events.ts`, and `passkeys.ts` beside it for scheduling, streams and passkeys. `request-guards.ts` holds shared checks and `request.ts` supplies JSON validation and typed body middleware <br /> **Test in** `packages/server/test/app.test.ts` for base paths, guard order, bad inputs and replies, or `packages/server/test/passkeys.test.ts` for passkey ceremonies |
+| [Telegram messages](/handbook/telegram/) | `packages/server/src/telegram-connection.ts` mounts the setup routes and runs the poller. `telegram.ts` calls the Bot API. `packages/core/src/direct-messages.ts` handles the current chat, `/new`, receipts and replies. It calls `admission()` in `index.ts`. <br /> **Test in** `packages/server/test/telegram.test.ts` for Bot API requests, `telegram-connection.test.ts` beside it for the setup, `packages/core/test/owner-alerts.test.ts` for alerts and `packages/core/test/runtime.test.ts` for delivery after a restart or destination change. |
+| ChatGPT sign-in | `mountProviderLogin()` in `packages/server/src/provider-login.ts` registers the routes. `packages/web/src/lib/ChatGPTLogin.svelte` and `TelegramSetup.svelte` share the timer and request state in `connection-dialog.svelte.ts`. Each dialog decides when to retry or cancel. <br /> **Test in** `packages/server/test/provider-login.test.ts` and `packages/core/test/chatgpt.test.ts`. |
+| Installing and updating | `scripts/install.sh` for the install line, and in `packages/server/src/` `service-command.ts` for the background service, `updates.ts` for **Update**, `sign-in.ts` for links and `phone-access.ts` for Tailscale. <br /> **Test in** the files of the same names in `packages/server/test/`, `sessions.test.ts` for staying signed in and `tests/browser/release.spec.ts` for the installer. |
+| An [add-on](/handbook/add-ons/) that comes with Pilot | `addons/` has one folder for each. In `packages/server/src/`, `addon-files.ts` checks the files and `addons.ts` loads them. <br /> **Test in** `packages/server/test/addons.test.ts` and `tests/browser/addons.spec.ts`. |
+| [Jobs](/handbook/jobs/) | `packages/core/src/jobs.ts` for the check and the limits, `job-retry.ts` for trying again and `packages/web/src/lib/JobSetup.svelte` for the form. <br /> **Test in** `packages/core/test/jobs.test.ts` and `tests/browser/jobs.spec.ts`. |
+| An HTTP route | `packages/server/src/app.ts` for assembly and message handlers, with `routine-routes.ts`, `conversation-events.ts`, and `passkeys.ts` beside it for scheduling, streams and passkeys. `request-guards.ts` holds shared checks and `request.ts` supplies JSON validation and typed body middleware <br /> **Test in** `packages/server/test/app.test.ts` and `passkeys.test.ts` |
 | A snapshot field | `packages/core/src/chat.ts` for saved `pilot.chat` metadata, `view.ts` for the public projection and `contracts.ts` for its shared shape <br /> **Test in** `packages/core/test/runtime.test.ts` for the state that produces the field, `tests/sse-delta.test.ts` for changes on the wire |
 | Generation retries | `preventsReplay()` in `packages/core/src/index.ts` and the versioned Pi Durable patch in `patches/` <br /> **Test in** `packages/core/test/generation-retry.test.ts` for provider request counts before and after output, and `tests/browser/run-status.spec.ts` for what a waiting chat shows |
 | An [MCP tool server](/handbook/mcp-tools/) | In `packages/server/src/`, start with `mcp.ts` for registration and retries, `mcp-tools.ts` for what the model sees, `mcp-connections.ts` for discovery and calls, `mcp-confine.ts` for program access, and `mcp-oauth.ts` and `mcp-discourse.ts` for sign-in. <br /> **Test in** `tests/mcp.test.ts`, `tests/mcp-signin.test.ts` and `tests/browser/mcp.spec.ts`. `tests/recovery.test.ts` covers an interrupted call. |
-| A built-in tool | Start with `packages/server/src/clock.ts` for a single tool or `system-diagnostics.ts` for several. Register the extension in `builtins.ts` beside them. Check `grants()` in `packages/core/src/index.ts` for what the model can call. <br /> **Test in** `packages/server/test/system-diagnostics.test.ts` for the diagnostics probes, `packages/server/test/public-web.test.ts` for keyless requests and response handling with a stubbed fetch, `packages/server/test/extension-config.test.ts` for defaults and allowlists, `packages/server/test/startup.test.ts` for opening order, `packages/server/test/host.test.ts` for host grants and `packages/core/test/runtime.test.ts` for runtime grant checks |
+| A built-in tool | Start with `packages/server/src/clock.ts` for a single tool or `system-diagnostics.ts` for several. Register the extension in `builtins.ts` beside them. Check `grants()` in `packages/core/src/index.ts` for what the model can call. <br /> **Test in** `packages/server/test/system-diagnostics.test.ts` for the diagnostics probes, `packages/server/test/extension-config.test.ts` for defaults and allowlists, `packages/server/test/startup.test.ts` for opening order, `packages/server/test/host.test.ts` for host grants and `packages/core/test/runtime-runs.test.ts` for a tool that is disabled after a restart |
 | Project workspace | `packages/server/src/workspace-locations.ts` for the <Term id="workspace-location">location</Term> catalog and tool routing, `development-workspace.ts` and `development-runner.mjs` for **This machine** and **SSH machine**, `local-background-jobs.ts` and `local-background-worker.mjs` for local jobs, and `project-shell.ts` for **Docker**. `project-files.mjs` applies edits at all three locations. <br /> **Test in** `packages/server/test/workspace-locations.test.ts` for settings, chat pinning and job control, `development-workspace.test.ts` for SSH configuration and opt-in transport coverage, and `project-shell.test.ts` for container arguments and cleanup |
-| [Switching workspaces](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) | `packages/web/src/lib/WorkspacePicker.svelte` for the dialog, `chooseWorkspace()` in `packages/web/src/lib/chat-workspace.svelte.ts` for the PATCH and `switchWorkspace()` in `packages/core/src/index.ts` for the commit <br /> **Test in** `packages/core/test/runtime.test.ts` for competing switches and routine bindings, `tests/browser/workspace.spec.ts` for draft retention and a switch in another tab. <Source file="packages/core/test/runtime.test.ts" /> <Source file="tests/browser/workspace.spec.ts" /> |
-| Patch delivery and resume | `packages/server/src/project-coding.ts` for `publish_file` and `packages/core/src/turn-budget.ts` for the final reply when budget runs low <br /> **Test in** `tests/browser/patch-delivery.spec.ts`. The browser downloads the published patch after reload, the test applies it to a clean copy, and **Resume response** verifies the original checkout after the first run reports an unavailable linter. <Source file="tests/browser/patch-delivery.spec.ts" /> |
+| [Switching workspaces](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) | `packages/web/src/lib/WorkspacePicker.svelte` for the dialog, `chooseWorkspace()` in `packages/web/src/lib/chat-workspace.svelte.ts` for the PATCH and `switchWorkspace()` in `packages/core/src/index.ts` for the commit <br /> **Test in** `packages/core/test/runtime-workspace.test.ts` for switches and routine bindings, `tests/browser/workspace.spec.ts` for the draft. <Source file="packages/core/test/runtime-workspace.test.ts" /> <Source file="tests/browser/workspace.spec.ts" /> |
+| Patch delivery and resume | `packages/server/src/project-coding.ts` for `publish_file` and `packages/core/src/turn-budget.ts` for the final reply when budget runs low <br /> **Test in** `tests/browser/patch-delivery.spec.ts`. <Source file="tests/browser/patch-delivery.spec.ts" /> |
 | What **Needs attention** lists | `packages/core/src/unread.ts` for the results, `packages/web/src/lib/transcript.svelte.ts` and `ConversationThread.svelte` for the end of each one, and `chat-workspace.svelte.ts` for reporting what was seen <br /> **Test in** `packages/core/test/unread.test.ts`, `packages/web/test/unread-results.test.ts` and `tests/browser/attention.spec.ts`. <Source file="tests/browser/attention.spec.ts" /> |
 | Questions in a chat | `packages/core/src/questions.ts` validates the form and its answers. `packages/server/src/app.ts` handles `POST /conversations/:id/answers`. The web client submits the answer in `packages/web/src/lib/message-delivery.ts`. <br /> **Test in** `packages/core/test/questions.test.ts` and `tests/browser/questions.spec.ts`. |
 | An agent setting | `packages/core/src/contracts.ts` for `AgentConfig` and `AgentInfo`, `packages/core/src/index.ts` for applying settings, and `packages/server/src/config.ts` for host configuration <br /> **Test in** `packages/core/test/agent.test.ts` for plain Markdown loading and `packages/core/test/runtime.test.ts` for runtime behavior |
-| Routine tools | `packages/core/src/routines.ts` for scheduling, service conditions and saved tool results, `packages/server/src/system-diagnostics.ts` for the service probe, `packages/core/src/index.ts` for top-level grants, and `packages/server/src/builtins.ts` for the `routinesEnabled` flag <br /> **Test in** `packages/core/test/routine-tools.test.ts` for replay after reopening SQLite, stale edits and child rejection. Use `packages/core/test/routine-schedule.test.ts` for clock changes, `packages/web/test/routine-schedule.test.ts` for labels and `tests/browser/routine-workspace.spec.ts` for workspace switches. <Source file="packages/core/test/routine-tools.test.ts" /> <Source file="packages/core/test/runtime.test.ts" /> |
+| Routine tools | `packages/core/src/routines.ts` for scheduling, service conditions and saved tool results, `packages/server/src/system-diagnostics.ts` for the service probe, `packages/core/src/index.ts` for top-level grants, and `packages/server/src/builtins.ts` for the `routinesEnabled` flag <br /> **Test in** `packages/core/test/routine-tools.test.ts`. Use `packages/core/test/routine-schedule.test.ts` for clock changes, `packages/web/test/routine-schedule.test.ts` for labels and `tests/browser/routine-workspace.spec.ts` for workspace switches. <Source file="packages/core/test/routine-tools.test.ts" /> |
 | A model provider | For an API key, add the provider, key name and Pi factory to `sources` in `packages/core/src/api-models.ts`. `runtime.api_models` selects the IDs. Check `modelName()` in `models.ts` and `account()` in `packages/web/src/lib/RuntimePicker.svelte`. <br /> **Test in** `packages/core/test/api-models.test.ts` and `packages/core/test/provider-switch.test.ts`. |
-| A [sidebar tab](/handbook/extending-the-ui/) | `packages/web/src/App.svelte` builds the list. In `lib/`, see `SidePanel.svelte` for navigation, `SideTasks.svelte` for activity and `SideFiles.svelte` for previews. Extensions use `panel` in `ui-extensions.ts`. <br /> **Test in** `tests/browser/eclipse.spec.ts`, `delegation.spec.ts` and `artifacts.spec.ts` |
-| Project changes | `packages/server/src/project-changes.mjs` reads the diff. `packages/web/src/lib/Changes.svelte` refreshes it. <br /> **Test in** `tests/browser/workspace.spec.ts` |
+| A [sidebar tab](/handbook/extending-the-ui/) | `packages/web/src/App.svelte` builds the list. In `lib/`, see `SidePanel.svelte` for navigation, `SideTasks.svelte` for activity and `SideFiles.svelte` for previews. Extensions use `panel` in `ui-extensions.ts`. <br /> **Test in** `tests/browser/sidebars.spec.ts`, `delegation.spec.ts` and `artifacts.spec.ts` |
+| Project changes | `packages/server/src/project-changes.mjs` reads the diff, `reply-snapshots.ts` keeps what **Undo** needs, `project-git.ts` commits and pushes, and `project-copies.ts` makes separate copies. `packages/web/src/lib/Changes.svelte` is the tab. <br /> **Test in** `packages/server/test/last-reply.test.ts` and `project-git.test.ts`, and `tests/browser/workspace.spec.ts` |
 | Branches and Markdown export | `branch()` in `packages/core/src/index.ts`, `chat-export.ts` beside it and `packages/web/src/lib/chat-workspace.svelte.ts` for editing a prompt. <br /> **Test in** `tests/browser/chat.spec.ts` |
 | A UI command | `packages/web/src/App.svelte` for `builtInActions`, `packages/web/src/lib/ui-extensions.ts` for the extension interface, and `packages/web/src/lib/load-ui-extensions.ts` for registration <br /> **Test in** `packages/web/test/commands.test.ts` for ordering, `packages/web/test/load-ui-extensions.test.ts` for name conflicts and `tests/browser/chat.spec.ts` for the composer and quick switcher |
-| A theme | `packages/web/src/extensions/eclipse/themes/` or your extension’s `themes/` directory. Follow palette discovery in `packages/web/vite.config.ts`. <br /> **Test in** `packages/web/test/base-colors.test.ts` for matching base colors and `tests/browser/eclipse.spec.ts` for system mode and saved choices. <Source file="tests/browser/eclipse.spec.ts" /> |
-| [Eclipse Notes](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) | `packages/web/src/extensions/eclipse/Notes.svelte` for the editor panel and `packages/server/src/extensions/eclipse/notes.mjs` for storage. `packages/server/src/logbook.ts` saves to Logbook when that is connected. <br /> **Test in** `tests/browser/eclipse-capture.spec.ts` for selections, `tests/browser/eclipse-notes.spec.ts` for editing in two windows and `packages/server/test/eclipse.test.ts` and `logbook.test.ts` for storage. <Source file="packages/server/test/eclipse.test.ts" /> |
+| A theme | `packages/web/src/extensions/eclipse/themes/` for those built in and `addons/palettes/themes/` for those from an add-on. Follow palette discovery in `packages/web/vite.config.ts`. <br /> **Test in** `packages/web/test/base-colors.test.ts` for matching base colors and `tests/browser/eclipse.spec.ts` for readable text and saved choices. <Source file="tests/browser/eclipse.spec.ts" /> |
+| Notes | `packages/web/src/addons/notes/` for the editor and `addons/notes/server.mjs` for storage. `packages/server/src/logbook.ts` saves to Logbook. <br /> **Test in** `tests/browser/capture.spec.ts` for selections, `tests/browser/notes.spec.ts` for editing in two windows and `packages/server/test/notes.test.ts` and `logbook.test.ts` for storage. <Source file="packages/server/test/notes.test.ts" /> |
 
 For a saved chat, the browser adds `?summary=1` to its settings PATCH. The route validates and trims the fields, then returns just the updated summary. Omit the query to receive a full snapshot. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
@@ -154,7 +177,7 @@ chat.patch('/', async c => {
 });
 ```
 
-For the web client, keep shared types in `contracts.ts`. That is the point where the browser can learn the shape of a snapshot without importing the runtime and its storage. If you’re adding a field that changes as the reply streams, follow an update through [Live streams](/handbook/live-streams/) as well as checking the first snapshot. <Source file="packages/core/src/contracts.ts" />
+For the web client, keep shared types in `contracts.ts`. If you’re adding a field that changes as the reply streams, follow an update through [Live streams](/handbook/live-streams/) as well as checking the first snapshot. <Source file="packages/core/src/contracts.ts" />
 
 <DeepDive title="What to check when you extend an existing feature">
 
@@ -162,7 +185,7 @@ Keep request schemas beside the function that mounts the routes, as in `mountTel
 
 For a built-in tool, follow `clock.ts` and use Pi’s `defineTool()` and `defineExtension()`. Mark a tool `replay: 'safe'` only if repeating the call is harmless. In `builtins.ts`, add an entry before the workspace tools with the same extension `name`. Its async `open(context)` loads the module with `await import()` and returns `{ extension }`. Include `fetch` for HTTP requests or `close` for cleanup if needed. Set `optIn: true` to leave it off by default. Add a check in `config.ts` only for a constraint such as a required directory. <Source file="packages/server/src/clock.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" />
 
-For an agent setting, check new top-level chats, saved chats and delegated children. Admission refreshes instructions and tools, while child assignments also refresh their worker cap. Expose a field in `AgentInfo` only when the browser needs it. For a provider with hosted search, follow `withHostedSearch()` for OpenAI and DeepSeek. For a provider that only needs a key, follow `apiProviders()` and check `recordedModel()` for saved IDs. <Source file="packages/core/src/api-models.ts" /> [The agent and models](/handbook/agent-and-models/) explains those choices. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/models.ts" />
+For an agent setting, check new top-level chats, saved chats and delegated children. Admission refreshes instructions and tools, while child assignments also refresh their worker cap. Expose a field in `AgentInfo` only when the browser needs it. For a provider with hosted search, follow `withHostedSearch()` for OpenAI and DeepSeek. For a provider that only needs a key, add it to `sources` and check `recordedModel()` for saved IDs. <Source file="packages/core/src/api-models.ts" /> [The agent and models](/handbook/agent-and-models/) explains those choices. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/models.ts" />
 
 If the change is your own slash command, use the extension contract. `builtInActions` supplies reserved names to the loader. The Vite plug-in discovers CSS under `themes/light/` and `themes/dark/`. Put `/* Preferred theme */` on a line of its own to pick a scheme’s initial palette. `/* Default theme */` also selects the starting scheme. A saved choice takes precedence. Follow [Extending the UI](/handbook/extending-the-ui/) for both entry points. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/vite.config.ts" />
 
@@ -170,7 +193,7 @@ If the change is your own slash command, use the extension contract. `builtInAct
 
 <DeepDive title="Check the Pi patches before changing a dependency">
 
-The workspace pins Pi at 1.12.0 and applies three patches. `pi-durable-1.12.0-runtime.patch` lets Pilot stop a run with queued inputs, wait for earlier commits and decide whether a provider request can repeat. It also keeps a run’s turn count when Pilot asks the model to finish. `pi-ai-1.12.0-openai.patch` handles completion of an OpenAI reply and passes the ID token and nonce to Pilot for ChatGPT verification. It also refuses deeply nested tool arguments and repairs odd tool calls when it builds a request. `chord-1.12.0-json.patch` refuses anything else nested too deeply for SQLite to save. Test those paths when updating Pi. <Source file="pnpm-workspace.yaml" /> <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="patches/pi-ai-1.12.0-openai.patch" /> <Source file="patches/chord-1.12.0-json.patch" />
+The workspace pins Pi at 1.12.0 and applies three patches. `pi-durable-1.12.0-runtime.patch` lets Pilot stop a run with queued inputs, wait for earlier commits and decide whether a provider request can repeat. It also keeps a run’s turn count when Pilot asks the model to finish. `pi-ai-1.12.0-openai.patch` handles completion of OpenAI and Grok replies and passes the ID token and nonce to Pilot for ChatGPT verification. It also refuses deeply nested tool arguments and repairs odd tool calls when it builds a request. `chord-1.12.0-json.patch` refuses anything else nested too deeply for SQLite to save. Test those paths when updating Pi. <Source file="pnpm-workspace.yaml" /> <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="patches/pi-ai-1.12.0-openai.patch" /> <Source file="patches/chord-1.12.0-json.patch" />
 
 For a host module, check `tests/browser/host-module.spec.ts`. When the configuration selects a custom module, the production launcher imports `host.ts` from source so the host and module share Pi’s registries. This test exercises that choice through a real extension route. <Source file="packages/server/src/start.mjs" /> <Source file="tests/browser/host-module.spec.ts" />
 
@@ -178,7 +201,7 @@ For a host module, check `tests/browser/host-module.spec.ts`. When the configura
 
 ## Identify the revision before comparing results
 
-Look at the root `package.json` for the release version shared by the web client, server and core. The server prints it in the terminal or logs it in `ready`, and the web build shows its version under **Settings → Account → Workspace session**. Two untagged checkouts can have the same manifest version and different code. Include the revision in a report so someone else can find the same source. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/server/src/host.ts" />
+Look at the root `package.json` for the release version shared by the web client, server and core. **Settings → Account → About** shows it with a link to the commit of the build. The server also prints it in the terminal or logs it in `ready`. Include the revision in a report so someone else can find the same source. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/server/src/host.ts" />
 
 <Aside>
 
@@ -186,15 +209,16 @@ For an untagged checkout, `git describe --tags --match 'v[0-9]*' --always --dirt
 
 </Aside>
 
-During `0.x`, Pilot’s release policy uses a patch bump for compatible fixes and a minor bump for features or breaking changes. After `1.0.0`, it uses a major bump for breaking changes. The release commit gets an annotated `vMAJOR.MINOR.PATCH` tag that matches the manifest and describes any migration. API and event stream versions track wire compatibility independently. <Source file="CONTRIBUTING.md" />
+Releases after `0.9.0` are `0.9.1`, `0.9.2` and so on, for fixes and features alike. The release notes say what breaks. The release commit gets an annotated tag such as `v0.9.2` that matches the manifest. Pushing the tag builds Pilot, installs it on Linux and macOS and publishes it if both work. <Source file="CONTRIBUTING.md" />
 
-For ordinary commits, use a lowercase type, optional parenthesized scope, a colon and a concise imperative subject. For example, `fix(web): retain the composer draft`. The repository’s `AGENTS.md` tells coding agents to create a commit only on explicit request. <Source file="AGENTS.md" />
+Write a commit message as `type(scope): summary`, with a lowercase verb first. For example, `fix(web): keep a note in the chat it was meant for`. The repository’s `AGENTS.md` lists the types and scopes, and tells coding agents to commit only when you ask. <Source file="AGENTS.md" />
 
 Before changing an interface, what can an existing client send or expect to receive? Check [The HTTP API at a glance](/handbook/http-api/) for the current contract and [Decisions and trade-offs](/handbook/design-decisions/) for the constraints behind it.
 
 <Recap>
 
-- Type-check first, then exercise the behavior where it belongs. Build before testing the browser.
+- Type-check first, then exercise the behavior where it belongs. `pnpm test:all` builds Pilot and runs both suites.
+- Add few tests, for what would hurt the user, and remove one you can’t make reliable.
 - Use the crash suite to check what a fresh process can recover from the old store.
 - Identify the code revision as well as the release when reporting a change.
 

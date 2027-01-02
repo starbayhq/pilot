@@ -97,32 +97,39 @@ export const chapters: Chapter[] = [
   // I · Start here
   {
     slug: 'meet-pilot', part: 'start', title: 'Meet Pilot', level: 'beginner',
-    summary: 'Send your first message with Local echo, then see what stays on the host and what goes to a model provider.',
+    summary: 'Install Pilot with one line, send your first message, open it on your phone and see what goes to a model provider.',
     sources: [
       'README.md',
-      'scripts/first-start.mjs',
-      'package.json',
-      'packages/server/src/host.ts',
-      'packages/web/src/lib/Access.svelte',
+      'docs/server.md',
+      'scripts/install.sh',
+      'packages/server/src/service-command.ts',
+      'packages/server/src/sign-in.ts',
+      'packages/server/src/auth.ts',
+      'packages/server/src/updates.ts',
+      'packages/server/src/phone-access.ts',
+      'packages/web/src/lib/Settings.svelte',
+      'packages/web/src/lib/SignInLink.svelte',
       'packages/web/src/App.svelte',
-      'packages/core/src/index.ts',
-      'packages/server/src/workspace-locations.ts',
+      'packages/core/src/models.ts',
       'packages/web/src/lib/WorkspacePicker.svelte',
-      'packages/web/src/extensions/eclipse/Home.svelte',
-      'tests/browser/eclipse.spec.ts'
+      'packages/web/src/extensions/eclipse/Home.svelte'
     ]
   },
   {
     slug: 'using-pilot', part: 'start', title: 'Using Pilot', level: 'beginner',
-    summary: 'Use the right sidebar, follow a reply, try a different question in a new chat and save a conversation.',
+    summary: 'Use the right sidebar, follow a reply, hand over a longer job, try a different question in a new chat and save a conversation.',
     sources: [
       'docs/using-pilot.md',
       'packages/web/src/App.svelte',
       'packages/web/src/lib/SidePanel.svelte',
       'packages/web/src/lib/SideFiles.svelte',
       'packages/web/src/lib/SideTasks.svelte',
+      'packages/web/src/lib/Changes.svelte',
       'packages/web/src/lib/SideQuestion.svelte',
+      'packages/web/src/lib/Selection.svelte',
       'packages/web/src/lib/MessageActions.svelte',
+      'packages/web/src/lib/JobSetup.svelte',
+      'packages/web/src/lib/Addons.svelte',
       'packages/core/src/chat-export.ts',
       'packages/web/src/lib/commands.ts',
       'packages/web/src/lib/CommandSwitcher.svelte',
@@ -140,6 +147,7 @@ export const chapters: Chapter[] = [
     sources: [
       'packages/server/src/host.ts',
       'packages/server/src/images.ts',
+      'packages/server/src/pdf-worker.ts',
       'packages/server/src/config-file.ts',
       'packages/core/src/routine-schedule.ts',
       'package.json',
@@ -162,6 +170,8 @@ export const chapters: Chapter[] = [
       'packages/server/src/workspace-locations.ts',
       'packages/server/src/project-tool-definitions.ts',
       'packages/server/src/public-web.ts',
+      'packages/server/src/addons.ts',
+      'packages/server/src/updates.ts',
       'packages/web/src/main.ts',
       'packages/web/src/lib/DeveloperWorkspace.svelte',
       'packages/web/src/lib/workspace-choice.ts',
@@ -172,6 +182,8 @@ export const chapters: Chapter[] = [
     slug: 'where-everything-lives', part: 'start', title: 'Where everything lives and runs', level: 'beginner',
     summary: 'Your machine, one Node.js process, a private data folder, a model in the cloud, and the places an agent is allowed to touch.',
     sources: [
+      'scripts/install.sh',
+      'docs/backup.md',
       'packages/server/src/host.ts',
       'packages/core/src/credentials.ts',
       'packages/server/src/project-files.mjs',
@@ -179,6 +191,9 @@ export const chapters: Chapter[] = [
       'packages/server/src/images.ts',
       'packages/server/src/uploads.ts',
       'packages/server/src/auth.ts',
+      'packages/server/src/phone-access.ts',
+      'packages/server/src/addon-files.ts',
+      'addons/notes/server.mjs',
       'packages/server/src/workspace-locations.ts',
       'packages/server/src/project-shell.ts',
       'packages/server/src/public-web.ts'
@@ -638,6 +653,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/config-file.ts',
       'packages/server/src/host.ts',
       'packages/core/src/api-models.ts',
+      'packages/server/src/service-command.ts',
       'packages/core/src/questions.ts',
       'packages/server/src/mcp-config.ts',
       'docs/server.md',
@@ -647,17 +663,16 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'deployment', part: 'running', title: 'Deploying Pilot', level: 'intermediate',
-    summary: 'From pnpm dev on a laptop to systemd and Caddy on a server.',
+    summary: 'When you need a server of your own, and how systemd and Caddy run Pilot there.',
     sources: [
       'docs/deployment.md',
+      'docs/server.md',
       'deploy/linux/pilot.service',
       'deploy/linux/Caddyfile',
       'deploy/linux/pilot.toml',
       'packages/web/vite.config.ts',
       'packages/server/src/host.ts',
-      'packages/server/src/start.mjs',
       'package.json',
-      'packages/server/vite.config.ts',
       'packages/server/src/main.ts'
     ]
   },
@@ -683,8 +698,12 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'when-things-go-wrong', part: 'running', title: 'When things go wrong', level: 'intermediate',
-    summary: 'Reading an error, surviving a crash, and restoring a backup.',
+    summary: 'Reading an error, getting back in, surviving a crash and restoring a backup.',
     sources: [
+      'docs/server.md',
+      'docs/backup.md',
+      'packages/server/src/service-command.ts',
+      'packages/server/src/auth.ts',
       'packages/core/src/errors.ts',
       'packages/core/src/fault-log.ts',
       'packages/core/src/view.ts',
@@ -699,10 +718,13 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'changing-pilot', part: 'running', title: 'Changing Pilot', level: 'intermediate',
-    summary: 'The checks to run, and a map of where to change what.',
+    summary: 'Run Pilot from its source, add few but reliable tests, and find where to change what.',
     sources: [
       'CONTRIBUTING.md',
+      'README.md',
       'package.json',
+      'playwright.config.ts',
+      'tests/manual-clock.ts',
       'packages/server/src/app.ts',
       'packages/web/src/lib/connection-dialog.svelte.ts',
       'packages/server/src/request.ts',
