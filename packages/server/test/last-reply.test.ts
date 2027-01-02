@@ -54,6 +54,34 @@ async function repository() {
   await git('commit', '-qm', 'initial');
 }
 
+localTest('shows and undoes changes in a linked worktree, but follows no link that its repository doesn’t return', async () => {
+  await repository();
+  const main = project, copy = join(dataDir, 'projects', 'copy');
+  await git('worktree', 'add', '-q', '-b', 'fix', copy);
+  await writeFile(join(main, 'two.txt'), 'unfinished work\n');
+  await writeFile(join(main, '.git/info/exclude'), 'private\n');
+  project = copy;
+  ({ id } = await runtime.create({ project: 'copy', yolo: true }));
+  const objects = await git('count-objects');
+  await run(id, 'bash', { command: 'echo fixed > one.txt; echo new > new.txt; echo x > private' });
+  await ended();
+  const changed = [['new.txt', '+new'], ['one.txt', '-one', '+fixed']];
+  expect(shown(await reply())).toEqual(changed);
+  // This view lists tracked files first.
+  expect(shown(await runtime.projectChanges(id, 0, AbortSignal.timeout(8000)))).toEqual(changed.toReversed());
+  expect(await git('count-objects')).toBe(objects);
+  expect(await undo()).toContain('2 files');
+  expect([await read('one.txt'), await read('new.txt')]).toEqual(['one\n', undefined]);
+  expect(await readFile(join(main, 'two.txt'), 'utf8')).toBe('unfinished work\n');
+
+  const link = await readFile(join(copy, '.git'), 'utf8');
+  const forged = join(dataDir, 'projects', 'forged');
+  await mkdir(forged);
+  await writeFile(join(forged, '.git'), link);
+  ({ id } = await runtime.create({ project: 'forged', yolo: true }));
+  await expect(runtime.projectChanges(id, 0, AbortSignal.timeout(8000))).rejects.toThrow();
+});
+
 localTest('shows only what the last reply changed, also by a command, and leaves the repository alone', async () => {
   await repository();
   for (const view of [reply, chat]) expect(await view()).toEqual({ files: [], omitted: false, unavailable: true });

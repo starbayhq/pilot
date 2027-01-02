@@ -114,7 +114,7 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [ ] **Measure coding on real tasks.** Take ten changes from this repository’s history, each with a test that the model doesn’t see. Compare success, time and cost before and after a change to the prompts or tools.
 
-- [ ] **Show Changes in a linked Git worktree.** It needs a `.git` folder today.
+- [x] **Show Changes in a linked Git worktree.** **Undo** works there too.
 
 - [ ] **Attach any text file, and turn a very long paste into one.** Pilot takes images and PDFs today, and refuses text over 32,768 characters.
 

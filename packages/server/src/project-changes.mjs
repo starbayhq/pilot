@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { accessSync, chmodSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
   rmdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 function stat(path) {
   try { return lstatSync(path, { throwIfNoEntry: false }); }
@@ -14,16 +14,32 @@ const root = process.cwd(), files = [];
 const maxFile = 2 ** 21, maxFiles = 40;
 let omitted = false, changed;
 
+/** Git's own folder for this checkout, and the one it shares with the repository's other worktrees. */
+function metadata() {
+  const info = stat('.git');
+  let own = join(root, '.git'), shared = own;
+  if (info.isFile() && info.size < 8192) {
+    // A linked worktree. Follow the link only if the repository links back here, as Git leaves it.
+    const read = path => readFileSync(path, 'utf8').trimEnd();
+    own = realpathSync(resolve(/^gitdir: ([^\n]+)$/.exec(read(own))[1]));
+    shared = dirname(dirname(own));
+    if (basename(dirname(own)) !== 'worktrees' || resolve(own, read(join(own, 'commondir'))) !== shared
+        || realpathSync(resolve(own, read(join(own, 'gitdir')))) !== join(root, '.git')) throw Error();
+  } else if (!info.isDirectory() || stat('.git/commondir')) throw Error();
+  return { own, shared };
+}
+
 /** Git with only the metadata it needs. `store` is Pilot's own folder for the objects of a snapshot, so the checkout gets none. */
 function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
   // Never load the checkout's config (including filters, includes, fsmonitor and lazy fetch).
   // Give read-only Git plumbing only the metadata it needs. Don't override safe.directory.
-  const head = stat('.git/HEAD');
-  if ([stat('.'), stat('.git'), head].some(item => item?.uid !== process.getuid()) || !head.isFile() || head.size > 1024 ||
-      stat('.git/commondir') || stat('.git/objects/info/alternates') || stat('.git/index')?.size > 32 * 1024 * 1024) throw Error();
-  copyFileSync('.git/HEAD', join(dir, 'HEAD'));
+  const { own, shared } = metadata();
+  const head = stat(join(own, 'HEAD'));
+  if ([stat('.'), stat('.git'), stat(own), stat(shared), head].some(item => item?.uid !== process.getuid()) || !head.isFile() || head.size > 1024 ||
+      stat(join(shared, 'objects/info/alternates')) || stat(join(own, 'index'))?.size > 32 * 1024 * 1024) throw Error();
+  copyFileSync(join(own, 'HEAD'), join(dir, 'HEAD'));
   for (const name of ['refs', 'packed-refs', 'objects', 'index']) {
-    const path = join(root, '.git', name), info = stat(path);
+    const path = join(name === 'index' ? own : shared, name), info = stat(path);
     if (info?.isSymbolicLink()) throw Error();
     const target = join(dir, name);
     if (store && name === 'index' && !treesOnly) {
@@ -35,14 +51,15 @@ function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
     } else if (!store || name !== 'objects') symlinkSync(path, target);
   }
   // Attributes decide the line endings, and tell which files Git LFS or git-crypt store in another form.
-  if (stat('.git/info/attributes')?.isFile()) {
+  const attributes = join(shared, 'info/attributes'), ignored = join(shared, 'info/exclude');
+  if (stat(attributes)?.isFile()) {
     mkdirSync(join(dir, 'info'));
-    copyFileSync('.git/info/attributes', join(dir, 'info/attributes'));
+    copyFileSync(attributes, join(dir, 'info/attributes'));
   }
   if (store) {
     const saved = join(store, 'objects'), objects = keep ? saved : join(dir, 'objects');
     // The saved objects name the checkout as their own alternate.
-    const source = keep ? join(root, '.git/objects') : saved;
+    const source = keep ? join(shared, 'objects') : saved;
     if (source.includes('\n')) throw Error();
     mkdirSync(join(objects, 'info'), { recursive: true, mode: 0o700 });
     writeFileSync(join(objects, 'info/alternates'), source + '\n');
@@ -59,7 +76,7 @@ function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
     return new TextDecoder('utf8', { fatal: !args.includes('-z'), ignoreBOM: true }).decode(stdout);
   }
   const list = (args, options) => new Set(git(args, options).split('\0').slice(0, -1));
-  const exclude = stat('.git/info/exclude')?.isFile() ? ['--exclude-from=.git/info/exclude'] : [];
+  const exclude = stat(ignored)?.isFile() ? ['--exclude-from=' + ignored] : [];
   return { git, list, late: () => Date.now() >= end,
     untracked: options => list(['ls-files', '--others', '--exclude-standard', ...exclude, '-z'], options) };
 }
@@ -299,7 +316,6 @@ const request = JSON.parse(readFileSync(0, 'utf8'));
 const repo = stat('.git');
 let saved;
 if (repo && !request.probe) {
-  if (!repo.isDirectory()) throw Error();
   const dir = mkdtempSync(join(tmpdir(), 'pilot-changes-'));
   try {
     if (request.snapshot) saved = snapshot(repository(dir, { store: request.store, keep: true, limitMs: 10_000 }));
