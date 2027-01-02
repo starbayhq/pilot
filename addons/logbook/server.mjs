@@ -2,12 +2,12 @@ import { hash, randomUUID } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Emoji can contain invisible characters. Anywhere else, those could make two paths look the same.
-const hidden = /\p{RGI_Emoji}|(?<hidden>[\p{C}\p{Default_Ignorable_Code_Point}]|[^\P{Z} ])/gv;
+// Emoji can contain invisible characters. Anywhere else, those and blank ones could make two paths look the same.
+const hidden = /\p{RGI_Emoji}|(?<hidden>[\p{C}\p{Default_Ignorable_Code_Point}\u2800\u2d7f\u{1107f}\u{13441}\u{13442}\u{16fe4}\u{1d159}]|[^\P{Z} ])/gv;
 const isPath = path => typeof path === 'string' && path.length <= 4096 && !path.includes('\\')
   && !Array.from(path.matchAll(hidden)).some(match => match.groups.hidden) && path.split('/').every(part => part && !part.startsWith('.') && part === part.trim());
 const notePage = path => '/note/' + path.split('/').map(encodeURIComponent).join('/');
-const folderOf = path => path.slice(0, path.lastIndexOf('/'));
+const folderOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined;
 const textOf = ({ content }) => content.find(part => part.type === 'text')?.text ?? '';
 const savedPath = answer => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
 const isNew = (tool, { version }) => tool === 'write' && (version === undefined || version === '');
@@ -70,12 +70,12 @@ export default async ({ dataDir, mcpServer }) => {
   if (typeof allowed?.url !== 'string' || !Array.isArray(allowed.folders) || !allowed.folders.every(isPath)) allowed = { url: '', folders: [] };
   const foldersOf = url => allowed.url === url ? allowed.folders : [];
   let writing = Promise.resolve();
-  function allow(url, folders) {
-    allowed = { url, folders };
+  function allow(url, change) {
     return writing = writing.catch(() => {}).then(async () => {
-      const temporary = file + '.' + randomUUID();
-      await writeFile(temporary, JSON.stringify(allowed), { mode: 0o600 });
+      const next = { url, folders: change(foldersOf(url)) }, temporary = file + '.' + randomUUID();
+      await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
       await rename(temporary, file);
+      allowed = next;
     });
   }
 
@@ -97,12 +97,12 @@ export default async ({ dataDir, mcpServer }) => {
         asks: (tool, args, chat) => tool !== 'write' && tool !== 'edit' || !isAllowed(args.path) || Object.keys(args).some(key => !known.has(key))
           || !isNew(tool, args) && created.get(args.path) !== chat,
         remember(tool, args) {
-          if (!isNew(tool, args) || !isPath(args.path) || !args.path.includes('/')) return;
-          const value = folderOf(args.path);
+          const value = isNew(tool, args) && isPath(args.path) && folderOf(args.path);
+          if (!value) return;
           return {
             label: 'Don’t ask again for new notes in this folder, or to correct them in the same chat.', value,
             note: 'Subfolders count too, and so do notes from this chat that you edited since. A web page Pilot reads could get it to add an unwanted note there. Pilot still asks before it changes other notes, or moves or deletes any.',
-            save: () => allow(url, [...new Set([...foldersOf(url), value])])
+            save: () => allow(url, folders => [...new Set([...folders, value])])
           };
         },
         async call(tool, args, next, chat) {
@@ -134,7 +134,7 @@ export default async ({ dataDir, mcpServer }) => {
       if (!logbook) return reply({ error: 'Connect Logbook in Settings → Add-ons first.' }, 409);
       if (path === '/folders' && method === 'DELETE') {
         const folder = new URL(request.url).searchParams.get('folder');
-        await allow(logbook.url, foldersOf(logbook.url).filter(other => other !== folder));
+        await allow(logbook.url, folders => folders.filter(other => other !== folder));
         return reply({ folders: foldersOf(logbook.url) });
       }
       // Logbook has its own sign-in.

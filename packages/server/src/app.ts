@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, type WorkspaceLocation, workspaceLocations } from '@starbayhq/pilot-core/contracts';
-import { arr, bool, int, lit, nullable, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, map, nullable, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { grokLogin, mountGrokLogin } from './grok-login.ts';
@@ -254,7 +254,7 @@ export function createApp(options: {
     const entry = obj({}, { open: true });
     const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
     const change = compileRequest({ ...obj({
-      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry)
+      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry), headers: opt(map(str()))
     }), minProperties: 1 });
     const servers = api.basePath('/mcp/servers');
     servers.get('/', compress(), async c => {
@@ -268,7 +268,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      if (patch.entry || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
+      if (patch.entry || patch.headers || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     const fromTermLlm = () => termLlmServers(mcp.list().map(server => server.name));

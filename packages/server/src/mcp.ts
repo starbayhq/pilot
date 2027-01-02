@@ -15,7 +15,7 @@ import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 type Entry = Record<string, unknown>;
 type Managed = {
   server: McpServer; id: string; entry?: Entry; state: McpState; message?: string;
-  extension: HostExtension; catalog?: Catalog; retry?: NodeJS.Timeout; backoff?: number;
+  extension: HostExtension; catalog?: Catalog; addonAsks?: boolean; retry?: NodeJS.Timeout; backoff?: number;
 };
 /** An add-on looks at each web server that is connected, and answers for those that it is about. */
 export type McpAddonFor = (server: { name: string; url: string; tools: string[] }) => McpAddon | undefined;
@@ -108,6 +108,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
     m.extension = ext;
     m.catalog = catalog;
+    m.addonAsks = !!addon && !!addon.asks && editable;
   }
   function listed(server: McpServer, catalog: Catalog) {
     const m = managed.get(server.name);
@@ -198,7 +199,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
   }
 
-  function describe({ server, entry, state, message, catalog }: Managed): McpServerView {
+  function describe({ server, entry, state, message, catalog, addonAsks }: Managed): McpServerView {
     const program = 'command' in server;
     const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
     const secrets = Object.keys((program ? server.env : server.headers) ?? {});
@@ -209,6 +210,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     return {
       name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
       target: redact(server, target), state, message, discourse: access, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
+      ...(addonAsks && !server.approval && { addonAsks }),
       ...(secrets.length && { secrets }), ...(program && programs.unconfined && { unconfined: true }),
       tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
         name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
@@ -226,7 +228,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function checkEditable() {
     if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
   }
-  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
+  function change(name: string, patch?: { entry?: Entry; headers?: Record<string, string>; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
       checkEditable();
@@ -237,11 +239,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       let next: Managed | undefined;
       if (patch) {
         const { entry = old?.entry, ...changes } = patch;
-        const raw = { ...entry, ...changes };
+        const raw: Entry = { ...entry, ...changes };
         if (raw.approval === null) delete raw.approval;
         try { next = prepare((patch.entry ? parseMcpServer : parseSavedServer)(name, raw), raw); }
         catch (error) { throw new RuntimeError(400, (error as Error).message); }
-        if (next.state !== 'off' && old?.id === next.id && old.catalog) build(next, old.catalog);
       }
       const entries = new Map([...managed].flatMap(([key, m]) => m.entry ? [[key, m.entry] as const] : []));
       if (next) entries.set(name, next.entry!);
@@ -265,6 +266,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       const retiring = old && pool.remove(old.server, next?.server);
       if (next) managed.set(name, next);
       else managed.delete(name);
+      // Not before the file is written: meanwhile an add-on with rules for this server can go.
+      if (next && next.state !== 'off' && old?.id === next.id && old.catalog) build(next, old.catalog);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
       const removal = replaced && oauth.remove(name);

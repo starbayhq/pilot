@@ -188,6 +188,11 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
     const { asks, remember } = readOnly || server.approval ? {} : addon;
+    /** Only a clear no lifts the question. */
+    function mustAsk(args: Args, chat: string) {
+      try { return asks!(remoteName, args, chat) !== false; }
+      catch (error) { console.warn(`MCP mcp.${server.name}: the add-on could not decide about a call, so Pilot asks.`, error); return true; }
+    }
     const parameters = declaration(input);
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
@@ -203,7 +208,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never',
         ...remember && { remember: args => remember(remoteName, JSON.parse(args)) },
-        ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || asks(remoteName, args, String(api.conversationId)) || undefined } },
+        ...asks && { review: async (args, api) => api.wake?.reason === 'signal' || mustAsk(args, String(api.conversationId)) || undefined } },
       // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Some servers do that on their side.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(params, api, ctx) {
@@ -234,7 +239,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
           && typeof topic.id === 'number' && Number.isSafeInteger(topic.id) && topic.id > 0 && typeof topic.title === 'string'
           ? [{ url: site + '/t/' + topic.id, title: graphemeSlice(topic.title, 0, 256) }] : [];
         const links = [...topics, ...result.links ?? []];
-        return { isError: result.isError === true, details: links.length ? { links } : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
+        return { isError: result.isError === true, details: links.length ? { links, ...api.wake?.reason === 'signal' && { decided: true } } : undefined, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
   });

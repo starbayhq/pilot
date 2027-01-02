@@ -252,7 +252,8 @@
               </label>
               <p id={'mcp-ask-' + name} class="metadata">
                 {server.approval === 'never' ? 'Pilot can use every tool on this server without asking, including tools that change data.'
-                  : 'Pilot asks before each call, even in YOLO mode, unless the server says the tool only reads.'}
+                  : 'Pilot asks before each call, even in YOLO mode, unless the server says the tool only reads'
+                    + (server.addonAsks ? ' or its add-on lets the call through.' : '.')}
               </p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}

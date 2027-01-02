@@ -15,12 +15,19 @@ async function ask(context, path, options) {
 
 /** Pilot talks to /mcp at the address where the user opens Logbook, also if they paste the address of a note. */
 function logbookAddress(input) {
-  const text = input.trim(), url = URL.parse(/^https?:\/\//i.test(text) ? text : 'https://' + text);
-  if (url && !url.username && !url.password && (url.hostname.includes('.') || url.hostname === 'localhost')) return url.origin + '/mcp';
+  const text = input.trim(), typed = /^https?:\/\//i.test(text), url = URL.parse(typed ? text : 'https://' + text);
+  // A single word is more likely a mistake than the name of a computer.
+  if (url && !url.username && !url.password && (typed || url.hostname.includes('.') || url.hostname === 'localhost')) return url.origin + '/mcp';
 }
 
 function settings(element, context) {
-  let timer;
+  let timer, shown = 0;
+  /** An answer that arrives after the view has changed is for nobody. */
+  function change(...content) {
+    clearTimeout(timer);
+    shown++;
+    element.replaceChildren(...content);
+  }
 
   function form() {
     const address = create('input', { required: true, inputMode: 'url', placeholder: 'https://notes.example.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
@@ -54,24 +61,39 @@ function settings(element, context) {
     const fine = state === 'ready' || state === 'starting';
     const line = create('p', { role: 'status', className: fine ? '' : 'error' }, state === 'starting' ? 'Connecting to ' : state === 'ready' ? 'Connected to ' : 'Not connected to ',
       create('a', { href: address, target: '_blank', rel: 'noreferrer' }, address), '.', message ? ' ' + message : '');
-    const change = create('button', { type: 'button', onclick() { clearTimeout(timer); element.replaceChildren(form()); element.querySelector('input').focus(); } }, 'Use another address or key');
-    return [line, change, ...folders.length ? [
+    const other = create('button', { type: 'button', onclick() { change(form()); element.querySelector('input').focus(); } }, 'Use another address or key');
+    const problem = create('p', { className: 'error', role: 'alert' });
+    return [line, other, ...folders.length ? [
       create('p', {}, 'Pilot adds notes to these folders without asking, and corrects those in the same chat:'),
       create('ul', {}, ...folders.map(folder => create('li', {}, create('code', {}, folder), ' ', create('button', {
         type: 'button', ariaLabel: 'Ask again in ' + folder,
-        async onclick() { await ask(context, '/folders?folder=' + encodeURIComponent(folder), { method: 'DELETE' }); await show(); }
-      }, 'Ask again'))))
+        async onclick() {
+          problem.textContent = '';
+          try { await ask(context, '/folders?folder=' + encodeURIComponent(folder), { method: 'DELETE' }); await show(); }
+          catch (error) { problem.textContent = error.message; }
+        }
+      }, 'Ask again')))), problem
     ] : []];
   }
 
   async function show() {
     clearTimeout(timer);
-    const now = await ask(context, '/status');
-    element.replaceChildren(...now.address ? status(now) : [form()]);
-    if (now.state === 'starting') timer = setTimeout(show, 1000);
+    const asked = ++shown;
+    let content, again;
+    try {
+      const now = await ask(context, '/status');
+      content = now.address ? status(now) : [form()];
+      again = now.state === 'starting' && 1000;
+    } catch (error) {
+      content = [create('p', { className: 'error', role: 'alert' }, 'Could not check the connection to Logbook. ' + error.message)];
+      again = 5000;
+    }
+    if (asked !== shown) return;
+    change(...content);
+    if (again) timer = setTimeout(show, again);
   }
-  show().catch(error => { element.replaceChildren(create('p', { className: 'error', role: 'alert' }, error.message)); });
-  return { update(next) { context = next; }, destroy() { clearTimeout(timer); } };
+  void show();
+  return { update(next) { context = next; }, destroy() { change(); } };
 }
 
 export default {

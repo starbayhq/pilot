@@ -86,9 +86,9 @@ export function messageId(entry: EntryRecord, index: number) {
   return `${entry.id}.${index}`;
 }
 
-/** A decision on a call leaves its details empty. Pi measures the whole call, the wait for that decision included. */
+/** A decision on a call leaves its details empty or marked. Pi measures the whole call, the wait for that decision included. */
 function decided(details: unknown) {
-  return !!details && typeof details === 'object' && !Object.keys(details).length;
+  return record(details) && (details.decided === true || !Object.keys(details).length);
 }
 
 export function chatMessage(entry: EntryRecord, message: Message, index: number): ChatMessage {

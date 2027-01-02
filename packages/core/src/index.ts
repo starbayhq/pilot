@@ -594,7 +594,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Not for a call that asked another server, or whose text hides something.
   function rememberable(name: string, { external, workspaceScope, arguments: args }: ApprovalDetails) {
     const approval = externalApprovals.get(name);
-    if (external && approval?.remember && approval.scope === workspaceScope && !visibleArguments(args).hiddenCharacters) return approval.remember(args);
+    if (!external || !approval?.remember || approval.scope !== workspaceScope || visibleArguments(args).hiddenCharacters) return;
+    try { return approval.remember(args); } catch { /* Without this offer, the owner can still read the chat and decide. */ }
   }
   // A call parked under a previous workspace or MCP server, or for a host that disabled the tool, is stale. It can still
   // be decided: deny ends it, and approve makes it ask again or fail, or run if the tool is back.

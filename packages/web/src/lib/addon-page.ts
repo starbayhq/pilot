@@ -1,3 +1,4 @@
+import type { McpServerView } from '@starbayhq/pilot-core/contracts';
 import AddonView from './AddonView.svelte';
 import { api, apiPath } from './api';
 import { builtIn, slots } from './load-ui-extensions';
@@ -28,9 +29,11 @@ export function pageExtension(id: string, page: Record<string, unknown> | undefi
     request: (path, init) => fetch(address(path), init),
     async connect(entry) {
       const { confirmChange } = await import('./passkey');
-      const name = id.slice('addon.'.length), { servers } = await api<{ servers: { name: string }[] }>('mcp/servers');
+      const name = id.slice('addon.'.length), { servers } = await api<{ servers: McpServerView[] }>('mcp/servers');
+      const current = servers.find(server => server.name === name);
       await confirmChange({ mcp: true });
-      if (servers.some(server => server.name === name)) await api('mcp/servers/' + name, 'PATCH', { entry });
+      // At the same address only the key is new. What the owner chose for the server stays.
+      if (current) await api('mcp/servers/' + name, 'PATCH', current.target === entry.url ? { headers: entry.headers ?? {} } : { entry });
       else await api('mcp/servers', 'POST', { name, entry });
       await context.refreshHostExtensions?.();
     } });

@@ -10,10 +10,11 @@ import type { ExtensionFetch } from '../src/extensions.ts';
 import { loadMcpExtensions } from '../src/mcp.ts';
 import type { McpServer } from '../src/mcp-config.ts';
 import { mcpConnections } from '../src/mcp-connections.ts';
-import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { mcpExtension } from '../src/mcp-tools.ts';
+import { mkdir, mkdtempDisposable, rmdir, writeFile } from 'node:fs/promises';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { createRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type GuardedTool } from '@starbayhq/pilot-core';
 import { approvalOrIdle, lastMessage, settled, waitForChat } from '../../../tests/faux.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -220,18 +221,27 @@ it('lets a routine create notes and correct only its own in the folders the owne
     expect(pending?.remember?.value).toBe(folder);
     const decide = (remember: boolean, confirm?: () => void) => runtime.approveWorkspace(id, pending!.taskId, true, pending!.park, { remember, confirm });
     await expect(decide(true, () => { throw new Error('No passkey'); })).rejects.toThrow('No passkey');
+    // A choice that could not be saved allows nothing.
+    const saved = join(dir.path, 'extensions', 'addon.logbook', 'folders.json');
+    await mkdir(saved);
+    await expect(decide(true)).rejects.toThrow();
     expect(await folders()).toEqual([]);
+    await rmdir(saved);
     answer = { text: 'Saved ' + path + ', version 35af894786.\nhttps://example.org/note/' };
     const confirmed: unknown[] = [];
     await decide(true, (...change: unknown[]) => { confirmed.push(...change); });
     expect(confirmed).toEqual(['mcp']);
     expect((await settled(runtime, id, signal)).status).toBe('idle');
     expect(await folders()).toEqual([folder]);
-    await run('read', { paths: [path, 'Daily/Plan.md', 'bad\npath', 'half\ud83d', '../up.md'], line: 1 });
+    const write = (await runtime.get(id)).messages.find(message => message.name === 'mcp__logbook__write')!;
+    // It would count the wait for the decision.
+    expect([write.links, write.durationMs]).toEqual([true, undefined]);
+    await run('read', { paths: [path, 'Ideas.md', 'Daily/Plan.md', 'bad\npath', 'half\ud83d', '../up.md'], line: 1 });
     const links = async () => (await runtime.files(id, undefined, signal)).links;
     expect(await runtime.hasFiles(id, signal)).toBe(true);
     const link = { heading: 'Notes in Logbook', timestamp: expect.any(Number) };
     expect(await links()).toEqual([
+      { ...link, title: 'Ideas', url: url + '/note/Ideas.md' },
       { ...link, title: 'Plan', folder: 'Daily', url: url + '/note/Daily/Plan.md' },
       { ...link, title: '2026-12-29 — Top 25', folder, url: url + '/note/Pilot/Daily%20News/2026-12-29%20%E2%80%94%20Top%2025.md', saved: true }
     ]);
@@ -249,7 +259,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await asks('write', { ...note, path: folder + '/existing.md', version: '35af894786' });
     await asks('write', { ...note, path: folder + '/new.md', to: 'Private/n.md' }, folder);
     for (const other of ['Other', folder + ' 2']) await asks('write', { ...note, path: other + '/n.md' }, other);
-    for (const bad of ['..', '.hidden', 'a\\b', '\u200b']) {
+    for (const bad of ['..', '.hidden', 'a\\b', '\u200b', '\u2800']) {
       await asks('write', { ...note, path: folder + '/' + bad + '/n.md' });
     }
     await asks('write', { ...note, path: 'Other/n.md', text: 'hidden\u200b' });
@@ -260,7 +270,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
       expect(await run('write', { ...note, path })).toBeUndefined();
       await asks('edit', { ...correction, path });
     }
-    expect((await links())?.map(link => link.title)).toEqual(['n', 'second', '2026-12-29 — Top 25', 'Plan']);
+    expect((await links())?.map(link => link.title)).toEqual(['n', 'second', '2026-12-29 — Top 25', 'Ideas', 'Plan']);
     // Repeating the text of the owner's note, or a failed look, must not make it a note of this chat.
     for (const lookup of [undefined, 'read']) {
       const owned = { path: `${folder}/owned by ${lookup}.md`, text: 'Mine' };
@@ -284,6 +294,15 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await asks('edit', correction);
   } finally { await runtime.close(); await close(); }
 }, 60_000);
+
+it('asks unless an add-on clearly says no', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const catalog = { tools: [{ name: 'add', inputSchema: { type: 'object' as const, properties: {} } }] };
+  const review = (asks: () => unknown) => (mcpExtension({ name: 'notes', url }, '', catalog, false, pool.call, false, { asks: asks as () => boolean })
+    .tools![0] as GuardedTool).approval!.review!({} as never, { conversationId: 1 } as never, {} as never);
+  expect(await review(() => false)).toBeUndefined();
+  for (const unclear of [() => undefined, () => 0, () => { throw new Error('Broken'); }]) expect(await review(unclear)).toBe(true);
+});
 
 it('keeps folders for one Logbook address, also with another key, and ignores a damaged file', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));

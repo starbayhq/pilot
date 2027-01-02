@@ -49,6 +49,8 @@ test('connects Logbook from its add-on and brings its parts only then', { tag: '
     await openAddons();
     await settings.getByRole('checkbox', { name: 'Logbook' }).check();
     const address = settings.getByLabel('Logbook address'), key = settings.getByLabel('Agent key'), connect = settings.getByRole('button', { name: 'Connect' });
+    await address.fill('http://notes:4100');
+    await expect(address).toHaveAccessibleDescription('Pilot connects to http://notes:4100/mcp');
     await address.fill(logbook.url + '/note/Daily/Brief.md?edit=1#today');
     await expect(address).toHaveAccessibleDescription(`Pilot connects to ${logbook.url}/mcp`);
     await key.fill('wrong');

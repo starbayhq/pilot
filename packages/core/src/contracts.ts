@@ -318,6 +318,8 @@ export interface McpServerView {
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
   approval?: 'never';
+  /** An add-on can let some of its calls run without asking. */
+  addonAsks?: true;
   offline?: boolean;
   /** Names of env entries and headers, never values. */
   secrets?: string[];
