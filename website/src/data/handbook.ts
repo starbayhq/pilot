@@ -461,7 +461,6 @@ export const chapters: Chapter[] = [
       'packages/server/src/mcp-tools.ts',
       'packages/server/src/mcp-connections.ts',
       'packages/server/src/mcp-config.ts',
-      'packages/server/src/term-llm.ts',
       'addons/logbook/server.mjs',
       'tests/mcp.test.ts',
       'tests/mcp-signin.test.ts'

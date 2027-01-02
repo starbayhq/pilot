@@ -31,6 +31,6 @@ To make an add-on of your own, start with [the guide](../../../../../docs/add-on
 
 Run `pnpm check` and `pnpm exec vitest run eclipse` from the Pilot root. After `pnpm build`, run `pnpm exec playwright test tests/browser/eclipse*.spec.ts` to try it on desktop and mobile.
 
-Eclipse’s welcome screen grew out of [term-llm-hacker](https://github.com/arpitjalan/term-llm-hacker). See the [Eclipse license](LICENSE) and the font licenses for [Instrument Sans](../../lib/fonts/instrument-sans/LICENSE), [JetBrains Mono](../../lib/fonts/jetbrains/LICENSE), [Literata](appearance/fonts/literata/LICENSE), [DM Sans](appearance/fonts/dm-sans/LICENSE) and [Fira Code](appearance/fonts/fira/LICENSE).
+See the [Eclipse license](LICENSE) and the font licenses for [Instrument Sans](../../lib/fonts/instrument-sans/LICENSE), [JetBrains Mono](../../lib/fonts/jetbrains/LICENSE), [Literata](appearance/fonts/literata/LICENSE), [DM Sans](appearance/fonts/dm-sans/LICENSE) and [Fira Code](appearance/fonts/fira/LICENSE).
 
 The Latin variable WOFF2 files for [Instrument Sans](https://fontsource.org/fonts/instrument-sans), [Literata](https://fontsource.org/fonts/literata) and [DM Sans](https://fontsource.org/fonts/dm-sans) come from the corresponding `@fontsource-variable` packages at version 5.3.1. Pilot bundles the upright and italic `wght` files and serves them locally.

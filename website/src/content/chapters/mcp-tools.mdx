@@ -47,11 +47,11 @@ Pilot runs commands on its machine to list tools before a chat uses them. Check 
 
 Fill in missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep tools in chats without web access. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
-If term-llm runs on the same account as Pilot, **Use the servers from term-llm** fills the form with those Pilot lacks. Clear **Add this server** to leave one out. Pilot can’t fetch a key that term-llm gets from 1Password or a command, so it asks you to enter that value. <Source file="packages/server/src/term-llm.ts" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
+If another agent on the same account has servers in its own `mcp.json`, a button can fill the form with those Pilot lacks. Clear **Add this server** to leave one out. Pilot can’t fetch a key that the other agent gets from 1Password or a command, so it asks you to enter that value. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
 For **Sign-in needed**, choose **Sign in**. Once **Ready** appears, chats with web access can use the tools from the next message. **Turn off** keeps the setup and credentials. <Source file="packages/web/src/lib/McpServers.svelte" />
 
-In passkey mode, confirm additions, sign-ins and reading term-llm’s servers. Confirm again to replace an entry, turn it back on, skip approvals or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
+In passkey mode, confirm additions, sign-ins and reading another agent’s servers. Confirm again to replace an entry, turn it back on, skip approvals or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
 
 ## Sign in to a web server
 
