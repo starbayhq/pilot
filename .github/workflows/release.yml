@@ -52,7 +52,11 @@ jobs:
         with:
           name: release
           path: dist
-      - run: sh scripts/try-release.sh dist
+      - run: sh scripts/try-release.sh dist 2>&1 | tee try.log
+        shell: bash
+      # The log needs a GitHub login. Everyone can read this on the page of the run.
+      - if: failure()
+        run: echo "::error::$(tail -n 20 try.log | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
 
   publish:
     name: Publish

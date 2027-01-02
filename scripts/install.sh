@@ -18,7 +18,7 @@ fail() {
 
 # download <address> <SHA-256> <file>
 download() {
-  curl -fL --retry 2 --progress-bar -o "$3" "$1" || fail "Could not download $1. Check your connection and try again."
+  curl -fL --retry 5 --progress-bar -o "$3" "$1" || fail "Could not download $1. Check your connection and try again."
   if command -v sha256sum >/dev/null; then sum=$(sha256sum "$3"); else sum=$(shasum -a 256 "$3"); fi
   [ "${sum%% *}" = "$2" ] || fail "The download from $1 is damaged or has changed. Nothing was installed. Try again later."
 }
