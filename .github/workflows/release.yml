@@ -68,8 +68,11 @@ jobs:
           name: release
           path: dist
       # Files first, then the release. Nobody gets an install command that can't find its download.
+      # GitHub's command reads the notes of a tag only inside a checkout, so ask for them here.
       - run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes-from-tag --title "Pilot ${GITHUB_REF_NAME#v}" dist/*
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag" --jq .message > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes-file notes.md --title "Pilot ${GITHUB_REF_NAME#v}" dist/*
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
         env:
           GH_TOKEN: ${{ github.token }}
