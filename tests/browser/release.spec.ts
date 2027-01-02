@@ -71,6 +71,8 @@ test('installs Pilot with one command, and the installed copy works @desktop', a
     await openWorkspace(page, { url, token: (await readFile(join(folder, 'data/access-token'), 'utf8')).trim() });
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('/hello');
+    // The page loads add-ons after it opens. Until then the command is an ordinary message.
+    await expect(page.getByText('Say hello')).toBeVisible();
     await message.press('Enter');
     await expect(message).toHaveValue('Hello there');
     await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
