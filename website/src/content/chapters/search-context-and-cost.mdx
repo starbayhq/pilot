@@ -89,9 +89,9 @@ Sidebar search looks through saved chats on the host. With `pilot.web-search`, a
 
 </Aside>
 
-The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. So do Pilot’s messages about a routine that could not start and its requests to the model to finish a reply. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
+The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. So do Pilot’s messages about a routine that could not start, its note to the model that you undid a reply’s changes, and its requests to finish a reply. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** on the right and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. With Logbook connected, open **Files** to find notes Pilot saved or read in this chat. Choose **Open Logbook** to search the notebook. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+If you put the ticket number in a note, open **Notes** on the right and use **Search notes**. This [add-on](/handbook/add-ons/) searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. With Logbook connected, open **Files** to find notes Pilot saved or read in this chat. Choose **Open Logbook** to search the notebook. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/addons/notes/Notes.svelte" /> <Source file="addons/notes/server.mjs" />
 
 <Callout type="try" title="Search for a distinctive word you remember">
 
@@ -147,7 +147,7 @@ The search leaves out your current chat, even when a [delegated task](/handbook/
   </svg>
 </Figure>
 
-Select the ring beside **Send** to open **Info**. A *token* is a piece of input or output the model counts. Its <Term id="context-window">context window</Term> is how many tokens fit. **Current context** shows the count and remaining space. Without a limit in the model catalog, the window reads **Unknown**. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
+Select the ring beside **Send** to open **Info**. A *token* is a piece of input or output the model counts. Its <Term id="context-window">context window</Term> is how many tokens fit. **Context** shows the count, the window and the share in use. Without a limit in the model catalog, it reads “limit unknown”. Open **All figures** for the space that is left. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 <Aside>
 
@@ -155,13 +155,13 @@ The meter reads `contextWindow` from the chat snapshot. It measures committed en
 
 </Aside>
 
-Look beside the model name for **reported** or **estimated**. After a straightforward reply from the selected model, Pilot can use the token measurement from that reply. Once you send a new message, its tokens need estimating until a new applicable measurement arrives. If you change models, Pilot can also reuse a measurement from the old model while labeling the current figure estimated. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
+The row reads **Estimated context** when Pilot has worked the count out. After a straightforward reply from the selected model, Pilot can use the token measurement from that reply. Once you send a new message, its tokens need estimating until a new applicable measurement arrives. If you change models, Pilot can also reuse a measurement from the old model while labeling the current figure estimated. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
 
 Pi can make room by summarizing earlier messages. Pilot includes the time of each request so the model can tell which day you meant by “today”. It also keeps the beginning and end of long tool results, marks failures and includes citation links. If the history is longer than the selected model can take, Pilot shortens it first. <Source file="packages/core/src/turn-budget.ts" />
 
 The chat tells you when a summary runs in the background or holds up a reply. Select **Earlier messages summarized** to read the saved summary in **Info**. **Last compaction failure** can appear there even when the reply succeeded. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
-Suppose you asked for a report, then added “Friday only”. If the summary covers those messages, Pilot can repeat your exact words beside it. It keeps track of up to eight recent instructions for the work in hand, including corrections and answers to questions. It can also repeat a delegated task’s assignment, a routine’s prompt or a message from Telegram. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/index.ts" />
+Suppose you asked for a report, then added “Friday only”. If the summary covers those messages, Pilot can repeat your exact words beside it. It keeps track of up to eight recent instructions for the work in hand, including corrections and answers to questions. It can also repeat a delegated task’s assignment, a routine’s prompt with its scheduled time, or a message from Telegram. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/index.ts" />
 
 You can still read the original messages in the chat and find them with a search. After the first summary the model can look up a path or an error in that chat with `chat_history`. <Source file="packages/core/src/chat-history.ts" />
 
@@ -195,9 +195,9 @@ If the backward scan encounters a head change, edits, or an entry the fast path 
   <Anatomy id="session-report" title="Reading a session report" lang="json" parts={sessionReport} />
 </Figure>
 
-Enter `/session` to open **Info**. For a saved chat, Pilot reads `GET /api/v1/conversations/:id/session-info`. Choose **Refresh statistics** to check again. You’ll see time spent on models and tools, cumulative tokens and an **Estimated total cost** based on reported charges or API prices. Totals exclude automatic titles and side questions. **Session storage** gives the chat ID and SQLite file. <Source file="packages/web/src/lib/SessionDetails.svelte" />
+Enter `/session` to open **Info**. For a saved chat, Pilot reads `GET /api/v1/conversations/:id/session-info`. Choose **Refresh statistics** to check again. At the top is an **Estimated total cost** based on reported charges or API prices. It reads “partial” if Pilot knows no price for some of the usage. Totals exclude automatic titles and side questions. Open **All figures** for the time spent on models and tools, the tokens and the SQLite file that holds the chat. <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
-The **Input** row counts fresh input together with prompt-cache reads and writes. A *prompt cache* lets a provider reuse work it did on an earlier prompt. The **Cached** row shows how much input was read from that cache. **Uncached** includes tokens written into the cache as well as fresh input. If the chat owns delegated child conversations, their combined usage has a separate row and the cost at the top includes it. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
+The **Input** row counts fresh input together with prompt-cache reads and writes. A *prompt cache* lets a provider reuse work it did on an earlier prompt. The **Cached** row shows how much input was read from that cache. **Uncached** includes tokens written into the cache as well as fresh input. If the chat owns delegated child conversations, their combined usage has a separate row and the cost at the top includes it. Before each model request, a [job](/handbook/jobs/) with a cost limit adds up the same two figures. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 <Aside>
 
@@ -219,7 +219,7 @@ Read the cache figure as an estimate of the premium for input already counted in
 
 For each assistant usage block with a nonzero prompt size, the estimate takes the smaller of the current and previous prompt sizes, then subtracts the current cache reads. It needs reported cache reads or writes since the last compaction or reset, including the current response. It counts the entire result if it exceeds 1,024 tokens. Compaction and reset clear that comparison baseline and the cache-use flag. A model switch on its own leaves the baseline in place. Accumulated totals stay in the report. <Source file="packages/core/src/cache-rebilled.ts" />
 
-The price per re-billed token is the current prompt’s average paid input rate, including cache writes, minus the cache-read rate, floored at zero. When a miss has no cache reads to price from, Pilot prices a fully cached prompt at the request’s context tier. For OpenAI it also estimates the price adjustment from the recorded charges. If that rate is missing, the estimated dollar amount becomes unavailable while misses and tokens still accumulate. <Source file="packages/core/src/cache-rebilled.ts" /> <Source file="packages/core/src/index.ts" />
+The price per re-billed token is the current prompt’s average paid input rate, including cache writes, minus the cache-read rate, floored at zero. When a miss has no cache reads to price from, Pilot prices a fully cached prompt at the request’s context tier. For OpenAI it also estimates the price adjustment from the recorded charges. If a price is missing, the estimated dollar amount becomes unavailable while misses and tokens still accumulate. <Source file="packages/core/src/cache-rebilled.ts" /> <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 

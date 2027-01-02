@@ -231,7 +231,8 @@ export const chapters: Chapter[] = [
       'packages/core/test/generation-retry.test.ts',
       'tests/recovery.test.ts',
       'tests/recovery-worker.ts',
-      'packages/core/src/drain.ts'
+      'packages/core/src/drain.ts',
+      'packages/core/src/job-retry.ts'
     ]
   },
   {
@@ -247,7 +248,9 @@ export const chapters: Chapter[] = [
       'packages/core/src/contracts.ts',
       'packages/core/src/hosted-search.ts',
       'packages/server/src/host.ts',
-      'packages/server/src/app.ts'
+      'packages/server/src/app.ts',
+      'packages/core/src/jobs.ts',
+      'packages/server/src/addons.ts'
     ]
   },
 
@@ -270,7 +273,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'the-hono-server', part: 'message', title: 'The Hono server', level: 'intermediate',
-    summary: 'Startup, the middleware chain, the routes, and two ways to sign in.',
+    summary: 'Startup, the middleware chain, the routes, two ways to sign in and how long a sign-in lasts.',
     sources: [
       'packages/server/src/host.ts',
       'packages/server/src/app.ts',
@@ -281,12 +284,15 @@ export const chapters: Chapter[] = [
       'packages/server/src/mcp-oauth.ts',
       'packages/server/src/start.mjs',
       'packages/server/src/mcp.ts',
-      'packages/core/src/drain.ts'
+      'packages/core/src/drain.ts',
+      'packages/server/src/sign-in.ts',
+      'packages/server/src/phone-access.ts',
+      'packages/server/src/addon-routes.ts'
     ]
   },
   {
     slug: 'the-core-runtime', part: 'message', title: 'The core runtime', level: 'advanced',
-    summary: 'Admission, limits and deadlines: the rules that keep runs orderly.',
+    summary: 'Admission, limits, deadlines and jobs: the rules that keep runs orderly.',
     sources: [
       'packages/core/src/index.ts',
       'packages/core/src/chat.ts',
@@ -297,7 +303,10 @@ export const chapters: Chapter[] = [
       'packages/core/src/web-artifacts.ts',
       'packages/core/src/store-lock.ts',
       'packages/core/src/errors.ts',
-      'packages/core/src/contracts.ts'
+      'packages/core/src/contracts.ts',
+      'packages/core/src/jobs.ts',
+      'packages/core/src/job-retry.ts',
+      'packages/core/src/background-jobs.ts'
     ]
   },
   {
@@ -329,7 +338,10 @@ export const chapters: Chapter[] = [
       'packages/core/src/contracts.ts',
       'packages/core/src/index.ts',
       'packages/core/src/turn-budget.ts',
-      'packages/core/src/routines.ts'
+      'packages/core/src/routines.ts',
+      'packages/core/src/jobs.ts',
+      'packages/core/src/plan.ts',
+      'packages/core/src/background-jobs.ts'
     ]
   },
 
@@ -353,7 +365,10 @@ export const chapters: Chapter[] = [
       'packages/web/src/lib/transcript.svelte.ts',
       'packages/web/src/main.ts',
       'packages/web/src/lib/Settings.svelte',
-      'packages/web/src/lib/DeveloperWorkspace.svelte'
+      'packages/web/src/lib/DeveloperWorkspace.svelte',
+      'packages/web/src/lib/ActivityGroup.svelte',
+      'packages/web/src/lib/workspace-extensions.svelte.ts',
+      'packages/web/src/lib/Selection.svelte'
     ]
   },
   {
@@ -531,7 +546,9 @@ export const chapters: Chapter[] = [
       'packages/web/src/lib/ConversationThread.svelte',
       'packages/web/src/lib/ContextMeter.svelte',
       'packages/web/src/lib/SessionDetails.svelte',
-      'packages/core/src/hosted-search.ts'
+      'packages/core/src/hosted-search.ts',
+      'packages/core/src/jobs.ts',
+      'addons/notes/server.mjs'
     ]
   },
 
@@ -753,7 +770,12 @@ export const chapters: Chapter[] = [
       'packages/server/src/telegram-connection.ts',
       'packages/server/src/routine-routes.ts',
       'packages/server/src/conversation-events.ts',
-      'packages/core/src/unread.ts'
+      'packages/core/src/unread.ts',
+      'packages/server/src/auth.ts',
+      'packages/server/src/addon-routes.ts',
+      'packages/server/src/updates.ts',
+      'packages/server/src/grok-login.ts',
+      'addons/notes/server.mjs'
     ]
   },
   {
@@ -770,7 +792,9 @@ export const chapters: Chapter[] = [
       'patches/pi-durable-1.12.0-runtime.patch',
       'patches/pi-ai-1.12.0-openai.patch',
       'patches/chord-1.12.0-json.patch',
-      'packages/core/src/index.ts'
+      'packages/core/src/index.ts',
+      'docs/adr-add-ons.md',
+      'packages/core/src/jobs.ts'
     ]
   }
 ];

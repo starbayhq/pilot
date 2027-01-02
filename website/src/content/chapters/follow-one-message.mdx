@@ -49,7 +49,7 @@ export const toolPath = [
   { from: 'core', to: 'pi', kind: 'reply', label: 'Second result', title: 'The second read finishes first', body: 'Suppose the second file is small. Pi can save its result while the first read continues.' },
   { from: 'core', to: 'pi', kind: 'reply', label: 'First result', title: 'Complete the round', body: 'Once both results arrive, Pi gives them to the model in the order it requested them.' },
   { from: 'pi', to: 'model', label: 'Next request', title: 'Give the model what the tools found', body: 'The harness makes another model request with the results in context. The model can answer now or ask for more work.' },
-  { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share one activity line. Select it to see the calls and their results in **Tasks**. The tab sent one question for the whole exchange.' }
+  { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share one line in the chat. Select it to see the calls and their results right there. The tab sent one question for the whole exchange.' }
 ];
 
 export const sendParts = [
@@ -116,9 +116,13 @@ When both steps succeed, Hono returns `201 Created` with the snapshot and a rece
 
 Now ask “And at the equator?” The chat already has an address, so the tab posts the follow-up to `/api/v1/conversations/:id/messages`. A first Send with files uses this route too. The tab creates the chat separately, prepares your files and sends them with the message. <Source file="packages/web/src/lib/message-delivery.ts" />
 
+A message holds up to 32,768 characters. If you paste a longer text, the composer attaches it as a file called `Pasted text.txt`, and the tab uploads it before the message goes out. If the message or a file seems to contain a key or token, the browser asks **Send this key?** first, because the model’s provider would get it and it would stay in the chat. [Files in, artifacts out](/handbook/files-and-artifacts/) explains how the model reads a long text. <Source file="packages/web/src/lib/ComposerInput.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/secrets.ts" />
+
 <Figure caption="Select a field to see what the browser sends with the follow-up.">
   <Anatomy id="message-body" title="Illustration: the message POST body" lang="json" parts={sendParts} />
 </Figure>
+
+A message that hands over [a job](/handbook/jobs/) also carries a `job` object with the check and the limits. <Source file="packages/server/src/app.ts" />
 
 [The Hono server](/handbook/the-hono-server/) checks the destination, where the write came from, whether you’re signed in, and whether the body fits and has the expected fields. It passes the message to `runtime.submit()`. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
 
@@ -178,7 +182,7 @@ A *tool* is an operation the model can request, such as reading a file. The call
 
 Pilot can run up to three independent reads at once per chat or delegated task. If any call needs to run in sequence, such as an edit, the whole round runs in order. [Tools and extensions](/handbook/tools-and-extensions/) explains how the model gets those choices. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-Select the activity line in the chat to see both reads and their results in **Tasks**. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps-in-tasks) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+Select the line of the steps in the chat to see both reads and their results under it. **Open in Tasks** moves them to the panel beside the chat. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/ActivityGroup.svelte" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
 <Callout type="try" title="Find both receipts">
 In the browser’s Network panel, send a short question in a new chat. Look for the 201 response and the events GET. After Pilot answers, ask a follow-up and find its 202 receipt. Look for both replies on the events connection.
@@ -187,7 +191,7 @@ In the browser’s Network panel, send a short question in a new chat. Look for 
 ## Retry the send or stop the work
 
 <Callout type="gotcha" title="A missing receipt leaves the outcome open">
-A connection can drop after Pilot saves the question. The browser retries with the same request ID for about 45 seconds. For a message with images or PDFs, that clock starts over when the uploads finish. If the browser gives up, send the message unchanged to recover its receipt. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+A connection can drop after Pilot saves the question. The browser retries with the same request ID for about 45 seconds. For a message with images, PDFs or long texts, that clock starts over when the uploads finish. If the browser gives up, send the message unchanged to recover its receipt. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 </Callout>
 
 Core compares the text and the ordered `attachments` list. Each item is an upload ID or a text file with a name and contents. A match returns the original submission’s receipt, even after the run ends. Different input under the same ID is a conflict. <Source file="packages/core/src/index.ts" />
@@ -197,14 +201,14 @@ A run can finish with an answer or failure, or end because you stopped it or its
 Closing the tab ends the watch without stopping the run. When the answer is done, the chat waits under **Needs attention** in the sidebar until you have seen the end of it. <Source file="packages/core/src/unread.ts" /> <Source file="packages/web/src/lib/Sidebar.svelte" />
 
 <Aside>
-Core’s `abortResponse()` looks up the reply’s current task. Pi checks that task and withdraws queued corrections in the same commit that stops the run. If the reply moves on in between, Core reads the current task and tries again. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+Core’s `abortResponse()` looks up the reply’s current task. Pi checks that task and withdraws queued corrections in the same commit that stops the run. If the reply moves on in between, Core reads the current task and tries again. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime-runs.test.ts" />
 </Aside>
 
 You can see **Resume response** after Stop, a timeout, a turn limit or another failed run. You can also see it when the model reaches its output limit, finishes without text, or gives the final answer reserved as tool rounds ran low. If the run ended before any text or tool result, the button reads **Try again**. Either one starts a new input with a fresh budget. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 <DeepDive title="What a repeated request can recover">
 
-For an existing chat the tab saves a digest of the text and ordered files with the request ID. `untilAnswered()` repeats a send while no answer comes, and always makes at least two tries. Text gets eight seconds per try, and a message with files gets longer. An error from Pilot ends the attempts at once. Retrying an unconfirmed send with the same digest keeps its model, workspace revision, time zone and steering target. Editing the message gives it a new ID. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/drafts.ts" />
+For an existing chat the tab saves a digest of the text, ordered files and any job with the request ID. `untilAnswered()` repeats a send while no answer comes, and always makes at least two tries. Text gets eight seconds per try, and a message with files gets longer. An error from Pilot ends the attempts at once. Retrying an unconfirmed send with the same digest keeps its model, workspace revision, time zone and steering target. Editing the message gives it a new ID. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/drafts.ts" />
 
 On a text-only first Send, a lost 201 leaves both operations in doubt. A matching retry can recover both receipts. If you edit the question or change the workspace first, the browser warns that your original message may already have gone through. Check recent chats before you send again. <Source file="packages/web/src/lib/message-delivery.ts" />
 

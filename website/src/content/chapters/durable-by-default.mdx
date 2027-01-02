@@ -14,7 +14,7 @@ export const crash = {
     { id: 'old', label: 'Pi before', layer: 'pi' },
     { id: 'new', label: 'Pi after', layer: 'pi' },
     { id: 'model', label: 'Model', layer: 'outside' },
-    { id: 'service', label: 'Sink', layer: 'outside' },
+    { id: 'service', label: 'Tool server', layer: 'outside' },
     { id: 'host', label: 'Server', layer: 'server' },
     { id: 'tab', label: 'Tab', layer: 'browser' }
   ],
@@ -34,12 +34,12 @@ export const crash = {
       { from: 'new', to: 'new', kind: 'self', label: 'Replay', title: 'The replay-safe counter receives 41 again', body: 'This invocation completes and returns 42.' },
       { from: 'new', to: 'db', kind: 'store', label: 'Save result', title: 'The transcript has one result', body: 'The restarted invocation still belongs to the original call.' }
     ] },
-    { id: 'unsafe', label: 'External write', steps: [
-      { from: 'old', to: 'db', kind: 'store', label: 'Save intent', title: 'Pi records a tool task', body: 'The test delivery tool has no replay-safe declaration.' },
-      { from: 'old', to: 'service', label: 'Send delivery', title: 'The running tool sends the request', body: 'The delivery goes to a separate HTTP service.' },
-      { from: 'service', to: 'old', kind: 'reply', label: 'HTTP 201', title: 'The service accepts the write', body: 'The test waits for this acknowledgment before killing the host.' },
-      { from: 'old', to: 'old', kind: 'self', label: 'SIGKILL', title: 'The process dies before the tool returns', body: 'The service has the delivery. Pi has the call but no result.' },
-      { from: 'new', to: 'db', kind: 'store', label: 'Record error', title: 'Pi supplies an interrupted result', body: 'The model and the transcript receive a warning that the call may have partially run.' }
+    { id: 'unsafe', label: 'MCP call', steps: [
+      { from: 'old', to: 'db', kind: 'store', label: 'Save intent', title: 'Pi records a tool task', body: 'Pilot declares every MCP tool `replay: \'unsafe\'`.' },
+      { from: 'old', to: 'service', label: 'Call tool', title: 'The running tool sends the request', body: 'The lookup goes to a separate MCP server over HTTP.' },
+      { from: 'service', to: 'service', kind: 'self', label: 'Hold reply', title: 'The server has the call and keeps the connection open', body: 'The test waits until the server has counted the call before it kills the host.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'SIGKILL', title: 'The process dies before the tool returns', body: 'The server has the request. Pi has the call but no result.' },
+      { from: 'new', to: 'db', kind: 'store', label: 'Record error', title: 'Pi supplies an interrupted result', body: 'The model and the transcript receive a warning that the call may have partially run. The server gets no second call.' }
     ] },
     { id: 'approval', label: 'Parked approval', steps: [
       { from: 'old', to: 'db', kind: 'store', label: 'Save wait', title: 'The call parks for a decision', body: 'Pi keeps the task waiting on a workspace decision signal.' },
@@ -147,6 +147,8 @@ A lookup can consume a service’s quota even if the reply never reaches Pilot. 
 
 **While the call is parked for approval**, the saved wait can survive a restart. If the owner disabled the chat’s workspace <Term id="workspace-location">location</Term> and the process stopped before canceling the run, startup finishes that cancellation. For a run still waiting on you, the deadline check leaves it waiting even if the original deadline passed. Pilot credits the wait to the deadline when it accepts your decision. This includes time the host was down. Overlapping waits count once. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the saved decision back to the tool. <Source file="packages/core/src/index.ts" />
 
+**Between two attempts of a job**, the wait is saved too. When a usage limit stops a [job](/handbook/jobs/), Pilot writes down when it will try again and how much time the job has left. A restart keeps both. A chat can also be waiting for a background command to end. The command runs in a process of its own, and a small file names the chat that waits for it. After a restart, Pilot finds the file and continues the chat once the command has ended. <Source file="packages/core/src/job-retry.ts" /> <Source file="packages/server/src/local-background-jobs.ts" />
+
 <Aside>
 
 At startup, saved partial text earns no extra finishing window. The expiry check reserves that window for a reply already streaming when a live deadline arrives. <Source file="packages/core/src/index.ts" />
@@ -184,7 +186,7 @@ Startup calls `harness.inspect()` to find pending work. Core handles disabled lo
 
 For an overdue run without a pending approval, Pilot marks the timeout, withdraws expired inputs and aborts the unfinished task before `harness.resume()` lets Pi schedule work. [The data model](/handbook/the-data-model/) shows how the marker becomes `failed` with `time limit reached`. <Source file="packages/core/src/view.ts" />
 
-One runtime test reopens four chats with partial replies. Two manual replies and a scheduled reply have expired. The fourth still has time. All three overdue chats report the time limit, and the model receives one request, for the fourth chat. Another test expires a parent or its delegated child and checks that the other can finish on its own budget. <Source file="packages/core/test/runtime.test.ts" />
+One runtime test reopens four chats with partial replies. Two manual replies and a scheduled reply have expired. The fourth still has time. All three overdue chats report the time limit, and the model receives one request, for the fourth chat. <Source file="packages/core/test/runtime-runs.test.ts" />
 
 </DeepDive>
 
@@ -200,20 +202,20 @@ Each recovery test starts Pilot core in a child process against a temporary stor
 | A one-off routine’s reply | The routine is finished, its last run is completed and points to the recovered answer, and there is one scheduled input. Before the kill, the worker checks that a client request ID with the reserved `routine:` prefix is rejected. <Source file="tests/recovery-worker.ts" /> |
 | A woken counter call | A second process is refused before the kill. Afterward, the replay-safe counter receives its checkpoint of 41 and produces 42, with one call and one result in the transcript. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
 | A child running that counter while its parent waits | The same child retains its assignment, counter result of 42 and reply. The parent has a launch result and a wait result pointing to that child. <Source file="tests/recovery-worker.ts" /> |
-| Two children while the parent has already finished | Both original child IDs survive. Each finishes its counter with one result of 42. The parent keeps its completed response and two launch calls. <Source file="tests/recovery-worker.ts" /> |
 | A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) is running | A different chat on the same local project finds the original job running, reads its output, requests a stop and verifies the final state. This case runs on Linux and macOS with nonzero real and effective user IDs. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
-| An external delivery acknowledged before the call returns | The model and transcript get the interrupted-result warning, and the independent service observes exactly one delivery. <Source file="tests/recovery-worker.ts" /> <Source file="tests/recovery.test.ts" /> |
 | An MCP server received a lookup and has yet to reply | The [tool server](/handbook/mcp-tools/) sees one call to `lookup-page`. The recovered transcript holds one failed result explaining that the call may have partially run. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
 
-Every scenario except the scheduled routine and the background job submits two copies of the same message concurrently in one process before the kill. After recovery an identical retry returns the original submission ID and changed text gets 409. A separate runtime test closes and reopens the runtime with a manual clock. It advances past the original deadline while the store is closed, then checks that the same approval is still waiting and that allowing it lets the run finish. <Source file="tests/recovery-worker.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+Every scenario except the scheduled routine and the background job submits two copies of the same message concurrently in one process before the kill. After recovery an identical retry returns the original submission ID and changed text gets 409. A separate runtime test closes and reopens the runtime with a manual clock. It advances past the original deadline while the store is closed, then checks that the same approval is still waiting and that allowing it lets the run finish. <Source file="tests/recovery-worker.ts" /> <Source file="packages/core/test/runtime-workspace.test.ts" />
 
-A second runtime test reopens a chat with a parked approval after its location was disabled. The chat settles as `stopped`, an attempt to allow the saved request fails with status 409, and the tool never runs. <Source file="packages/core/test/runtime.test.ts" />
+A second runtime test reopens a chat with a parked approval after its location was disabled. The chat settles as `stopped`, an attempt to allow the saved request fails with status 409, and the tool never runs. <Source file="packages/core/test/runtime-workspace.test.ts" />
+
+Another test stops Pilot while a job waits for its provider. After the restart the chat shows the same time for the next attempt, and the job finishes once the provider answers. <Source file="packages/core/test/job-retry.test.ts" />
 
 </DeepDive>
 
 <Callout type="try" title="Read the test at the kill point">
 
-In the Pilot checkout, open `tests/recovery.test.ts` and follow `recover('external-write')` into `tests/recovery-worker.ts`. Find what the delivery service knows before the kill and what the next Pilot process can learn from SQLite. These are the tests selected by `pnpm spike`. <Source file="package.json" /> <Source file="tests/recovery.test.ts" />
+In the Pilot checkout, open `tests/recovery.test.ts` and follow `recover('mcp')` into `tests/recovery-worker.ts`. Find what the tool server knows before the kill and what the next Pilot process can learn from SQLite. These are the tests selected by `pnpm spike`. <Source file="package.json" /> <Source file="tests/recovery.test.ts" />
 
 </Callout>
 

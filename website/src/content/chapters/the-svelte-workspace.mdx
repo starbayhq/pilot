@@ -13,7 +13,7 @@ export const workspace = {
   children: [
     { id: 'thread', label: 'Transcript', layer: 'browser', body: 'Transcript joins the recent snapshot window with older pages and builds rows. TranscriptView renders those rows and live activity in both the main chat and specialist transcripts.', children: [
       { id: 'entry', label: 'ChatEntry', body: 'Uses SentMessage for prompts and Markdown for replies. A saved summary opens in Info.' },
-      { id: 'group', label: 'ConversationThread', body: 'Renders each group of steps as a line that opens Tasks.' },
+      { id: 'group', label: 'ActivityGroup', body: 'Shows a group of steps as one line that opens them in place. **Open in Tasks** moves them to the side panel.' },
       { id: 'approval', label: 'WorkspaceApproval', body: 'Names the destination when available and shows the arguments for you to approve or deny. For a routine it shows the schedule and the whole prompt. The buttons wait 700 milliseconds when they come into view or the chat is uncovered.' },
       { id: 'delegate', label: 'DelegateRow', body: 'Opens the child transcript in Tasks. The parent chat keeps the approval cards.' },
       { id: 'artifact', label: 'WebArtifact', body: 'Shows a download or a page card. Open preview takes the page to Files.' }
@@ -25,15 +25,15 @@ export const workspace = {
       { id: 'workspace', label: 'WorkspacePicker', body: 'Shows the current destination. Confirm a choice for a draft or switch the location of an existing chat.' }
     ] },
     { id: 'side', label: 'SidePanel', layer: 'browser', body: 'App chooses the available tabs. The right sidebar stays beside a wide chat and becomes a modal sheet on smaller screens.', children: [
-      { id: 'changes', label: 'Changes', body: 'App checks for `.git` before hiding this tab. Changes compares the project with its last commit, including edits made outside the chat.' },
-      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources. A lone short text file from Pilot appears in the list.' },
-      { id: 'tasks', label: 'SideTasks', body: 'ToolGroup uses SearchActivity for web searches and ToolActivity for tool calls. DelegateTranscript shows a selected child.' },
+      { id: 'changes', label: 'Changes', body: 'App hides this tab when the project has no Git repository. It shows the changes of this chat, of the last reply or since the last commit. Comment on lines, undo the last reply’s changes, commit or push.' },
+      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources, and opens files of the project. The tab appears once there is something in it.' },
+      { id: 'tasks', label: 'SideTasks', body: 'Shows the plan, delegated tasks and the steps of a reply. ToolGroup uses SearchActivity for web searches and ToolActivity for tool calls. DelegateTranscript shows a selected child.' },
       { id: 'ask', label: 'SideQuestion', body: 'Ask sends a question about the chat so far, including the reply in progress.' },
       { id: 'info', label: 'SessionDetails', body: 'Shows the chat’s routines, recorded summaries and usage in Info.' }
     ] },
     { id: 'panels', label: 'Screens and dialogs', layer: 'browser', body: 'App loads these components on demand. Each loader remembers its first import.', children: [
       { id: 'access', label: 'Access', body: 'The locked screen. ChatGPTLogin is a separate dialog for connecting the model account.' },
-      { id: 'settings', label: 'Settings', body: 'Account offers sign-out, passkeys and connections to ChatGPT and Telegram when available. Workspace holds Pilot’s workspace controls. Skills and MCP servers appear for `pilot.skills` and `pilot.mcp`. Each loads on first visit. Extensions holds browser extension switches and registration errors.' },
+      { id: 'settings', label: 'Settings', body: 'Account holds your name for the assistant, ChatGPT, Grok, Telegram, notifications, sign-in and updates. Providers, Workspace, Skills, MCP and Add-ons each load on first visit. Skills and MCP need the host extensions `pilot.skills` and `pilot.mcp`.' },
       { id: 'routines', label: 'Routines', body: 'Manages routines for one chat or lists routines across chats.' }
     ] }
   ]
@@ -61,7 +61,7 @@ export const paint = {
     { from: 'transcript', to: 'transcript', kind: 'self', label: 'Pair', title: 'A read result fills in its call',
       body: 'Transcript matches a saved result to its call by ID and name in the same round. A result whose call is on an older page can stand on its own.' },
     { from: 'transcript', to: 'view', label: 'Rows', title: 'Two adjacent reads share one row',
-      body: 'If Pilot goes straight from the first read to the second, one activity line opens both reads in **Tasks**. If Pilot writes a progress update before the next call, that text starts a new row.' },
+      body: 'If Pilot goes straight from the first read to the second, one activity line opens both reads under it. If Pilot writes a progress update before the next call, that text starts a new row.' },
     { from: 'view', to: 'view', kind: 'self', label: 'Render', title: 'Live activity fills in the thread',
       body: 'A matching live tool updates its call’s status and output. TranscriptView keeps approvals in the chat and renders the partial answer through Markdown.' },
     { from: 'view', to: 'view', kind: 'self', label: 'Follow?', title: 'The view follows the answer if you were following already',
@@ -79,14 +79,16 @@ export const files = [
         { name: 'chat-workspace.svelte.ts', note: 'Selection, navigation and pending sends' },
         { name: 'chat-runtime.svelte.ts', note: 'Model and workspace choices' },
         { name: 'message-delivery.ts', note: 'Creation, uploads and message requests' },
-        { name: 'ConversationThread.svelte', note: 'History, scrolling and activity lines' },
+        { name: 'ConversationThread.svelte', note: 'History and scrolling' },
+        { name: 'ActivityGroup.svelte', note: 'The line that opens a group of steps' },
         { name: 'Composer.svelte', note: 'Send, steer and stop' },
         { name: 'Sidebar.svelte', note: 'Chat list, search and marks' },
-        { name: 'SidePanel.svelte', note: 'Right sidebar and extension tabs' },
-        { name: 'workspace-extensions.svelte.ts', note: 'UI modules and host capabilities' },
-        { name: 'McpAdd.svelte', note: 'Shared setup form for Logbook and other MCP servers' }
+        { name: 'SidePanel.svelte', note: 'Right sidebar and the tabs of add-ons' },
+        { name: 'workspace-extensions.svelte.ts', note: 'UI modules, add-ons and host capabilities' },
+        { name: 'Selection.svelte', note: 'Actions for selected text' }
       ] },
-      { name: 'extensions/', kind: 'dir', note: 'Prompt Starters, Eclipse and the Discourse form' }
+      { name: 'extensions/', kind: 'dir', note: 'Prompt Starters, Eclipse and the Discourse form' },
+      { name: 'addons/notes/', kind: 'dir', note: 'The page part of the Notes add-on' }
     ] },
     { name: 'public/', open: true, children: [
       { name: 'manifest.webmanifest', note: 'App name, scope and icons' },
@@ -123,17 +125,17 @@ You leave half a sentence in one chat and open another. When you return, `App.sv
   <Explorer id="workspace-map" title="Inside the workspace" root={workspace} start="app" />
 </Figure>
 
-The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If the script or stylesheet fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
+The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If one of them fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
 
-App imports startup extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App requests `extensions` to check for Notes or Logbook. Without Eclipse, opening **Files** can trigger that check. <Source file="packages/web/src/App.svelte" />
+App imports startup extensions during initialization. On mount it requests `models`, `agent`, `conversations`, `providers/openai/status`, and `access` under `/api/v1/` at the build’s base path. Once they and the extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. Then it asks for `extensions`, the capabilities of the host, and `addons`. The page part of an [add-on](/handbook/add-ons/) can join a workspace that is already open. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
-On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a sidebar tab fails to load, reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
+On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If you opened a sign-in link, App takes its code out of the address bar and signs in with it. Other startup failures offer **Retry connection**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
-App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. You can leave a chat and come straight back without inheriting its unfinished history request. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-`Sidebar` lists chats on the left. App remembers the [tab you chose](/handbook/using-pilot/#open-the-right-sidebar) in `SidePanel` on the right. On a phone, opening the panel during a reply shows **Tasks**. A waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
+`Sidebar` lists chats on the left. App remembers the [tab you chose](/handbook/using-pilot/#open-the-right-sidebar) in `SidePanel` on the right. **Tasks** and **Files** appear once they have something to show. On a phone, opening the panel during a reply shows **Tasks**. A waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
-In **New chat**, change the model. Its name updates in the composer and in the welcome panel that [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) adds by default. Both read the same model from `ChatRuntime`. <Source file="packages/web/src/App.svelte" />
+In **New chat**, change the model. Its name updates in the composer and in the welcome panel that [Eclipse](/handbook/extending-the-ui/) adds by default. Both read the same model from `ChatRuntime`. <Source file="packages/web/src/App.svelte" />
 
 In **Settings → Workspace**, every <Term id="workspace-location">location</Term> starts off. Enabling **This machine** lets Pilot run commands as the service user, who can read saved chats and the model login. **SSH machine** and **Docker** use destinations the operator configured. See [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/). <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
@@ -188,13 +190,15 @@ The URL tells App which chat to open. The host supplies its conversation history
 
 </Callout>
 
-The tab keeps drafts in session storage under `pilot.draft:v2:<base>:<id>`. The ID is empty for a new chat. A draft can remember its model, thinking level and, for a new chat, location and approval choice. Confirmed upload IDs survive a reload. Reattach other files by name. <Source file="packages/web/src/lib/drafts.ts" />
+The tab keeps drafts in session storage under `pilot.draft:v2:<base>:<id>`. The ID is empty for a new chat. A draft can remember its model, thinking level, the check of a [job](/handbook/jobs/) and, for a new chat, location and approval choice. Confirmed upload IDs survive a reload. <Source file="packages/web/src/lib/drafts.ts" />
+
+Type `@` and a few letters to name a file of the project. A pasted text that is too long for a message becomes an attachment. If your message seems to contain a key, **Send this key?** holds it back until you confirm. <Source file="packages/web/src/lib/mentions.ts" /> <Source file="packages/web/src/lib/ComposerInput.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 If another tab switches models, Send waits for you to confirm the model for your draft. When you switch an existing chat to another remote provider, Pilot also asks you to review what future requests could send there, including earlier messages, files and tool results. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
 <Aside>
 
-If the browser can’t save your draft for reload, Pilot tells you. If your message is too long, it stays in the box with a count of the extra characters. <Source file="packages/web/src/lib/Composer.svelte" />
+If the browser can’t save your draft for reload, Pilot tells you. If you type too much for a message, it stays in the box with a count of the extra characters. <Source file="packages/web/src/lib/Composer.svelte" />
 
 </Aside>
 
@@ -202,15 +206,14 @@ If the browser can’t save your draft for reload, Pilot tells you. If your mess
 
 `ChatRuntime` reads defaults and locations from `/api/v1/agent`. `RuntimePicker` offers location choices for drafts. For a saved chat, `WorkspacePicker` opens a dialog and refreshes the choices. **Manage workspaces** opens Settings. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
-The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width, selected view and open state under `pilot.panel:<base>`. Below 961 pixels wide, the panel starts closed. Its tabs move to the bottom at 600 pixels of height or more. Both dividers use `SidebarResizer`. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidebarResizer.svelte" />
+The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width, selected view and open state under `pilot.panel:<base>`. Below 961 pixels wide, the panel starts closed. Its tabs move to the bottom at 600 pixels of height or more. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/App.svelte" />
 
-Pilot asks mobile browsers to resize the page when the keyboard opens. Touch controls grow to 44 pixels. In a composer up to 38rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
+Pilot asks mobile browsers to resize the page when the keyboard opens. In a composer up to 38rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-In local storage, `workspace-choice.ts` remembers a project separately for each `pilot.project:<base>:<location>`. Code wrapping uses `pilot.codeWrap`. <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 `appearance-init.js` applies `pilot.appearance` before Svelte starts. With Eclipse enabled the first visit opens in Starship Dawn. Choose **System** to follow your device. **UI font** and **Chat font** both start with Instrument Sans. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
 
-In **Settings → Extensions**, disabling a startup module sets `pilot.disabledExtension:<base>:<id>` to `1` and takes effect on reload. Enabling the Discourse or Logbook setup button sets `pilot.enabledExtension:<base>:<id>` to `1` immediately. Reversing either choice removes its key. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/Settings.svelte" />
+Under **Settings → Add-ons → Included with Pilot**, turning off Eclipse or Prompt starters sets `pilot.disabledExtension:<base>:<id>` to `1` in this browser and takes effect on reload. Turning on the Discourse or Logbook form sets `pilot.enabledExtension:<base>:<id>` to `1` immediately. Reversing either choice removes its key. An add-on such as Notes is on or off for the whole host. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/Addons.svelte" />
 
 </DeepDive>
 
@@ -220,11 +223,11 @@ In **Settings → Extensions**, disabling a startup module sets `pilot.disabledE
 
 A wrong token keeps the sign-in form and its options in place. If the initial options request passed to `Access` fails, `initial?.catch(load)` tries again. A failed lookup on the form offers **Retry**. Successful sign-in runs `bootstrap()` again. <Source file="packages/web/src/lib/Access.svelte" /> <Source file="tests/browser/chat.spec.ts" />
 
-On a text-only first Send, `createConversation()` posts the settings and question together. One UUID identifies both steps. If the response gets lost and you edit the question before retrying, Pilot warns you to check recent chats. The first attempt may already have started a reply. <Source file="packages/web/src/lib/message-delivery.ts" />
+On a text-only first Send, `createConversation()` posts the settings and question together. One UUID identifies both steps. If the response gets lost and you edit the question before retrying, Pilot warns you to check recent chats. <Source file="packages/web/src/lib/message-delivery.ts" />
 
-With files, the tab creates the chat separately. It uploads images and PDFs and keeps the confirmed IDs even if you cancel. A digest covers the text and the ordered list of IDs and inline files. An unchanged retry of an unconfirmed send keeps the original request ID, model, <Term id="workspace-revision">workspace revision</Term>, time zone and steering target. <Source file="packages/web/src/lib/message-delivery.ts" />
+With files, the tab creates the chat separately. It uploads images, PDFs and long texts and keeps the confirmed IDs even if you cancel. A digest covers the text and the ordered list of IDs and inline files. An unchanged retry of an unconfirmed send keeps the original request ID, model, <Term id="workspace-revision">workspace revision</Term>, time zone and steering target. <Source file="packages/web/src/lib/message-delivery.ts" />
 
-Each attempt gets eight seconds for text or a form answer. A message with images or PDFs gets 30 seconds plus 20 per upload. The browser starts a fresh [retry window](/handbook/follow-one-message/#retry-the-send-or-stop-the-work) when uploads finish. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+Each attempt gets eight seconds for text or a form answer. A message with uploads gets 30 seconds plus 20 per upload. The browser starts a fresh [retry window](/handbook/follow-one-message/#retry-the-send-or-stop-the-work) when uploads finish. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 </DeepDive>
 
@@ -254,25 +257,25 @@ Saving workspace settings signals other tabs via `pilot.workspace:<base>` in loc
 
 Choose **Load earlier messages**. `ConversationThread` fetches the previous page and scrolls by its height to keep your place. During a reply, it keeps the latest message in view until you scroll up. **Latest message**, a successful Send, or **Resume response** brings you back to the bottom. The last one reads **Try again** if the model hadn’t answered yet. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-With a screen reader, move between Pilot’s replies by heading. You hear why Pilot is retrying without hearing each tick of the countdown. Pilot also announces an empty reply or one cut short at the output limit. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/status-text.ts" />
+**Go to first message** loads the rest of the chat and shows its beginning. With a screen reader, move between Pilot’s replies by heading. You hear why Pilot is retrying without hearing each tick of the countdown. Pilot also announces an empty reply or one cut short at the output limit. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/status-text.ts" />
 
-Replies start as plain text. Once the renderer loads, Marked turns Markdown into HTML and DOMPurify limits its elements and attributes. Images become links. When a link shows a web address but opens another site, Pilot adds the destination after the address. Pilot labels incomplete replies. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" /> <Source file="packages/web/src/lib/link-target.ts" />
+Replies start as plain text. Once the renderer loads, Marked turns Markdown into HTML and DOMPurify limits its elements and attributes. Images become links. When a link shows a web address but opens another site, Pilot adds the destination after the address. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" /> <Source file="packages/web/src/lib/link-target.ts" />
 
 Pilot can end a turn with up to three questions. Choose an option or write your own answer. **Send answer** posts the form separately from your draft. **Skip** or **Skip all** folds it away without sending anything. <Source file="packages/web/src/lib/QuestionPanel.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-### One line opens the steps in Tasks
+### One line opens the steps
 
-Adjacent reads share a chat line, even across rounds. Select it to open **Tasks**. The newest step comes first. Press <Kbd>Tab</Kbd> to follow that order. A closed web search shows its query. Each completed call fits on one line. Failures, unknown outcomes and approval requests stand out. <Source file="packages/web/src/lib/SearchActivity.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/tool-summary.ts" />
+Finished steps in a row share a chat line, even across rounds. The line says how many there are, what they did and how long the tools took. Select it to open the steps in place, oldest first. A closed web search shows its query. Failures, unknown outcomes and approval requests stand out. <Source file="packages/web/src/lib/ActivityGroup.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/tool-summary.ts" />
 
-Open a step to see what the tool returned. A thin line marks the indented output and pictures. Expand **Arguments** below to check the inputs. <Source file="packages/web/src/lib/ToolActivity.svelte" />
+**Open in Tasks** moves the steps to the panel beside the chat, where the newest comes first. <Source file="packages/web/src/lib/ActivityGroup.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+
+Open a step to see what the tool returned. Expand **Arguments** below to check the inputs. <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
 <Figure caption="Pilot found the 08:15 train. Saving the plan in Logbook still needs your approval in chat.">
   <McpScreenshot step="tasks" alt="Tasks shows an open timetable result above a forum topic, a forum search, a packing list and the web search for Leeds to York trains." />
 </Figure>
 
-Open **Tasks** directly for the running reply or the latest loaded reply with activity. **Load earlier messages** finds older steps. Select a delegated task for its transcript. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
-
-`SentMessage` and `ToolActivity` display text literally, including angle brackets. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
+Open **Tasks** directly for the plan, the running reply or the latest loaded reply with activity. Select a delegated task for its transcript. <Source file="packages/web/src/lib/SideTasks.svelte" />
 
 <Aside>
 
@@ -290,7 +293,7 @@ While you load history or inspect a selected step in **Tasks**, `Transcript` kee
 
 `Transcript` clears its call lookup at a gap, a user message or an assistant message. At a gap, it first marks unmatched calls whose results haven’t loaded. You can fetch the missing messages in **Tasks**. A system message, such as a routine that couldn’t start, can land in the middle of a round. Results match their calls by ID and name. The saved result takes precedence over live output. An unmatched result, artifact, delegation, visible text or search activity breaks up a group. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-`activitySummary()` describes the work in chat and gives `SideTasks` a step key to follow. `ToolGroup` shows the 100-call page containing the selected or running step, otherwise the newest page. Choose **Show earlier steps** or **Show later steps** for another page. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+`foldSteps()` decides which rows share a line, and a line you opened stays put. `activitySummary()` describes the work and gives `SideTasks` a step key to follow. `ToolGroup` shows the 100-call page containing the selected or running step, otherwise the newest page. Choose **Show earlier steps** or **Show later steps** for another page. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 The Markdown renderer keeps placeholders such as `<project>` visible and shows formulas it recognizes as LaTeX source, including line breaks. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. If parsing takes longer than about a second, the reply stays plain text. <Source file="packages/web/src/lib/Markdown.svelte" />
 
@@ -310,7 +313,7 @@ Reading a later reply leaves earlier unseen ones marked. Reading a reply or arch
 
 `ChatWorkspace.seen()` hides the mark at once and sends the place to `POST /conversations/read`. One request carries up to 300 places, and the next waits for it. If you look at a reply that is still running, the place includes its `responseId`, so its end stays unread. The next poll repeats a request that failed. Hiding the page or signing out sends unconfirmed places again. **Mark all read** sends every listed result. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-The sidebar polls `GET /conversations/activity` every 15 seconds while visible, every 60 with the tab hidden or the phone drawer closed, and stops with both. It repeats polls sent before the last confirmation to keep old marks from returning. The open chat’s stream shows whether it’s working or waiting. If the tab is hidden or the stream disconnects, the next poll takes over. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+The sidebar polls `GET /conversations/activity` every 15 seconds while visible, every 60 with the tab or the list hidden, and stops with both. With notifications on in this browser, it keeps to 15 seconds. It repeats polls sent before the last confirmation to keep old marks from returning. The open chat’s stream shows whether it’s working or waiting. If the tab is hidden or the stream disconnects, the next poll takes over. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 </DeepDive>
 
@@ -332,7 +335,7 @@ In a new chat, enter `/settings` and choose it from the slash menu. Close Settin
 
 Vite’s Svelte plugin compiles the workspace into static files under `packages/web/build/`. The `pilot-workspace-assets` plugin requires an absolute path such as `/ai/` and writes it to `pilot-base-path.txt`. Server startup reads and validates that file before setting the route prefix. Hono serves the built `index.html` at `/chats/:id` under that prefix, so App can read a saved link when you open it directly. <Source file="packages/web/vite.config.ts" /> <Source file="packages/server/src/host.ts" />
 
-`pilot-precompress` writes Brotli and gzip copies of JavaScript, CSS and HTML files of at least 1 KiB in the bundle and copied public files. Brotli quality drops from 11 to 4 for watch and test builds. These can keep older hashed assets without recompressing them. <Source file="packages/web/vite.config.ts" /> <Source file="packages/server/src/app.ts" />
+`pilot-precompress` writes Brotli and gzip copies of JavaScript, CSS and HTML files of at least 1 KiB. <Source file="packages/web/vite.config.ts" /> <Source file="packages/server/src/app.ts" />
 
 <Callout type="gotcha" title="Wait for the build, then reload">
 
@@ -342,16 +345,14 @@ Vite’s Svelte plugin compiles the workspace into static files under `packages/
 
 In browsers that can install Pilot, the manifest gives the app a name, icons, a standalone window and a launch URL relative to the build. In a secure context, `main.ts` tries to register the service worker `sw.js` if the browser supports it. <Source file="packages/web/public/manifest.webmanifest" /> <Source file="packages/web/src/main.ts" />
 
-The logo and icons come from Pilot’s branding files. <Source file="branding/README.md" />
-
 If the browser can’t reach the host when you open the installed app, the worker shows “Can’t reach Pilot” with a **Try again** link. This fallback applies only to a GET navigation to the exact launch URL. <Source file="packages/web/public/sw.js" />
 
-Where would you add a button that fills the message box? [Extending the UI](/handbook/extending-the-ui/) follows Prompt Starters and Eclipse through the build.
+Where would you add a button that fills the message box? An [add-on](/handbook/add-ons/) can bring one to a running Pilot. [Extending the UI](/handbook/extending-the-ui/) follows the components that are part of the build.
 
 <Recap>
 
 - App controls the panels. ChatWorkspace keeps drafts and pending sends across selections. ChatRuntime chooses settings from the saved row or the new draft.
-- Transcript merges pages and groups adjacent calls. Tasks shows the details. Approvals stay in the chat.
+- Transcript merges pages and groups adjacent calls. One line opens the steps. Approvals stay in the chat.
 - A reply counts as read once its end has been on screen.
 - Vite produces static files, and Hono serves them at the build’s base path.
 

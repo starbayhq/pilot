@@ -132,7 +132,7 @@ Step forward twice in the player. The first edit sets the partial reply. The sec
 
 </Callout>
 
-On the wire, the clock call, live slot, and saved result have separate fields. The browser pairs them in **Tasks**. The chat shows one line for the group. If more calls follow without a visible row in between, the browser can group them without any group data on the stream. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps-in-tasks) follows that display. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
+On the wire, the clock call, live slot, and saved result have separate fields. The browser pairs them into steps. The chat shows one line for the group, and the steps open under it. If more calls follow without a visible row in between, the browser can group them without any group data on the stream. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps) follows that display. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
 <Aside>
 
@@ -273,7 +273,9 @@ When the live window moves, the tab can hold onto displaced messages while youâ€
 
 <DeepDive title="Why loading older messages can race with an incoming update">
 
-For a backward read Core asks Pi for 25 entries, projects up to 24 in order and uses the extra entryâ€™s ID as the next inclusive `before` cursor. An `around` read usually takes up to 12 entries ending at the target and fills the rest going forward, up to `before`. The response includes `next`, the first omitted entry going forward, or null at the boundary. <Source file="packages/core/src/index.ts" />
+A reply with many steps fills many entries with little to read, so the history route reads 200 entries backward or forward at a time. Core takes them from Pi in parts of up to 24 and keeps only the projected messages in memory. If the page would begin with a result, Core reads on to the start of that round, so the result keeps its call. The ID of the first entry left out becomes the next inclusive `before` cursor. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+
+An `around` read stays at 24 entries. It usually takes up to 12 ending at the target and fills the rest going forward, up to `before`. The response includes `next`, the first omitted entry going forward, or null at the boundary. <Source file="packages/core/src/index.ts" />
 
 A wider live window can overlap a page in flight. `prepend()` checks the current cursor and `outsideWindow()` trims the overlapping tail by comparing entry numbers. Pages keep whole entries together, including every message a single entry supplies. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 

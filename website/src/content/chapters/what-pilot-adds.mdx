@@ -14,7 +14,7 @@ export const ownership = [
       pilot: 'Serialized admission, retry checks, run deadlines and turn-budget policy, and the `pilot.chat` document. [Core runtime](/handbook/the-core-runtime/)' } },
   { label: 'Model access', tags: ['pi', 'pilot'],
     cells: { pi: 'Unified model requests and streaming events, provider catalogs, and OAuth support.',
-      pilot: 'Shared Markdown instructions, the workspace’s model choices, and the ChatGPT sign-in relay. [The agent and models](/handbook/agent-and-models/)' } },
+      pilot: 'Shared Markdown instructions, the models and API keys from **Settings**, and the sign-in relays for ChatGPT and Grok. [The agent and models](/handbook/agent-and-models/)' } },
   { group: 'Tools and workspaces', label: 'A tool call', tags: ['pi', 'pilot'],
     cells: { pi: 'Tool definitions and calls, extensions, hooks, execution environments, and definitions for `read`, `edit` and `write`.',
       pilot: 'Checks for cancellation and approval, routes the call and applies file replacements in the selected project. [Tools and extensions](/handbook/tools-and-extensions/)' } },
@@ -30,6 +30,9 @@ export const ownership = [
   { label: 'Work that waits', tags: ['pi', 'pilot'],
     cells: { pi: 'Parking, wakeups, signals, and task-owned conversations.',
       pilot: '[Workspace approvals](/handbook/approvals-and-yolo/), scheduled [routines](/handbook/routines/), [Telegram deliveries](/handbook/telegram/), and the [supervisors](/handbook/workers/) that manage delegated work.' } },
+  { label: 'Work with a goal', tags: ['pi', 'pilot'],
+    cells: { pi: 'The `onYield` hook lets an application answer a final reply with another request.',
+      pilot: '[Jobs](/handbook/jobs/) that end when a command succeeds, with limits for time and cost.' } },
   { label: 'Project locations', tags: ['pilot'],
     cells: { pi: 'An execution environment gives the file tools an interface for file operations.',
       pilot: 'The owner enables locations. Pilot saves each chat’s choice and routes calls to the workspace for that run. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/)' } },
@@ -44,7 +47,7 @@ export const ownership = [
       pilot: 'The HTTP API, event stream, workspace sign-in, and [Svelte workspace](/handbook/the-svelte-workspace/). [Live streams](/handbook/live-streams/)' } },
   { label: 'Running the application', tags: ['pilot'],
     cells: { pi: 'Schema builders and validation.',
-      pilot: '[UI extensions and themes](/handbook/extending-the-ui/), [TOML configuration](/handbook/configuration/), and the Linux [deployment recipe](/handbook/deployment/).' } }
+      pilot: '[Add-ons](/handbook/add-ons/), [page extensions](/handbook/extending-the-ui/), [TOML configuration](/handbook/configuration/), and the Linux [deployment recipe](/handbook/deployment/).' } }
 ];
 
 export const chatRecords = {
@@ -59,13 +62,13 @@ export const chatRecords = {
           children: [
             { id: 'messages', label: 'Pi messages', kind: 'file', layer: 'pi', body: 'A plain user input, an assistant response, and a tool result can produce `pi.user`, `pi.assistant`, and `pi.tool-result` entries.' },
             { id: 'custom', label: 'Pilot entries', kind: 'file', layer: 'core',
-              body: '`pilot.attachment-message`, `pilot.routine-message`, `pilot.question-answer` and `pilot.resume` record special kinds of user inputs. `pilot.workspace-change` records a switch and `pilot.routine-failure` a routine that could not start. `pilot.web-artifact` keeps published HTML. `pilot.file-artifact` captures a project file’s name and bytes.' }
+              body: '`pilot.attachment-message`, `pilot.routine-message`, `pilot.question-answer`, `pilot.resume` and `pilot.background-job` record special kinds of inputs. `pilot.workspace-change` records a switch, `pilot.undone-reply` an undo and `pilot.routine-failure` a routine that could not start. `pilot.web-artifact` keeps published HTML. `pilot.file-artifact` captures a project file’s name and bytes.' }
           ] },
         { id: 'docs', label: 'Documents', kind: 'folder', layer: 'pi',
           body: 'Documents hold the current values alongside the transcript.',
           children: [
             { id: 'pi-docs', label: 'Pi documents', kind: 'file', layer: 'pi', body: '`pi.agent` holds agent settings, `pi.live` holds live work, and `pi.usage` holds recorded tokens and spend.' },
-            { id: 'metadata', label: 'pilot.chat', kind: 'file', layer: 'core', body: 'Pilot keeps the chat title, pin time, archive flag, deadline, workspace revision and any saved project binding here.' },
+            { id: 'metadata', label: 'pilot.chat', kind: 'file', layer: 'core', body: 'Pilot keeps the chat title, pin time, archive flag, deadline, workspace revision, the current plan and job, and any saved project binding here.' },
             { id: 'routine-doc', label: 'pilot.routines', kind: 'file', layer: 'core', body: 'For a chat with routines, this document holds the schedule records and the alarm reference.' }
           ] },
         { id: 'publication', label: 'pilot.published-artifact', kind: 'file', layer: 'core',
@@ -76,7 +79,7 @@ export const chatRecords = {
             { id: 'builtin-work', label: 'Pi tasks', kind: 'file', layer: 'pi',
               body: '`pi.generation` runs the model request and owns the `pi.tool` tasks for its tool calls.' },
             { id: 'app-work', label: 'Pilot tasks', kind: 'file', layer: 'core',
-              body: 'Pilot creates a `pilot.routine-alarm` when a chat needs an alarm and a `pilot.delegated-task` when it starts a worker. Pi schedules both. Signals reach tasks under a key.' }
+              body: 'Pilot creates a `pilot.routine-alarm` when a chat needs an alarm, a `pilot.delegated-task` when it starts a worker and a `pilot.job-retry` for each attempt of a job. Pi schedules all three. Signals reach tasks under a key.' }
           ] }
       ] },
     { id: 'session-docs', label: 'Session documents', kind: 'folder', layer: 'core',
@@ -119,7 +122,7 @@ Pi stores the conversation’s choices in `pi.agent` and includes the instructio
 
 <Aside>
 
-A model’s account sign-in is a separate job from signing in to the workspace. Pi AI provides the OpenAI OAuth flow. Pilot relays that flow to the browser and tracks it through the workspace session. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" />
+A model’s account sign-in is a separate job from signing in to the workspace. Pi AI provides the sign-in flows for ChatGPT and Grok. Pilot relays them to the browser and tracks each through the workspace session. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/server/src/grok-login.ts" />
 
 </Aside>
 
@@ -135,9 +138,11 @@ Pilot also supplies the publishing tools. `pilot.web-artifacts` gives the model 
 
 An <Term id="extension">extension</Term> can be installed in the host’s <Term id="registry">registry</Term> while each chat still receives an explicit selection, or <Term id="grant">grant</Term>. Pi defaults to selecting installed extensions. Pilot starts with `extensions: []` and applies the host’s enabled capabilities through `grants()`. It filters project tools by the workspace binding and omits delegation and routine tools from children. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
-The default setup enables 14 extensions, including the Eclipse module. What a model can call also depends on the job. For example, when routines are available in a fresh chat, the model sees `create_routine` and `list_routines`. Saving the first routine makes the controls for editing and managing it available. OpenCode Go chats have neither scheduling nor delegation. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/routines.ts" />
+The default setup enables 16 extensions. What a model can call also depends on the chat. For example, when routines are available in a fresh chat, the model sees `create_routine` and `list_routines`. Saving the first routine makes the controls for editing and managing it available. OpenCode Go chats have neither scheduling nor delegation. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/routines.ts" />
 
 When the resolved host selection includes `pilot.bash`, the host registers one `bash` tool even if all locations are off. The host routes calls by location, and core’s `grants()` leaves out project tools the run’s location cannot support. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
+
+An [add-on](/handbook/add-ons/) goes through the same two steps while Pilot runs. You add it in **Settings → Add-ons**, the host installs its extension under a name such as `addon.goal`, and a chat gets it with its next message. <Source file="packages/server/src/addons.ts" /> <Source file="packages/core/src/index.ts" />
 
 <Callout type="key" title="Check permission at execution">
 
@@ -159,15 +164,15 @@ Hosted search and `pilot.public-web` are defaults. The web extension tells Pilot
 
 When `pilot.public-web` is enabled, the host calls its `open()` function in `builtins.ts` to load `publicWebExtension`. <Source file="packages/server/src/builtins.ts" /> When the request uses hosted search, Pilot removes Exa’s search declaration. It keeps the page reader available as a last resort. The host wrapper still checks whether the calling child has been canceled. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-Core wraps each configured tool’s `execute` function. It checks the parent’s permission and rejects a child marked as stopping. For workspace tools, Core resolves the pinned location and checks its binding and supported tool names. Only `read`, `ls`, `find` and `grep` on an ordinary path and local job inspection (`background_jobs`) skip the approval gate. A path with a hidden part, such as `.env`, asks first. A tool that acts outside the project, such as `create_routine` or an MCP tool marked **asks first**, declares its own `approval` and asks even in a YOLO chat. The host’s `route()` checks the binding again when dispatching. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+Core wraps each configured tool’s `execute` function. It checks the parent’s permission and rejects a child marked as stopping. For workspace tools, Core resolves the pinned location and checks its binding and supported tool names. Only `read`, `ls`, `find` and `grep` on an ordinary path in the project and the inspection of background commands (`background_jobs`) skip the approval gate. A path with a hidden part, such as `.env`, asks first, and so does one that leaves the project. The command that checks a [job](/handbook/jobs/) runs without asking, because you wrote it. A tool that acts outside the project, such as `create_routine` or an MCP tool marked **asks first**, declares its own `approval` and asks even in a YOLO chat. The host’s `route()` checks the binding again when dispatching. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Pi calls `execute` again when a tool that parked inside `execute` wakes or a replay-safe invocation is retried. Pi also offers a gate in `beforeTool`, which runs again if the call parked there before reaching `execute`. <Source repo="pi" file="packages/durable/README.md" />
 
-Core installs the definitions for questions, delegation, routines, direct messages, chat history and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s model, thinking level and any project binding. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
+Core installs the definitions for questions, delegation, routines, direct messages, chat history and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s thinking level, any project binding and, unless the task names another one, its model. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
 
 The `pilot.direct-messages` extension registers a reply task. For private replies and routine posts, Core uses Pi to remember the state of delivery. Alerts are worked out from the chats themselves. The host supplies the function that makes the HTTPS request to Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/telegram.ts" />
 
-Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. They also ask the model once to finish a reply that came back without an answer or was cut off inside a tool call. An eligible top-level chat can offer **Resume response** after that final reply, an empty or cut-off one, a stop or any failed run. The button says **Try again** if the run left no text or tool result. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
+Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. They also ask the model once to finish a reply that came back without an answer or was cut off inside a tool call, and they send a job back to work while its check has not passed. An eligible top-level chat can offer **Resume response** after that final reply, an empty or cut-off one, a stop or any failed run. The button says **Try again** if the run left no text or tool result. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 
 The delegation tests launch two children without a workspace, keep the parent responsive, and reject cancellation from an unrelated chat. Another test puts a child at an approval gate while its scheduled parent waits. These cases separate task ownership, capacity and workspace permission. <Source file="packages/core/test/delegation.test.ts" />
 

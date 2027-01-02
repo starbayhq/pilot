@@ -133,7 +133,7 @@ export const oneRun = {
 
 Pilot opens a Pi Durable <Term id="harness">harness</Term>, the machinery that runs conversations on one open store, before its HTTP server starts listening. The workspace catalog fixes all six Pi libraries at one version. <Source file="packages/server/src/host.ts" /> <Source file="pnpm-workspace.yaml" />
 
-Pilot applies three patches to the pinned packages. One changes how Pi Durable handles a dropped connection, among other things. Another changes how Pi AI handles OpenAI replies, ChatGPT sign-in and odd tool calls. A small one limits how deeply saved data can nest. If you’re reading Pi’s own guides alongside this handbook, check the files under `patches/` too. <Source file="pnpm-workspace.yaml" />
+Pilot applies three patches to the pinned packages. One changes how Pi Durable handles a dropped connection, among other things. Another changes how Pi AI handles OpenAI and Grok replies, ChatGPT sign-in and odd tool calls. A small one limits how deeply saved data can nest. If you’re reading Pi’s own guides alongside this handbook, check the files under `patches/` too. <Source file="pnpm-workspace.yaml" />
 
 <Aside>
 
@@ -147,7 +147,7 @@ You may know Pi as a coding agent with a command-line interface. That program is
 
 <Aside>
 
-Use `getSupportedThinkingLevels(model)` to find which choices a model supports. Pi AI also supports OAuth, the account authorization flow used by Sign in with ChatGPT. [The agent and models](/handbook/agent-and-models/) explains how Pilot decides what to show in its picker. <Source repo="pi" file="packages/ai/README.md" />
+Use `getSupportedThinkingLevels(model)` to find which choices a model supports. Pi AI also supports OAuth, the account authorization flow used to connect ChatGPT and Grok. [The agent and models](/handbook/agent-and-models/) explains how Pilot decides what to show in its picker. <Source repo="pi" file="packages/ai/README.md" />
 
 </Aside>
 
@@ -171,6 +171,8 @@ Pi’s README says an `onYield` continuation starts the run’s turn count over.
 
 **Pi AI.** For OpenAI and OpenCode Go, Pi can finish reading a Responses stream after the completion event once all output items and tool calls are complete. If the stream left out the answer or its ending, Pi can recover the missing text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.12.0-openai.patch" />
 
+Grok can send a tool call after the completion event. The patch waits for every call that the completed response lists and compares each one with what was streamed. An incomplete or conflicting call ends the reply with an error, so no half-finished command runs. <Source file="patches/pi-ai-1.12.0-openai.patch" /> <Source file="docs/adr-runtime.md" />
+
 Pi repeats a saved tool call in later requests. A provider can refuse the whole chat because of one odd name, a missing call ID or half an emoji. The patch sends a repaired copy and leaves the saved chat as it is. <Source file="packages/core/test/api-models.test.ts" />
 
 **Chord.** SQLite can’t save JSON with 1,000 levels, and a failed save stops Pilot. A model stuck in brackets gets an error at 200 levels of tool arguments. For everything else Pi Durable saves, the limit is 900. <Source file="patches/chord-1.12.0-json.patch" />
@@ -181,7 +183,7 @@ Pi repeats a saved tool call in later requests. A provider can refuse the whole 
 
 The SQLite adapter uses schema version 3. It stores indexed task kinds, submission request IDs and document kinds and keys as plain text. They must survive a round trip through the database. Pilot’s `validateRequestId()` rejects those characters when a caller supplies a request ID to `create()` or `submit()`. <Source repo="pi" file="packages/durable/CHANGELOG.md" /> <Source file="packages/core/src/index.ts" />
 
-Pi AI’s `Models` collection is where Pilot registers providers. Pi supplies the OpenAI factory and its OAuth implementation. Pilot wraps the login to discover the account’s models and filters that list against the pinned catalog. A library with a long list of supported providers can sit behind a picker with a short list of choices. <Source file="packages/core/src/models.ts" />
+Pi AI’s `Models` collection is where Pilot registers providers. Pi supplies the OpenAI factory and its OAuth implementation. Pilot wraps the ChatGPT login to discover the account’s models and filters that list against the pinned catalog. A library with a long list of supported providers can sit behind a picker with a short list of choices. <Source file="packages/core/src/models.ts" />
 
 For tool arguments, `defineTool` can infer the argument type from a Pi Schema definition. The harness coerces and validates the arguments before `execute()`. The same schema can therefore inform the TypeScript caller and check the model’s input at runtime. Pilot’s HTTP parser uses a separate compiled validator for the body it receives from the browser. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/server/src/request.ts" />
 
