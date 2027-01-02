@@ -110,7 +110,9 @@ What someone who codes with an agent all day would still miss. [Jobs](#hand-over
 
 - [ ] **Comment on several lines in Changes, and send all comments at once.** Today each line number adds a reference to the draft.
 
-- [ ] **Open any file of the project, and mention one with `@`.** Changes shows only what changed.
+- [x] **Mention a project file with `@`.** [How it works](docs/using-pilot.md#work-in-a-project)
+
+- [ ] **Open any file of the project in the browser.** Changes shows only what changed.
 
 - [ ] **Use the skills that are in the project.** Pilot reads its `AGENTS.md` or `CLAUDE.md`, but not its skills.
 

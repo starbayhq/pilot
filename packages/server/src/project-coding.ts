@@ -11,6 +11,7 @@ import { artifactId, publishProjectFile } from '@starbayhq/pilot-core/web-artifa
 import { projectCodingName } from './extension-names.ts';
 import { imageReader } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
+import type { ProjectFileList } from '@starbayhq/pilot-core/contracts';
 import { projectSearch, type SearchRequest } from './coding-search.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
@@ -160,6 +161,13 @@ export function projectCoding({ file, search = noSearch, root, home }: Workspace
   });
   return {
     ...extension,
+    /** Visible files whose path has the letters of `query` in this order. */
+    async files(query: string, ctx: Context): Promise<ProjectFileList> {
+      const { stdout, stderr } = await search({ mode: 'names', pattern: query }, ctx);
+      const result = JSON.parse(stdout || '{}');
+      if (!Array.isArray(result.files)) throw new Error(result.error ?? (stderr.trim().slice(0, 1000) || 'The project could not be read.'));
+      return result;
+    },
     async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; },
     async projectRules(ctx: Context) {
       const result = await request('AGENTS.md', ctx, { rules: true }).catch(error => {

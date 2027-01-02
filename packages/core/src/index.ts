@@ -24,7 +24,7 @@ import { attachmentInstruction, createTurnContext, followUpInput, questionInput,
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
-  FolderListing, ProjectChanges, ProjectCommit, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings, JobInput
+  FolderListing, ProjectChanges, ProjectCommit, ProjectFileList, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings, JobInput
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
@@ -127,6 +127,8 @@ export interface WorkspaceBinding {
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
   fileState?(path: string, ctx: Context): Promise<JsonValue>;
   projectRules?(ctx: Context): Promise<string | undefined>;
+  /** Files whose path has the letters of `query` in this order. */
+  files?(query: string, ctx: Context): Promise<ProjectFileList>;
 }
 export interface WorkspaceLocations {
   readonly assistantName?: string;
@@ -298,7 +300,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const directory = projectDirectory(meta);
     if (directory === undefined) return '';
     const copy = projectCopy(meta);
-    return ` The project folder is ${JSON.stringify(directory)}.` + (copy
+    return ` The project folder is ${JSON.stringify(directory)}. A path after @ in a message names a file in it.` + (copy
       ? ` It is a separate Git worktree of “${copy.source}” on the branch ${copy.branch}, made for this work. Change files only here, not in the original. Files that Git ignores are missing` + (copy.setup
         ? `. The owner’s command that adds them started as background job ${copy.setup}. Before you need installed packages, wait for it with background_jobs.`
         : ', so install the packages you need first.')
@@ -2206,6 +2208,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (boundWorkspace(await current()) !== backend) throw new RuntimeError(409, 'The workspace changed.');
       if (!result || signal.aborted) throw new RuntimeError(503, 'Could not read changes. Check that the project has a .git directory and a commit, or try again.');
       return result;
+    },
+    /** The files that a message can mention. A new chat has a project before it has an ID. */
+    async projectFiles(location: WorkspaceLocation, project: string | undefined, query: string, signal: AbortSignal): Promise<ProjectFileList> {
+      const backend = workspaceAvailable() ? at(location) : undefined;
+      const scope = backend?.projects ? backend.projects.find(item => item.id === project)?.scope : backend?.scope;
+      if (!scope || !backend?.files) throw new RuntimeError(409, 'The files of this project are unavailable.');
+      return backend.files(query, withAbortSignal(signal, withContextValue(developmentProject, scope, context)));
     },
     async projectCommit(id: string, revision: number, signal: AbortSignal): Promise<ProjectCommit> {
       const { git, ctx } = await gitProject(id, revision);

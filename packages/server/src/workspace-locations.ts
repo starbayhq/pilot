@@ -121,6 +121,7 @@ export async function loadWorkspaceLocations(config: Config) {
         if (names.includes(ext.name)) for (const tool of ext.tools ?? []) tools.set(tool.name, tool);
       }
       return { binding: { ...binding, toolNames: [...tools.keys()],
+        ...(tools.has('find') && { files: (query, ctx) => coding.files(query, withAbortSignal(lifetime.signal, ctx)) }),
         ...(tools.has('read') && { projectRules: ctx => coding.projectRules(withAbortSignal(lifetime.signal, ctx)) }),
         changes: async (ctx, probe) => JSON.parse((await backend.changes(withAbortSignal(lifetime.signal, ctx), probe)).stdout),
         fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime, local };

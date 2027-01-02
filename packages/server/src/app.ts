@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
-import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, workspaceLocations } from '@starbayhq/pilot-core/contracts';
+import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, type WorkspaceLocation, workspaceLocations } from '@starbayhq/pilot-core/contracts';
 import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
@@ -375,6 +375,12 @@ export function createApp(options: {
       if (saved && !saved.enabled.includes('local')) confirm(c, 'workspace');
     }
     return c.json(await runtime.setWorkspaceSettings(next));
+  });
+  api.get('/settings/workspace/files', compress(), async c => {
+    const { location, project, q = '' } = c.req.query();
+    if (!workspaceLocations.some(id => id === location) || q.length > 200) return c.json({ error: 'Choose a workspace location.' }, 400);
+    return jsonBody(c, await runtime.projectFiles(location as WorkspaceLocation, project, q,
+      AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(15_000)])));
   });
   api.get('/settings/workspace/browse', async c => c.json(await runtime.browseFolders(c.req.query('path'))));
   api.post('/settings/workspace/folders', async c => {

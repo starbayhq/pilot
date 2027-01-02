@@ -8,6 +8,8 @@ let root = process.cwd();
 let blocked = [];
 // Pi cuts a result at 50 KiB, which must not cost it a notice at its end.
 const maxLines = 200, perFile = 50, maxBytes = 48 * 1024;
+// A browser picks from a list of names.
+const maxNames = 10_000, maxNameBytes = 600 * 1024;
 const maxFile = 2 * 1024 * 1024, maxNamedFile = 16 * 1024 * 1024, maxRules = 10_000;
 
 const characterClasses = {
@@ -220,9 +222,9 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
     if (!enter(part)) throw outside ? refusal(part, parts.slice(depth + 1)) : new Error('Use a regular project path without symbolic or hard links.');
   }
   if (!named) checkRepository();
-  const lines = [];
+  const lines = [], names = mode === 'names';
   let size = 0;
-  const full = () => lines.length > maxLines || size > maxBytes;
+  const full = () => lines.length > (names ? maxNames : maxLines) || size > (names ? maxNameBytes : maxBytes);
   const add = line => { size += Buffer.byteLength(line) + 1; lines.push(line); };
   const deadline = Date.now() + seconds * 1000;
 
@@ -246,6 +248,11 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
   const globs = wanted && new RegExp('^(?:' + alternatives(wanted).map(globSource).join('|') + ')$', 'su');
   const from = (named ? parts.slice(0, -1) : parts).map(part => part + '/').join('').length;
   const selected = (file, name) => !globs || globs.test(byPath ? file.slice(from) : name) !== inverted;
+
+  if (names) {
+    walk(base, []);
+    return { files: lines.slice(0, maxNames), ...((full() || stopped) && { truncated: true }) };
+  }
 
   const inline = pattern.startsWith('(?i)');
   const flags = (ignoreCase || inline ? 'i' : '') + (/\\p\{/i.test(pattern) ? 'u' : '');
@@ -311,6 +318,12 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
     }
   }
 
+  /** Has the letters of the pattern in this order. Names that a message can’t show are left out. */
+  function mentioned(file) {
+    const path = file.toLowerCase();
+    let at = -1;
+    return !/[\p{Cc}\p{Cf}\uFFFD]/u.test(file) && Array.from(pattern.toLowerCase()).every(letter => (at = path.indexOf(letter, at + 1)) >= 0);
+  }
   function walk(directory, stack) {
     const here = lstatSync('.'), list = entries();
     const rules = ignoreRules(directory, list, failed);
@@ -334,7 +347,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
       else if (mode === 'grep') grep(file, name);
       else {
         const found = lstatSync(name, { throwIfNoEntry: false });
-        if (found?.nlink === 1) add(label(file));
+        if (found?.nlink === 1) { if (!names) add(label(file)); else if (mentioned(file)) add(file); }
         else if (!found && name.includes('\uFFFD')) failed();
       }
     }
@@ -372,7 +385,8 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
 
 try {
   const request = JSON.parse(process.argv[2] ?? readFileSync(0, 'utf8'));
-  console.log(JSON.stringify({ text: search(request) }));
+  const result = search(request);
+  console.log(JSON.stringify(typeof result === 'string' ? { text: result } : result));
 } catch (error) {
   const message = { ENOENT: 'Project path not found.', EACCES: 'This path could not be read.', EPERM: 'This path could not be read.' }[error.code] ?? error.message;
   console.log(JSON.stringify({ error: message.slice(0, 500) }));

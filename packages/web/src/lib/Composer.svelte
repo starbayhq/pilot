@@ -8,6 +8,7 @@
   import { onMissingUpdate } from './watch-conversation';
   import { addAttachment, readAttachment } from './attachments';
   import { slashCommands, slashPrefix, type Action } from './commands';
+  import { fileFinder } from './mentions';
   import { describeJob, newJob, rememberJob } from './jobs';
   import { describeChatStatus, describePlan, describeRunError, describeStoppedResponse } from './status-text';
   import { workspaceLabel } from './workspace-choice';
@@ -68,6 +69,7 @@
   let schedule = $derived(actions.find(item => item.command === '/schedule' && item.available));
   let attachments = $derived(draft.attachments);
   const projectKey = $derived(workspaceChoice && workspaceChoice !== 'none' && !unavailableReason ? workspaceKey(workspaceChoice, project) : undefined);
+  const findFiles = $derived(projectKey === undefined ? undefined : fileFinder(workspaceChoice!, project));
   const jobHint = $derived(running ? 'You can start the job once this response finishes.'
     : projectKey === undefined ? 'Choose a project first. A job needs one to run its command.' : undefined);
   let hasBinary = $derived(attachments.some(file => file.kind === 'upload'));
@@ -383,7 +385,7 @@
           if (next.attachments.length < attachments.length) workspace.error = '';
           runtime.updateDraft(next);
         }} {loadingFiles} uploading={pending?.uploading} steering={!!steering}
-        supportsImages={!!activeModel?.supportsImages} onfiles={attachFiles} {commands} {send} {busy} archived={chatArchived}>
+        supportsImages={!!activeModel?.supportsImages} onfiles={attachFiles} {commands} {findFiles} {send} {busy} archived={chatArchived}>
         <RuntimePicker bind:this={runtimePicker} {agent} models={catalog} {activeModel} {model} {thinkingLevel} disabled={controlsDisabled}
           onopen={() => void runtime.refreshCatalog().catch(report)}
           location={workspaceChoice === 'none' && !runtime.managed ? undefined : workspaceChoice} {locations} workspaceUnavailable={!!unavailableReason}

@@ -302,6 +302,8 @@ These buttons wait until the reply and its delegated tasks are done. They work i
 
 Tap a changed line number to add the file name and line number to your draft. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.
 
+To name a project file in a message, type `@` and part of its name, then pick it from the list. This works in a new chat too, once you’ve chosen the project. The message carries only the path, and Pilot reads the file when it needs it. Hidden files and those that Git ignores aren’t on the list, but you can type their path.
+
 To switch during a conversation, finish or stop the reply and any delegated tasks. Click the workspace name beside the chat title, choose a destination and click **Switch workspace**. Pilot keeps the conversation, draft and model, records the switch in the chat and resets approvals to manual. Files, background jobs and existing routines stay in their original workspace. The default for new chats stays the same.
 
 Location settings persist across restarts. Every location stays off until you enable it in Settings. Changing the default leaves existing chats and their workers on their selected projects. Disabling a location cancels outstanding actions and delegated tasks in that location. A task that a routine started in another workspace keeps running. A detached Docker service keeps running on the machine that started it. [Deployment guide](deployment.md#configure-a-developer-workspace) · [Project tools and shells](server.md#project-tools-and-shells)

@@ -401,6 +401,12 @@ export interface ProjectChanges {
   /** Names this state of the last reply's changes. Send it to undo them. Absent if there is nothing to undo or the reply still works. */
   undo?: string;
 }
+/** Paths in a project, without hidden and ignored files. */
+export interface ProjectFileList {
+  files: string[];
+  /** There are more files. A search for part of a name finds them. */
+  truncated?: true;
+}
 /** What a commit in a project could hold, and where its branch stands. */
 export interface ProjectCommit {
   /** Absent if none is checked out. */

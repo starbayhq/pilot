@@ -13,7 +13,7 @@ export const searchWorker = new URL('../src/project-search.mjs', import.meta.url
 /** The worker stops by itself after 10 seconds. A pattern that blocks it ends here. */
 export const searchTimeout = 15;
 export type SearchRequest = {
-  mode: 'ls' | 'find' | 'grep'; path?: string; pattern?: string; glob?: string; ignoreCase?: boolean;
+  mode: 'ls' | 'find' | 'grep' | 'names'; path?: string; pattern?: string; glob?: string; ignoreCase?: boolean;
   filesOnly?: boolean; context?: number; skip?: string; visibleOnly?: true;
 };
 

@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { Draft } from './attachments';
   import type { UploadProgress } from './message-delivery';
-  import { tick, type Snippet } from 'svelte';
+  import { getAbortSignal, tick, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import PromptGuard from './PromptGuard.svelte';
   import { slashPrefix } from './commands';
+  import { mention, mentionAt } from './mentions';
   import { apiPath } from './api';
 
   let {
-    element = $bindable(), draft, update, invalid, commands, send, busy, archived, steering,
+    element = $bindable(), draft, update, invalid, commands, findFiles, send, busy, archived, steering,
     onfiles, loadingFiles, uploading, supportsImages, children
   }: {
     element?: HTMLTextAreaElement;
@@ -16,6 +17,8 @@
     invalid: boolean;
     update: (draft: Draft) => void;
     commands: { command: string; label: string; run: () => void }[];
+    /** The project files that match a name. Unset without a project. */
+    findFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
     send: (followUp?: true) => void;
     busy: boolean;
     archived: boolean;
@@ -37,13 +40,37 @@
   let showSuggestions = $state(false);
   let composing = $state(false);
   let highlighted = $state('');
-  let matches = $derived(showSuggestions && !filesDisabled && !attachments.length && !composing && slashPrefix.test(value)
-    ? commands.filter(item => item.command.startsWith(value.toLowerCase())) : []);
+  let caret = $state(0);
+  let suggesting = $derived(showSuggestions && !filesDisabled && !composing);
+  let mentioned = $derived(suggesting && findFiles ? mentionAt(value, caret) : undefined);
+  let query = $derived(mentioned?.query);
+  let paths = $state.raw<string[]>([]);
+  $effect(() => {
+    if (query === undefined) { paths = []; return; }
+    const signal = getAbortSignal();
+    // Without an answer, the name stays what somebody typed.
+    findFiles!(query, signal).then(found => { if (!signal.aborted) paths = found; }, () => { if (!signal.aborted) paths = []; });
+  });
+  type Suggestion = { id: string; label: string; detail: string; run: () => void; complete: () => void };
+  let matches = $derived<Suggestion[]>(mentioned ? paths.map(path => {
+    const at = path.lastIndexOf('/') + 1, pick = () => insert(path);
+    return { id: path, label: path.slice(at), detail: path.slice(0, at), run: pick, complete: pick };
+  }) : suggesting && !attachments.length && slashPrefix.test(value)
+    ? commands.filter(item => item.command.startsWith(value.toLowerCase())).map(({ command, label, run }) =>
+      ({ id: command, label: command, detail: label, run, complete: () => update({ ...draft, text: command }) })) : []);
   let first = $derived(matches[0]);
   // Archiving pauses routines. Never preselect it for an incomplete command.
-  let active = $derived(matches.find(item => item.command === highlighted)
-    ?? (first?.command === '/archive' && value.toLowerCase() !== first.command ? undefined : first));
-  const optionId = (command: string) => listId + '-' + command.slice(1);
+  let active = $derived(matches.find(item => item.id === highlighted)
+    ?? (first?.id === '/archive' && value.toLowerCase() !== first.id ? undefined : first));
+  const optionId = (item: Suggestion) => listId + '-' + matches.indexOf(item);
+  async function insert(path: string) {
+    const { start } = mentioned!, name = mention(path), end = start + name.length;
+    // The space after the name may be there already.
+    update({ ...draft, text: value.slice(0, start) + name + value.slice(caret).replace(/^ /, '') });
+    showSuggestions = false;
+    await tick();
+    element?.setSelectionRange(end, end);
+  }
 
   const preview = (file: File) => (image: HTMLImageElement) => {
     const url = URL.createObjectURL(file);
@@ -65,6 +92,7 @@
     onfiles(files);
   }
   function resetSuggestions() {
+    caret = element?.selectionEnd ?? 0;
     showSuggestions = element === document.activeElement;
     highlighted = '';
   }
@@ -86,24 +114,25 @@
       const step = event.key === 'ArrowDown' ? 1 : -1;
       const start = active ? matches.indexOf(active) : step === 1 ? -1 : 0;
       const index = (start + step + matches.length) % matches.length;
-      highlighted = matches[index].command;
-      void tick().then(() => document.getElementById(optionId(highlighted))?.scrollIntoView({ block: 'nearest' }));
+      const next = matches[index];
+      highlighted = next.id;
+      void tick().then(() => document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' }));
     } else if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
       if (event.key === 'Escape') event.stopPropagation();
-      else update({ ...draft, text: (active ?? first).command });
+      else (active ?? first).complete();
       showSuggestions = false;
-    }
+    } else if (mentioned && /^(?:Arrow(?:Left|Right)|Home|End)$/.test(event.key)) showSuggestions = false;
   }
 </script>
 
 {#if first}
-  <div class="suggestions" id={listId} role="listbox" aria-label="Slash commands">
-    {#each matches as item (item.command)}
-      <button type="button" role="option" tabindex="-1" id={optionId(item.command)}
+  <div class="suggestions" id={listId} role="listbox" aria-label={mentioned ? 'Project files' : 'Slash commands'}>
+    {#each matches as item (item.id)}
+      <button type="button" role="option" tabindex="-1" id={optionId(item)}
         aria-selected={item === active} onmousedown={event => event.preventDefault()}
         onclick={() => item.run()}>
-        <strong>{item.command}</strong> <span>{item.label}</span>
+        <strong>{item.label}</strong> <span>{item.detail}</span>
       </button>
     {/each}
   </div>
@@ -156,12 +185,12 @@
   {:else if loadingFiles}<div class="file-status" role="status">Reading files…</div>{/if}
   <!-- Svelte rewrites a static dir on each edit, slowing long multiline drafts in Chromium. -->
   <textarea aria-label="Message" {@attach input => { input.dir = 'auto'; }} aria-autocomplete="list" aria-haspopup="listbox"
-    aria-controls={first ? listId : undefined} aria-activedescendant={active ? optionId(active.command) : undefined}
+    aria-controls={first ? listId : undefined} aria-activedescendant={active ? optionId(active) : undefined}
     aria-invalid={invalid} aria-describedby={invalid ? 'message-limit' : undefined}
     rows="1" bind:this={element} {value} oninput={event => { resetSuggestions(); update({ ...draft, text: event.currentTarget.value }); }}
     placeholder={archived ? 'Restore this conversation to send a message or resume its routines.' : steering ? 'Steer the response…' : draft.job ? 'Describe the job…' : 'Write a message…'}
     readonly={busy} disabled={archived} onkeydown={keys} onpaste={paste} ondrop={event => guard.reject(event)}
-    onfocus={resetSuggestions} onblur={() => showSuggestions = false}
+    onfocus={resetSuggestions} onclick={resetSuggestions} onblur={() => showSuggestions = false}
     oncompositionstart={() => composing = true} oncompositionend={() => composing = false}></textarea>
   <PromptGuard bind:this={guard}/>
   <div class="controls">
